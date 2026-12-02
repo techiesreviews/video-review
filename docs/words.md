@@ -19,7 +19,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **word** — one timed word of the transcript. Click one to jump there; drag across words, or click then Shift+click, to select them. `code:` `words`, word `id` (`W5`).
 - **pause** — a stretch of quiet between words, shown when it is at least the **Pauses ≥** setting. A short pause can be selected, cut and restored like words. *Not:* gap, silence (in screens; the cut checks say silence for a stretch of sound level, below). `code:` `kind: pause`.
 - **selection** — the words or pause the person has picked; it opens the edit bar. *Not:* highlight, range (range is the two times of a comment).
-- **struck-through words** — words that are cut in this review: they stay in the transcript, struck through and dim. Click one to bring just that word back. *Not:* deleted text, hidden words, removed words (in screens).
+- **struck-through words** — words that are cut in this review: they stay in the transcript, struck through and dim. Click one to bring just that word back. *Not:* deleted text, hidden words, removed words (in new screens). Known mismatch: the Delete and Restore tooltips still say "remove the selected words" and "deleted words"; change them when those tooltips are next touched.
 - **Removed in Resolve** — blocks of the original recording's words that are not in this version any more (missing speech, trimmed pauses). They use the original recording's clock. *Not:* deleted in Resolve, cut in Resolve.
 - **original** — the whole source recording, as opposed to the version being reviewed. *Not:* raw, master. `code:` `original`, `source`, `sourceSpans`. The edit bar shows "Original" with the time when the selected words are from the original recording.
 - **review file's clock** — the time as the version plays, which is not the original recording's time. Comments and pins use it. *Not:* timeline time, local time. `code:` review-file milliseconds (`startMs`, `endMs`), against source frames (`sourceStartFrame`).
@@ -27,8 +27,8 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 ## Cuts
 
-- **cut** — a stretch removed from the preview, shown by struck-through words and a greyed waveform. A cut is a preview: the video file and the Resolve timeline are not touched until an agent applies it. *Not:* trim, delete (in messages), edit, removal (in screens). `code:` `draftEdits` (the list of cuts), `cuts`; a cut's `kind` is `words` or `pause`.
-- **Delete** — the edit bar's first button: it makes one cut of the selected words or pause. Backspace or Delete does the same when the box is empty. *Not:* Remove, Cut (as the button's name).
+- **cut** — a stretch removed from the preview, shown by struck-through words and a greyed waveform. "The cut" (as in **Play whole cut**, the cut list, the cut in Resolve) is the whole edited result with every cut applied. A cut is a preview: the video file and the Resolve timeline are not touched until an agent applies it. *Not:* trim, delete (in messages), edit, removal (in screens). `code:` `draftEdits` (the list of cuts), `cuts`; a cut's `kind` is `words` or `pause`.
+- **Delete** — the edit bar's main button: it makes one cut of the selected words or pause. Backspace or Delete does the same when the box is empty. *Not:* Remove, Cut (as the button's name).
 - **Undo cut** — takes the last cut back (Ctrl+Z does the same). `code:` `takenIn` lists the earlier cuts a cut replaced, kept only for Undo.
 - **Restore** — the edit bar's first button on words that are all cut: it brings them back. *Not:* Undelete, Revert, Reinstate.
 - **Request restore in Resolve** — asks the agent to bring back words that were already cut in Resolve, with that source range. *Not:* Undo in Resolve.
@@ -36,7 +36,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **Cuts on / Cuts off** — the switch among the player controls. On plays the cut (removals skipped); off plays the original straight through. *Not:* Skip mode, Preview mode.
 - **Play whole cut** — plays from the first kept frame with every cut skipped. *Not:* preview all, play edit.
 - **Hear cut** — plays the sound around the cut being tried and skips the cut, without saving it. *Not:* audition (in screens), preview cut. `code:` `auditionWaveformCut`.
-- **join** — the place where two kept stretches meet after a cut. It fades 15 ms out and back in. *Not:* seam, splice, transition. `code:` `join`, `join-fade.js`.
+- **join** — the place where two kept stretches meet after a cut. It fades out and back in over the join fade (`audioFadeMs` in `web/cut-preferences.json`, 15 ms today). *Not:* seam, splice, transition. `code:` `join`, `join-fade.js`.
 - **join check** — the AI's first look at every join (cut inside a word, clipped word, tight gap) before Lex listens. No flag does not mean clean: Lex listens second. `code:` `join-check.py`.
 - **keep range** — a stretch of the original recording that stays in the version, in playing order. *Not:* segment, region (in messages). `code:` `keepRanges` (frames); the cut list calls the same thing `segments`.
 
@@ -49,7 +49,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 ## Comments and the agent
 
-- **comment** — a note pinned to one frame or a range, with replies. It can be resolved or reopened. *Not:* annotation, note (see note below), ticket, issue. `code:` `comment`, `list_comments`.
+- **comment** — a note pinned to one frame or a range, with replies. It can be resolved or reopened. *Not:* annotation, ticket, issue. "Note" is allowed only for the edit bar's text (below). `code:` `comment`, `list_comments`.
 - **note** — the words typed for the agent in the edit bar (placeholder "Tell the agent what to change…"); Enter saves it as a comment. The edit bar's note and a plain comment are both comments in the list. `code:` `editRequest`.
 - **pin** — the marker of a comment on the seek bar. *Not:* flag, bookmark (flag is a different thing, below). `code:` `pins`.
 - **Resolved / Open** — the two filters of the comment list. A comment is resolved when it is fixed; it can be reopened. *Not:* Done, Closed, Archived. `code:` `resolve_comment`, `reopen_comment`.
@@ -64,7 +64,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **retake** — another take of the same line after a failed one. In the transcript a quiet "again" with a pause around it marks one; the failed try and the "again" are cut. *Not:* redo, second try, re-record. `code:` the cutter calls the failed tries "retakes".
 - **scene** — one numbered section of the script (`### **2 · TITLE · 02:00**`) and its takes. Sections without a number (PREP, the hook) are not scenes. *Not:* shot, chapter, clip (a shot is B-roll in the script editor). `code:` `scene`, `scenes.json`.
 - **star** — Lex's pick of a take. *Not:* favorite, like, rating. `code:` `star`.
-- **favorite** — the computer's pick of a take: the one that passes the most sound checks, the newest on a tie. It is never saved as the star. *Not:* best, top. `code:` `favorite`.
+- **favorite** — the computer's pick of a take: the one that passes the most sound checks, the newest on a tie. A scene with one take, or with no sound data, has none. It is never saved as the star. *Not:* best, top. `code:` `favorite`.
 - **best take** — the take the rough cut uses: Lex's star if he set one, else the newest take, unless the newest ends early or has a long pause while an older take is clean; then the newest clean older take. The favorite is never used. `code:` `best`.
 - **sound check** — three free checks on a take: **ends early** (it stops mid-word), **length off** (not close to the other takes), **long pause** (a long silence in the middle). *Not:* QC, validation. `code:` `ends_early`, `length_off`, `long_pause`.
 - **flagged** — a scene where the newest take sounds worse than an older clean one, so the older take was chosen and Lex should look. `code:` `flagged`.
