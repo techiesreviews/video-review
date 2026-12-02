@@ -1,6 +1,7 @@
 # Agents
 
 Kitchen rulebook: `scripts/agents/kit rulebook` (stations, who decides, builder and reviewer pins).
+Words: [docs/words.md](docs/words.md) lists what things are called in Video Review (Lex's words, words to avoid, code names). Read it before naming anything a person sees, writing a doc, or messaging Lex.
 Agent commands: `scripts/agents/kit --help`; `scripts/agents/kit <command> --help` for one.
 
 ## Messages to Lex
