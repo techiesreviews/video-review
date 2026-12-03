@@ -9,11 +9,11 @@ This file names the ideas. The exact words on screen, the words to avoid in the 
 ### Videos and versions
 
 **Video**:
-One piece of content under review, such as an episode, a Short or a demo, listed in the library with its versions.
+One piece of content under review, such as an episode or a Short, listed in the library with its versions.
 _Avoid_: Project, clip, file
 
 **Version**:
-One exact edit of a video; every comment belongs to the version it was made on.
+One exact edit of a video; every comment belongs to the version it was made on, and a replacement render stays the same version.
 _Avoid_: Revision, copy, build
 
 **Replacement render**:
@@ -25,11 +25,11 @@ The whole camera or screen recording that every edit is cut from; it is never re
 _Avoid_: Raw, master, source file
 
 **Library**:
-The list of videos on one computer that can be reviewed.
+The list of videos that can be reviewed in this browser, or on this computer in the offline app.
 _Avoid_: Media bin, dashboard
 
 **Backup**:
-A saved copy of the comments and transcripts of every review, never the video itself.
+A saved copy of the comments, transcripts and removed entries of every review, never the video itself.
 _Avoid_: Export, archive
 
 **Episode folder**:
@@ -153,16 +153,16 @@ The take the computer prefers from the sound checks; it is a hint for Lex and ne
 _Avoid_: Star, best, top
 
 **Best take**:
-The take a scene uses in the rough cut: Lex's star if there is one, otherwise the newest take unless it sounds clearly worse than an older one.
+The take a scene uses in the rough cut: Lex's star if there is one; otherwise the newest take, unless it ends early or has a long pause while an older take is clean, and then the newest clean older take.
 _Avoid_: Selected take, final take
 
 **Flagged scene**:
-A scene where an older take was used because the newest sounded worse, waiting for Lex to look.
+A scene where an older clean take was used because the newest ends early or has a long pause, waiting for Lex to look.
 _Avoid_: Warning, error
 
 **Rough cut**:
 The first cut list built from the best take of every scene, in script order.
-_Avoid_: Assembly, first cut, draft cut
+_Avoid_: Assembly, draft cut
 
 **Overview page**:
 The one page per video that shows its scenes, takes, stars and rough cut, and also works as a saved file.
