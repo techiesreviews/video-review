@@ -177,3 +177,7 @@ _Avoid_: DaVinci, NLE, the editor
 **Template**:
 A reusable motion graphic, such as a verdict card, that is filled in with new text and placed in Resolve.
 _Avoid_: Preset, overlay
+
+## Flagged ambiguities
+
+- **Version** and a render of review fixes: docs/words.md says "a new render is a new version", while the app and the README keep a replacement render as the same version, so its comments stay with it. Lex has not yet settled which wording is right; until he does, follow the app and the README.
