@@ -1,5 +1,5 @@
 import {normalizeDraftEdits} from './cut-core.js';
-import {applyRender,RULES} from './review-core.js';
+import {applyRender,reviewMsAt,RULES} from './review-core.js';
 // Word timings are navigation/review anchors, never a claim that a cut sounds right.
 export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
   let input=Array.isArray(data)?data:(data?.words??data?.transcript??data?.paragraphs);
@@ -81,13 +81,8 @@ export function originalOmissions(transcript,video){
   const used=new Set();return gaps.map(([startMs,endMs],index)=>{
     const words=original.words.filter(w=>!keptIds.has(w.id)&&!used.has(w.id)&&w.startMs<endMs&&w.endMs>startMs);words.forEach(w=>used.add(w.id));
     const next=transcript.words.find(w=>(w.sourceStartMs??rawById.get(w.id)?.startMs??Infinity)>=endMs-.5);
-    return {id:'source-gap-'+index,sourceStartMs:Math.round(startMs),sourceEndMs:Math.round(endMs),words,beforeWordId:next?.id??null,atMs:sourceToReview(startMs,video)};
+    return {id:'source-gap-'+index,sourceStartMs:Math.round(startMs),sourceEndMs:Math.round(endMs),words,beforeWordId:next?.id??null,atMs:reviewMsAt(startMs*video.fps/1000,video.keepRanges,video.fps,video.durationMs)};
   });
-}
-export function sourceToReview(sourceMs,video){
-  const frame=sourceMs*video.fps/1000;let cursor=0,best={distance:Infinity,at:0};
-  for(const [a,b] of video.keepRanges||[]){const clamped=Math.max(a,Math.min(b,frame)),distance=Math.abs(frame-clamped);if(distance<best.distance)best={distance,at:cursor+clamped-a};if(frame>=a&&frame<b)return Math.round((cursor+frame-a)*1000/video.fps);cursor+=b-a;}
-  return Math.min(video.durationMs,Math.round(best.at*1000/video.fps));
 }
 
 export function activeWordIndex(words,ms){

@@ -29,6 +29,11 @@
     {"name": "source frames round half up to three decimals", "call": "sourceSpans",
      "args": [{"id": "v", "fps": 1, "durationMs": 100000, "keepRanges": [[0, 100]]}, 1000.5, null],
      "returns": [{"sourceFrame": 1.001, "sourceMs": 1000.5}]},
+    {"name": "a kept frame of the original recording lands at its moment in the review file", "call": "reviewMsAt", "args": [15, [[0, 30], [60, 90]], 30, 2000], "returns": 500},
+    {"name": "a frame after a cut lands right after the kept part before it", "call": "reviewMsAt", "args": [75, [[0, 30], [60, 90]], 30, 2000], "returns": 1500},
+    {"name": "a cut frame snaps to the nearest kept frame", "call": "reviewMsAt", "args": [10, [[30, 60]], 30, 2000], "returns": 0},
+    {"name": "a frame past the last kept part never lands past the end of the review file", "call": "reviewMsAt", "args": [100, [[0, 30]], 30, 800], "returns": 800},
+    {"name": "with no keep ranges every frame lands at the start", "call": "reviewMsAt", "args": [45, [], 30, 2000], "returns": 0},
 
     {"name": "an empty selection field counts as not given", "call": "checkEditRequest",
      "args": [{"type": "remove", "quote": "a b", "firstWordId": null}, {"id": "v", "fps": 30, "durationMs": 2000, "keepRanges": [[300, 360]]}, 100, 900],

@@ -37,11 +37,24 @@ export function sourceSpans(video,startMs,endMs){
   return spans;
 }
 
+/** Where a frame of the original recording lands in the review file, in ms: inside a keep range it maps
+ * straight through; a frame that was cut snaps to the nearest kept frame, never past durationMs. */
+export function reviewMsAt(frame,keepRanges,fps,durationMs){
+  let cursor=0,best={distance:Infinity,at:0};
+  for(const [a,b] of keepRanges||[]){
+    const clamped=Math.max(a,Math.min(b,frame)),distance=Math.abs(frame-clamped);
+    if(distance<best.distance)best={distance,at:cursor+clamped-a};
+    if(frame>=a&&frame<b)return Math.round((cursor+frame-a)*1000/fps);
+    cursor+=b-a;
+  }
+  return Math.min(durationMs,Math.round(best.at*1000/fps));
+}
+
 /** Move displayed comment times after a render, keeping immutable source anchors. Call applyRender, which also saves
  * the new mapping on the video, rather than this alone. */
 export function rebaseComments(video,comments,keepRanges,durationMs){
   const same=JSON.stringify(video.keepRanges)===JSON.stringify(keepRanges);if(same)return;
-  function mapped(frame){let cursor=0,best={distance:Infinity,at:0};for(const [a,b] of keepRanges){const clamped=Math.max(a,Math.min(b,frame)),distance=Math.abs(frame-clamped);if(distance<best.distance)best={distance,at:cursor+clamped-a};if(frame>=a&&frame<b)return Math.round((cursor+frame-a)*1000/video.fps);cursor+=b-a;}return Math.min(durationMs,Math.round(best.at*1000/video.fps));}
+  const mapped=frame=>reviewMsAt(frame,keepRanges,video.fps,durationMs);
   for(const comment of comments){if(comment.videoId!==video.id)continue;
     const spans=comment.sourceSpans??comment.editRequest?.sourceSpans??sourceSpans(video,comment.startMs,comment.endMs);
     if(!spans.length)continue;comment.sourceSpans=spans;

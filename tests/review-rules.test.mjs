@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {applyChange,applyRender,checkEditRequest,checkRender,describe,parseTime,sourceSpans,timecode} from '../web/review-core.js';
+import {applyChange,applyRender,checkEditRequest,checkRender,describe,parseTime,reviewMsAt,sourceSpans,timecode} from '../web/review-core.js';
 import {storeTranscript} from '../web/transcript-core.js';
 
 const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
@@ -28,7 +28,7 @@ function plain(value){
 
 function runHosted({call,args}){
   args=expand(args);
-  const simple={parseTime,timecode,sourceSpans,checkEditRequest,describe,checkRender};
+  const simple={parseTime,timecode,sourceSpans,reviewMsAt,checkEditRequest,describe,checkRender};
   if(simple[call])return {returns:simple[call](...args)};
   const state=args[0],calls={applyChange:()=>applyChange(state,args[1],TABLE.now),applyRender:()=>applyRender(state,args[1],args[2]),saveTranscript:()=>storeTranscript(state,args[1],args[2])};
   if(!calls[call])throw Error(`The table names a call the hosted runner does not know: ${call}`);
