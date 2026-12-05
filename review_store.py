@@ -437,20 +437,24 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None):
         write(path,manifest)
     return item
 
+def review_ms_at(frame,ranges,fps,duration):
+    """Where a frame of the original recording lands in the review file, in ms: inside a keep range it maps
+    straight through; a frame that was cut snaps to the nearest kept frame, never past duration."""
+    cursor=0;best=(float('inf'),0)
+    for a,b in ranges or []:
+        clamped=max(a,min(b,frame));distance=abs(frame-clamped)
+        if distance<best[0]:best=(distance,cursor+clamped-a)
+        if a<=frame<b:return round_half_up((cursor+frame-a)*1000/fps)
+        cursor+=b-a
+    return min(duration,round_half_up(best[1]*1000/fps))
+
 def rebase_comments(directory,video,ranges,duration):
     """Move a video's comments to their places in a new cut, by their frames in the original recording."""
     with locked(directory/'comments.json'):_rebase(directory,video,ranges,duration)
 
 def _rebase(directory,video,ranges,duration):
     """rebase_comments for a caller that already holds the comments lock (locks do not nest)."""
-    def mapped(frame):
-        cursor=0;best=(float('inf'),0)
-        for a,b in ranges:
-            clamped=max(a,min(b,frame));distance=abs(frame-clamped)
-            if distance<best[0]:best=(distance,cursor+clamped-a)
-            if a<=frame<b:return round_half_up((cursor+frame-a)*1000/video['fps'])
-            cursor+=b-a
-        return min(duration,round_half_up(best[1]*1000/video['fps']))
+    def mapped(frame):return review_ms_at(frame,ranges,video['fps'],duration)
     data=read(directory/'comments.json',{'comments':[]})
     for c in data['comments']:
         if c['videoId']!=video['id']:continue

@@ -83,6 +83,7 @@ def run_local(case):
     """What the local app answers for one case: {'returns': ...} or {'error': ...}, plus the saved state it touched."""
     call, args = case['call'], expand(case['args'])
     simple = {'parseTime': store.parse_time, 'timecode': store.timecode, 'sourceSpans': store.source_spans,
+              'reviewMsAt': store.review_ms_at,
               'checkEditRequest': store.check_edit_request, 'describe': store.describe}
     if call in simple:
         return {'returns': simple[call](*args)}
