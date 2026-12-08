@@ -1,6 +1,6 @@
 # Words for Video Review
 
-What things are called in Video Review (https://video.techies.tools, or `python server.py` on this computer), so code, screens, docs and messages to Lex use his words. Read it before naming anything a person sees, writing a doc, or messaging Lex. Taken from the screens (`web/index.html`, `web/*.js`), `docs/REVIEWING.md`, `docs/video-workflow/CUT-CHECKS.md`, the scene and take scripts (`scripts/video/`) and the MCP tools (`mcp_server.py`, `cloud/worker.js`), 2026-12-02 (TOOLS-516). Add a word here when a step brings in a new thing a person sees; Lex's choice of a word stands until he changes it.
+What things are called in Video Review (https://video.techies.tools, or `python server.py` on this computer), so code, screens, docs and messages to Lex use his words. Read it before naming anything a person sees, writing a doc, or messaging Lex. Taken from the screens (`web/index.html`, `web/*.js`), `docs/REVIEWING.md`, and the MCP tools (`mcp_server.py`, `cloud/worker.js`), 2026-12-02 (TOOLS-516). Add a word here when a step brings in a new thing a person sees; Lex's choice of a word stands until he changes it.
 
 Each line: **the word on screen or in speech** — what it means. *Not:* words to avoid for it. `code:` the name the code uses, where it differs or helps.
 
@@ -58,29 +58,10 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **connection prompt** — the text "Copy connection prompt" gives, with a private token, to paste into the agent. *Not:* invite, link, API key. Keep the tab open while the agent works. **Disconnect agents** revokes every token.
 - **Export comments for this version** — downloads the comments with frame numbers and original-source ranges. *Not:* backup, report.
 
-## Scenes and takes (recording)
-
-- **take** — one recording attempt of a scene, a file `take-NN.mkv`. It belongs to recording, not to the editor. *Not:* clip, shot, attempt, recording (as the unit), version (a version is an edit). `code:` `take`, `takes`, `take_intake.py`.
-- **retake** — another take of the same line after a failed one. In the transcript a quiet "again" with a pause around it marks one; the failed try and the "again" are cut. *Not:* redo, second try, re-record. `code:` the cutter calls the failed tries "retakes".
-- **scene** — one numbered section of the script (`### **2 · TITLE · 02:00**`) and its takes. Sections without a number (PREP, the hook) are not scenes. *Not:* shot, chapter, clip (a shot is B-roll in the script editor). `code:` `scene`, `scenes.json`.
-- **star** — Lex's pick of a take. *Not:* favorite, like, rating. `code:` `star`.
-- **favorite** — the computer's pick of a take: the one that passes the most sound checks, the newest on a tie. A scene with one take, or with no sound data, has none. It is never saved as the star. *Not:* best, top. `code:` `favorite`.
-- **best take** — the take the rough cut uses: Lex's star if he set one, else the newest take, unless the newest ends early or has a long pause while an older take is clean; then the newest clean older take. The favorite is never used. `code:` `best`.
-- **sound check** — three free checks on a take: **ends early** (it stops mid-word), **length off** (not close to the other takes), **long pause** (a long silence in the middle). *Not:* QC, validation. `code:` `ends_early`, `length_off`, `long_pause`.
-- **flagged** — a scene where the newest take sounds worse than an older clean one, so the older take was chosen and Lex should look. `code:` `flagged`.
-- **rough cut** — the first cut list built from the best take of every scene, in script order. *Not:* assembly, draft cut. `code:` `rough_cut.py`.
-- **overview page** — the saved page of a video's scenes with their takes, where Lex stars takes. *Not:* dashboard, board. `code:` `overview_page.py`.
-- **take cutter** — the program that reads the transcript (and the script) and proposes a cut: it drops failed tries and keeps the last complete take. `code:` `cut-takes.py`.
-- **paper edit** — what the take cutter writes for Lex to read and approve before anyone builds a timeline or renders: what was removed and why, what he decides, the ad-libs and every join. *Not:* report, summary, plan. `code:` `paper-edit.md`.
-- **ad-lib** — a line Lex said that is not in the script and that no later take replaces. It is left in and listed. *Not:* off-script, improvisation.
-- **demo** — a stretch marked as a screen demo with no speech; the cutter never cuts it. `code:` `--demo`.
-
 ## In Resolve
 
 - **Resolve** — DaVinci Resolve Studio, where the final editable cut stays. *Not:* DaVinci, the NLE, the editor.
-- **A-CUT — working** — the timeline the cut-to-review step builds in Resolve, with a marker on every join (red = a problem, yellow = look).
-- **review video** — the MP4 rendered from the cut for Lex to review. *Not:* export, proof, preview (a preview is the cuts in the browser). `code:` `renders/<slug>/<version>/`.
-- **approval** — Lex's word on this exact cut list; a cut list that changed after it is refused. `code:` `approval.json`.
+- **review video** — the MP4 rendered from a cut for Lex to review. *Not:* export, proof, preview (a preview is the cuts in the browser).
 
 ## Words to avoid everywhere
 

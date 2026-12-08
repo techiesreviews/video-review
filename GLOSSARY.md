@@ -1,6 +1,6 @@
 # Video Review
 
-Video Review is where Lex reviews a video edit through its transcript: he listens, marks cuts as a preview, leaves timestamped comments, and lets his own AI agent make the real changes in DaVinci Resolve. It also covers the recording side that feeds an edit: scenes, takes, the best take and the rough cut.
+Video Review is where Lex reviews a video edit through its transcript: he listens, marks cuts as a preview, leaves timestamped comments, and lets his own AI agent make the real changes in DaVinci Resolve. Recording, Resolve templates, and channel editing scripts live outside this app repository.
 
 This file names the ideas. The exact words on screen, the words to avoid in the interface, and the code names are in [docs/words.md](docs/words.md); for what a person sees, words.md wins. The decisions behind these ideas are in [docs/adr/](docs/adr/).
 
@@ -130,53 +130,11 @@ _Avoid_: Prompt, task, ticket
 The reviewer's own AI, connected to Video Review from outside; Video Review itself has no AI.
 _Avoid_: Assistant, bot, copilot
 
-### Scenes and takes
-
-**Scene**:
-One numbered section of the script, recorded as one or more takes; sections without a number are not scenes.
-_Avoid_: Shot, chapter, clip, segment
-
-**Take**:
-One recorded attempt at a scene.
-_Avoid_: Clip, shot, attempt, recording
-
-**Star**:
-Lex's pick of a take; it always wins.
-_Avoid_: Favorite, like, rating
-
-**Sound check**:
-One of three free checks on a take's sound: it ends early, its length is off, or it has a long pause.
-_Avoid_: QC, validation
-
-**Favorite**:
-The take the computer prefers from the sound checks; it is a hint for Lex and never decides anything.
-_Avoid_: Star, best, top
-
-**Best take**:
-The take a scene uses in the rough cut: Lex's star if there is one; otherwise the newest take, unless it ends early or has a long pause while an older take is clean, and then the newest clean older take.
-_Avoid_: Selected take, final take
-
-**Flagged scene**:
-A scene where an older clean take was used because the newest ends early or has a long pause, waiting for Lex to look.
-_Avoid_: Warning, error
-
-**Rough cut**:
-The first cut list built from the best take of every scene, in script order.
-_Avoid_: Assembly, draft cut
-
-**Overview page**:
-The one page per video that shows its scenes, takes, stars and rough cut, and also works as a saved file.
-_Avoid_: Dashboard, board, scene view
-
 ### Resolve
 
 **Resolve**:
-DaVinci Resolve Studio, where the final editable cut and the motion graphics live.
+DaVinci Resolve Studio, where the final editable cut lives.
 _Avoid_: DaVinci, NLE, the editor
-
-**Template**:
-A reusable motion graphic, such as a verdict card, that is filled in with new text and placed in Resolve.
-_Avoid_: Preset, overlay
 
 ## Flagged ambiguities
 

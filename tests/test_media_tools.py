@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'scripts/video'), str(ROOT)]
+sys.path[:0] = [str(ROOT)]
 import media_tools  # noqa: E402
 
 TOOLS = ('ffmpeg', 'ffprobe')
@@ -63,8 +63,7 @@ class NoDirectCalls(unittest.TestCase):
         self.assertEqual(found, [], 'run ffmpeg and ffprobe through media_tools.run')
 
     def test_the_scripts_that_need_the_tools_use_the_module(self):
-        for relative in ('review_store.py', 'scripts/video/take_intake.py', 'scripts/video/overview_page.py',
-                         'scripts/video/cut-to-review.py'):
+        for relative in ('review_store.py', 'loudness.py'):
             tree = ast.parse((ROOT / relative).read_text(encoding='utf-8'))
             imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
             self.assertIn('media_tools', imported, relative)
@@ -344,35 +343,6 @@ class Callers(unittest.TestCase):
                     {'side_effect': outcome} if isinstance(outcome, Exception) else {'return_value': outcome}))
                 with patch, self.assertRaisesRegex(ValueError, 'Could not read this video'):
                     review_store.add_local_video(self.dir, str(video))
-
-    def test_the_take_intake_without_a_tool_says_how_to_install_it(self):
-        import take_intake
-        with self.missing, self.assertRaisesRegex(take_intake.ToolMissing, 'ffprobe.*winget install Gyan.FFmpeg'):
-            take_intake.probe_media(self.dir / 'take-01.mkv')
-
-    def test_a_take_the_tools_hang_on_is_left_for_the_next_run(self):
-        import take_intake
-        with mock.patch.object(media_tools, 'run', side_effect=media_tools.ToolTimedOut('ffprobe', 1)):
-            self.assertIsNone(take_intake.probe_media(self.dir / 'take-01.mkv'))
-            self.assertIsNone(take_intake.detect_silence(self.dir / 'take-01.mkv', 5.0))
-
-    def test_cut_to_review_without_ffprobe_says_how_to_install_it(self):
-        cut = _load('cut_to_review_media', 'scripts/video/cut-to-review.py')
-        with self.missing, self.assertRaisesRegex(cut.Stop, 'ffprobe.*winget install Gyan.FFmpeg'):
-            cut.ffprobe_json(self.dir / 'render.mp4', '-show_entries', 'format=duration')
-
-    def test_cut_to_review_says_what_ffprobe_could_not_read(self):
-        cut = _load('cut_to_review_media', 'scripts/video/cut-to-review.py')
-        failed = subprocess.CompletedProcess([], 1, '', 'moov atom not found\n')
-        with mock.patch.object(media_tools, 'run', return_value=failed), \
-                self.assertRaisesRegex(cut.Stop, r'ffprobe could not read .*render.mp4: moov atom not found$'):
-            cut.ffprobe_json(self.dir / 'render.mp4', '-show_entries', 'format=duration')
-
-    def test_cut_to_review_names_a_hanging_ffprobe_and_its_file(self):
-        cut = _load('cut_to_review_media', 'scripts/video/cut-to-review.py')
-        with mock.patch.object(media_tools, 'run', side_effect=media_tools.ToolTimedOut('ffprobe', 120)), \
-                self.assertRaisesRegex(cut.Stop, 'ffprobe did not finish within 120 seconds.*render.mp4'):
-            cut.ffprobe_json(self.dir / 'render.mp4', '-show_entries', 'format=duration')
 
 
 if __name__ == '__main__':

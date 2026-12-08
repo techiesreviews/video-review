@@ -20,7 +20,7 @@ OPTION_NAMES = {'places': 'places', 'nearest': 'nearest', 'hours': 'hours', 'pad
 # The two homes of the time formats; every other file must call them.
 HOMES = {'time_format.py', 'web/time-format.js'}
 # Resolve's own HH:MM:SS:FF timecodes, counted in frames of the timeline rather than milliseconds.
-FRAME_TIMECODES = {'tools/motion_place.py'}
+FRAME_TIMECODES = set()
 # Hand-made time formatting: milliseconds split into hours and minutes, seconds taken modulo 60, a remainder of 1000
 # milliseconds written out, or a frame number rounded by hand. Each of the copies this replaced matches one of these.
 HAND_MADE = {

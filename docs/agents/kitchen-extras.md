@@ -9,8 +9,7 @@ file wins.
   lands on `dev` through `scripts/agents/kit pr`. `main` only takes `dev`, through
   `scripts/agents/kit pr --release --base main`.
 - **This repo is public.** No client or sponsor names, tokens or personal data in files, commits or PR
-  text. Private notes and recordings stay in the folders `.gitignore` keeps out (`acut/`, `input/`,
-  `data/`).
+  text. Private notes and review data stay in the folders `.gitignore` keeps out (`data/`).
 - **Two machines.** The project is worked on from Linux and from Windows (Git Bash), so committed
   settings hold no machine paths: `scripts/agents/kit.json` has no `mainRoot`, and the kit finds the main
   checkout from git. A setting only one machine needs goes in `.claude/settings.local.json`, which git
