@@ -14,7 +14,7 @@ const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0
 assert.equal(encoded.status,0,encoded.stderr);
 const words=[];for(let n=0;n<20;n++){const startMs=200+n*280;words.push({id:'word-'+n,text:n%5===4?'end.':'word',startMs,endMs:startMs+200});}
 await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'player',title:'Player test',label:'Synthetic',path:media,fps:30,durationMs},{id:'second',title:'Second video',label:'Synthetic',path:media,fps:30,durationMs}]));
-await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));await mkdir(join(temp,'transcripts'));
+await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[{id:'seeded-note',videoId:'player',author:'you',text:'Seeded note',startMs:3000,endMs:null,status:'open',createdAt:'2026-01-01T00:00:00Z',replies:[]}]}));await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/player.json'),JSON.stringify({words,cuts:[],revision:'synthetic-player'}));
 const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
@@ -38,13 +38,20 @@ try{
  assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),2);
  assert.equal(await page.locator('#speed').innerText(),'2×');assert.equal(await page.locator('[data-speed="2"]').getAttribute('aria-pressed'),'true');
  await page.locator('#speed').click();await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#speedMenu').isVisible(),false,'Escape closes the menu.');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'speed','Escape hands focus back to the button.');
  // Another video starts at 1× again.
  await page.locator('#videoSelect').selectOption('second',{force:true});await page.waitForFunction(()=>document.querySelector('video').readyState>=2&&document.querySelector('#speed').textContent==='1×');
  assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),1,'A newly chosen video plays at 1×.');
  await page.locator('#videoSelect').selectOption('player',{force:true});await ready();
- assert.equal(await page.locator('#speedMenu').isVisible(),false,'Escape closes the menu.');
- assert.equal(await page.evaluate(()=>document.activeElement.id),'speed','Escape hands focus back to the button.');
  await page.locator('[data-speed]').first().evaluate(n=>n.click());await page.locator('[data-speed="1"]').evaluate(n=>n.click());
+ // With words selected, the first Escape only closes the menu; the next one leaves the edit bar.
+ // Word 5 starts at 1600 ms, exactly on a frame, so the frame-step checks below still step a whole frame.
+ await page.locator('.transcript-word').nth(5).click();assert.equal(await page.locator('#transcriptSelection').isVisible(),true);
+ await page.locator('#speed').click();await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#speedMenu').isVisible(),false,'Escape closes the speed menu.');
+ assert.equal(await page.locator('#transcriptSelection').isVisible(),true,'The same Escape keeps the word selection and its edit bar.');
+ await page.keyboard.press('Escape');assert.equal(await page.locator('#transcriptSelection').isVisible(),false,'The next Escape leaves the edit bar.');
 
  // Arrow keys step one frame by default; the time reads min:sec with the frame beside it.
  await page.locator('#toggleTranscriptView').click();
@@ -112,6 +119,10 @@ try{
  assert.equal(await page.locator('#sidePanel').isVisible(),true,'Writing a comment brings the side panel back.');
  assert.equal(await page.locator('#togglePanel').innerText(),'Hide panel');
  await page.locator('#noteText').press('Escape');await page.locator('#togglePanel').click();
+ await page.locator('.pin').click();
+ assert.equal(await page.locator('#sidePanel').isVisible(),true,'Opening a comment from its timeline mark brings the side panel back.');
+ assert.equal(await page.locator('#togglePanel').innerText(),'Hide panel');
+ await page.locator('#togglePanel').click();
 
  // The choices are kept in this browser.
  await page.reload();await ready();
