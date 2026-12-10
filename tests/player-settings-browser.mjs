@@ -1,0 +1,121 @@
+// Player settings acceptance test (TOOLS-581): speed menu, arrow step, time format, theater, full screen, hiding the
+// side panel, and that the choices come back after a reload. Creates synthetic media; never opens real reviews.
+import {chromium} from 'playwright';
+import {spawn,spawnSync} from 'node:child_process';
+import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve,dirname,basename} from 'node:path';
+import assert from 'node:assert/strict';
+const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-player-settings-'));
+const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA,'Programs/Python/Python313/python.exe');
+const port=Number(process.env.PLAYER_SETTINGS_PORT||8895),base=`http://127.0.0.1:${port}`;
+const media=join(temp,'player.mp4'),durationMs=6000;
+const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0x1b1f3b:s=640x360:r=30:d=6','-f','lavfi','-i','sine=frequency=330:sample_rate=48000:duration=6','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
+assert.equal(encoded.status,0,encoded.stderr);
+const words=[];for(let n=0;n<20;n++){const startMs=200+n*280;words.push({id:'word-'+n,text:n%5===4?'end.':'word',startMs,endMs:startMs+200});}
+await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'player',title:'Player test',label:'Synthetic',path:media,fps:30,durationMs}]));
+await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));await mkdir(join(temp,'transcripts'));
+await writeFile(join(temp,'transcripts/player.json'),JSON.stringify({words,cuts:[],revision:'synthetic-player'}));
+const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+let browser;
+try{
+ for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ browser=await chromium.launch({headless:true});
+ const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const ready=async()=>{await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
+ await page.goto(base);await ready();
+ const ms=()=>page.locator('video').evaluate(v=>Math.round(v.currentTime*1000));
+ const inView=async selector=>{const box=await page.locator(selector).boundingBox();return box&&box.x>=0&&box.y>=0&&box.x+box.width<=1440&&box.y+box.height<=900;};
+
+ // Speed: a menu with exactly 0.5×, 1× and 2×; the button shows the speed the video really plays at.
+ assert.equal(await page.locator('#speed').innerText(),'1×');
+ await page.locator('#speed').click();
+ assert.equal(await page.locator('#speedMenu').isVisible(),true);assert.equal(await page.locator('#speed').getAttribute('aria-expanded'),'true');
+ assert.deepEqual(await page.locator('#speedMenu button').allInnerTexts(),['0.5×','1×','2×']);
+ assert.ok(await inView('#speedMenu'),'The speed menu opens fully on screen above the listening-view transport.');
+ await page.locator('[data-speed="2"]').click();
+ assert.equal(await page.locator('#speedMenu').isVisible(),false);
+ assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),2);
+ assert.equal(await page.locator('#speed').innerText(),'2×');assert.equal(await page.locator('[data-speed="2"]').getAttribute('aria-pressed'),'true');
+ await page.locator('#speed').click();await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#speedMenu').isVisible(),false,'Escape closes the menu.');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'speed','Escape hands focus back to the button.');
+ await page.locator('[data-speed]').first().evaluate(n=>n.click());await page.locator('[data-speed="1"]').evaluate(n=>n.click());
+
+ // Arrow keys step one frame by default; the time reads min:sec with the frame beside it.
+ await page.locator('#toggleTranscriptView').click();
+ assert.match(await page.locator('#currentTime').innerText(),/^\d+:\d\d\.\d{3}$/);
+ await page.locator('.stage').click({position:{x:5,y:5}});
+ let before=await ms();await page.keyboard.press('ArrowRight');
+ assert.ok(Math.abs(await ms()-before-33)<=2,'→ steps one frame at 30 fps.');
+
+ // Settings: arrow keys step one second; the time switches to frames.
+ await page.locator('#settingsBtn').click();assert.ok(await inView('#settingsMenu'),'The settings menu opens fully on screen.');
+ await page.locator('[data-setting="arrows"][data-value="seconds"]').click();
+ assert.equal(await page.locator('#settingsMenu').isVisible(),true,'Choosing a setting keeps the menu open, so the change shows on it.');
+ assert.equal(await page.locator('[data-setting="arrows"][data-value="seconds"]').getAttribute('aria-pressed'),'true');
+ await page.locator('[data-setting="time"][data-value="frames"]').click();
+ assert.match(await page.locator('#currentTime').innerText(),/^\d+$/);assert.equal(await page.locator('#duration').innerText(),'180 frames');
+ assert.match(await page.locator('#frameInfo').innerText(),/^\d+:\d\d\.\d{3}$/);
+ await page.locator('.stage').click({position:{x:5,y:5}});assert.equal(await page.locator('#settingsMenu').isVisible(),false);
+ before=await ms();await page.keyboard.press('ArrowRight');
+ assert.ok(Math.abs(await ms()-before-1000)<=2,'→ steps one second in the "1 second" setting.');
+ before=await ms();await page.keyboard.press('.');
+ assert.ok(Math.abs(await ms()-before-33)<=2,'. still steps one frame.');
+ assert.equal(await page.locator('#nextFrame').getAttribute('title'),'Next frame (.)');
+ before=await ms();await page.locator('#transcriptText').focus();await page.keyboard.press('ArrowRight');
+ assert.equal(await ms(),before,'Arrow keys inside the transcript are left to the transcript.');
+ await page.locator('#waveformToggle').click();
+ if(await page.locator('#waveformCanvas').isVisible()){before=await ms();await page.locator('#waveformCanvas').focus();await page.keyboard.press('ArrowRight');
+  assert.ok(Math.abs(await ms()-before-33)<=2,'The waveform steps its own frame, without the player adding a second.');}
+ await page.locator('#waveformToggle').click();
+
+ // Theater: the picture grows to fill the stage, and leaves the listening view.
+ const normal=(await page.locator('.player').boundingBox()).width;
+ await page.locator('#settingsBtn').click();await page.locator('#theaterItem').click();
+ const theater=(await page.locator('.player').boundingBox()).width;
+ assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'true');
+ assert.ok(theater>normal+300,`Theater makes the picture bigger (${normal} → ${theater}).`);
+ await page.locator('.stage').click({position:{x:5,y:5}});
+ await page.locator('#settingsBtn').click();await page.locator('#theaterItem').click();
+ assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'false');assert.ok((await page.locator('.player').boundingBox()).width<normal+5,'Theater off gives the old size back.');
+ await page.locator('.stage').click({position:{x:5,y:5}});
+ await page.locator('#toggleTranscriptView').click();await page.locator('#settingsBtn').click();await page.locator('#theaterItem').click();
+ assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')),false,'Theater brings the picture back from the listening view.');
+ assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'true');
+ await page.locator('.stage').click({position:{x:5,y:5}});
+
+ // Full screen from the settings menu.
+ await page.locator('#settingsBtn').click();await page.locator('#fullscreenItem').click();
+ await page.waitForFunction(()=>document.fullscreenElement?.id==='player');
+ await page.evaluate(()=>document.exitFullscreen());await page.waitForFunction(()=>!document.fullscreenElement);
+
+ // Hide panel: the stage takes the width; writing a comment brings the panel back.
+ const narrow=(await page.locator('.stage').boundingBox()).width;
+ await page.locator('#togglePanel').click();
+ assert.equal(await page.locator('#sidePanel').isVisible(),false);
+ assert.equal(await page.locator('#togglePanel').innerText(),'Show panel');assert.equal(await page.locator('#togglePanel').getAttribute('aria-pressed'),'true');
+ assert.ok((await page.locator('.stage').boundingBox()).width>narrow+300,'The stage takes the side panel\'s space.');
+ await page.locator('.stage').click({position:{x:5,y:5}});await page.keyboard.press('c');
+ assert.equal(await page.locator('#sidePanel').isVisible(),true,'Writing a comment brings the side panel back.');
+ assert.equal(await page.locator('#togglePanel').innerText(),'Hide panel');
+ await page.locator('#noteText').press('Escape');await page.locator('#togglePanel').click();
+
+ // The choices are kept in this browser.
+ await page.reload();await ready();
+ assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('theater')&&n.classList.contains('panel-hidden')),true);
+ assert.equal(await page.locator('[data-setting="arrows"][data-value="seconds"]').getAttribute('aria-pressed'),'true');
+ assert.match(await page.locator('#currentTime').innerText(),/^\d+$/);
+ assert.equal(await page.locator('#speed').innerText(),'1×','A new page starts at normal speed.');
+
+ // Phone width: the menus still open on screen.
+ await page.setViewportSize({width:390,height:844});await page.locator('#togglePanel').click();
+ await page.locator('#settingsBtn').scrollIntoViewIfNeeded();await page.locator('#settingsBtn').click();
+ const box=await page.locator('#settingsMenu').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390&&box.y>=0&&box.y+box.height<=844,'The settings menu fits a phone screen.');
+ assert.equal(await page.locator('#theaterItem').isVisible(),false,'Theater is a wide-screen choice.');
+
+ assert.deepEqual(errors,[]);
+ console.log('PASS: speed menu, arrow step, time format, theater, full screen, hide panel, saved choices and phone menus.');
+}finally{
+ await browser?.close();server.kill();await new Promise(r=>server.once('exit',r));assert.equal(dirname(temp),resolve(tmpdir()));assert.ok(basename(temp).startsWith('video-player-settings-'));await rm(temp,{recursive:true,force:true});
+}
