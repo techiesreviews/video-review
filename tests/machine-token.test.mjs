@@ -172,9 +172,8 @@ test('a renew keeps a connected fleet shown as connected, under its name',async(
   assert.deepEqual(status.agents.map(a=>a.client),['fleet']);
   await s.shareContext({videos:[],comments:[],view:null});
   assert.ok(s.stored.get('context'),'the tab keeps sharing across a renew');
-  await s.mcp(renewed);
-  status=s.tab.sent.filter(m=>m.type==='status').at(-1);
-  assert.deepEqual(status.agents.map(a=>a.client),['fleet'],'a first call that is not initialize keeps the name');
+  assert.equal((await s.mcp(renewed)).status,200);
+  assert.equal(s.stored.get('machine').client,'fleet','a first call that is not initialize keeps the name');
 });
 
 test('no admin key or token appears in any log line, error or stored record',async()=>{

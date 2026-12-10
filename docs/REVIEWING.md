@@ -25,7 +25,8 @@ The hosted app remembers the selected video and agent connection on refresh. A c
 the old browser copy. If the browser cannot reopen the file, choose the new copy in the waiting entry.
 
 Download review backups regularly. They include notes and transcripts, not video bytes. Disconnect agents
-revokes the session's tokens and blocks the machine connection until Connect agent. Never commit connection tokens, footage, transcripts or private review backups.
+revokes the session's tokens and blocks the machine connection until Connect agent. Never commit connection
+tokens, footage, transcripts or private review backups.
 
 ## The edit bar
 
