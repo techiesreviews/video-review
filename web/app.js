@@ -256,9 +256,10 @@ const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-m
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
-for(const menu of document.querySelectorAll('.player-menu'))menu.parentElement.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.stopPropagation();toggleMenu(null,false);$(`[aria-controls="${menu.id}"]`).focus();}});
-// Escape also closes a menu when focus is elsewhere (Safari does not focus a clicked button); the player shortcuts skip it.
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('.player-menu:not([hidden])')){e.preventDefault();toggleMenu(null,false);}});
+// Escape closes an open player menu from anywhere (Safari does not focus a clicked button). It is caught first and
+// goes no further, so that one Escape never also leaves the transcript's edit bar or reaches the player shortcuts.
+document.addEventListener('keydown',e=>{const menu=e.key==='Escape'&&document.querySelector('.player-menu:not([hidden])');if(!menu)return;
+  e.preventDefault();e.stopPropagation();const inside=menu.parentElement.contains(document.activeElement);toggleMenu(null,false);if(inside)$(`[aria-controls="${menu.id}"]`).focus();},true);
 document.addEventListener('scroll',placeOpenMenus,{capture:true,passive:true});
 addEventListener('resize',placeOpenMenus);document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));
 
