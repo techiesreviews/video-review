@@ -32,7 +32,7 @@ function setup({adminKey=ADMIN,sessionHash=SESSION}={}){
     stored,tab,env,
     async mint(key=ADMIN,body={session:SESSION},init={}){
       const headers={'Content-Type':'application/json',...(key===null?{}:{Authorization:`Bearer ${key}`}),...init.headers};
-      const out=await read(await worker.fetch(new Request(`${ORIGIN}/api/machine-token`,{method:init.method||'POST',headers,body:init.method==='GET'?undefined:JSON.stringify(body)}),env));
+      const out=await read(await worker.fetch(new Request(`${ORIGIN}/api/machine-token`,{method:init.method||'POST',headers,body:init.method==='GET'?undefined:(init.raw??JSON.stringify(body))}),env));
       if(out.json?.token)secrets.add(out.json.token);
       return out;
     },
@@ -81,6 +81,10 @@ test('the admin route takes only a POST from no page or its own origin, for a se
   assert.equal(bad.status,400);assert.deepEqual(bad.json,{status:'bad-request'});
   const unknown=await s.mint(ADMIN,{session:'b'.repeat(64)});
   assert.equal(unknown.status,404);assert.deepEqual(unknown.json,{status:'unknown-session'});
+  const notJson=await s.mint(ADMIN,undefined,{raw:'not json',headers:{'Content-Type':'text/plain'}});
+  assert.equal(notJson.status,400);assert.deepEqual(notJson.json,{status:'bad-request'});
+  const own=await s.mint(ADMIN,{session:SESSION},{headers:{Origin:ORIGIN}});
+  assert.equal(own.status,200,'a request from the worker\'s own origin is allowed');
 });
 
 test('a wrong machine key gets 401',async()=>{
@@ -133,6 +137,18 @@ test('Disconnect blocks the machine token until Connect agent, then a renew work
   assert.equal((await s.mcp(before)).status,401,'the token from before Disconnect stays dead');
 });
 
+test('after Disconnect the tab no longer shares its comments with the machine connection',async()=>{
+  const s=setup();
+  const machine=(await s.mint()).json.token;
+  await s.mcp(machine,initialize('fleet'));
+  await s.shareContext({videos:[],comments:[],view:null});
+  assert.ok(s.stored.get('context'));
+  await s.disconnect();
+  assert.equal(s.stored.get('context'),undefined,'Disconnect deletes what was shared');
+  await s.shareContext({videos:[],comments:[],view:null});
+  assert.equal(s.stored.get('context'),undefined,'nothing new is kept while the machine connection is blocked');
+});
+
 test('Disconnect before any machine token also blocks the first mint',async()=>{
   const s=setup();
   await s.disconnect();
@@ -145,6 +161,20 @@ test('a renew replaces the machine token: the old one stops working',async()=>{
   assert.notEqual(first,second);
   assert.equal((await s.mcp(first)).status,401);
   assert.equal((await s.mcp(second)).status,200);
+});
+
+test('a renew keeps a connected fleet shown as connected, under its name',async()=>{
+  const s=setup();
+  await s.mcp((await s.mint()).json.token,initialize('fleet'));
+  const renewed=(await s.mint()).json.token;
+  let status=s.tab.sent.filter(m=>m.type==='status').at(-1);
+  assert.equal(status.connected,true,'the agent button does not go back to Connect agent on a renew');
+  assert.deepEqual(status.agents.map(a=>a.client),['fleet']);
+  await s.shareContext({videos:[],comments:[],view:null});
+  assert.ok(s.stored.get('context'),'the tab keeps sharing across a renew');
+  await s.mcp(renewed);
+  status=s.tab.sent.filter(m=>m.type==='status').at(-1);
+  assert.deepEqual(status.agents.map(a=>a.client),['fleet'],'a first call that is not initialize keeps the name');
 });
 
 test('no admin key or token appears in any log line, error or stored record',async()=>{

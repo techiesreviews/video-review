@@ -69,7 +69,7 @@ Content-Type: application/json
 | --- | --- | --- |
 | 200 | `{"status":"ok","token":"vr_<session>_<secret>"}` | The new machine token; send it to `/mcp` as `Authorization: Bearer <token>`. The previous machine token stops working. |
 | 409 | `{"status":"blocked"}` | The reviewer chose Disconnect agents. Renew again after they choose Connect agent. |
-| 401 | `{"status":"unauthorized"}` | The admin key is wrong or missing, or the Worker has no `MACHINE_ADMIN_KEY`. |
+| 401 | `{"status":"unauthorized"}` | The admin key is wrong or missing, or the Worker's `MACHINE_ADMIN_KEY` is missing or shorter than 32 characters. |
 | 400 | `{"status":"bad-request"}` | The body has no 64-hex-digit `session`. |
 | 404 | `{"status":"unknown-session"}` | No browser has opened this session. |
 
