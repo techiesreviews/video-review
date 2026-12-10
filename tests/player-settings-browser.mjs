@@ -25,7 +25,9 @@ try{
  const ready=async()=>{await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
  await page.goto(base);await ready();
  const ms=()=>page.locator('video').evaluate(v=>Math.round(v.currentTime*1000));
- const inView=async selector=>{const box=await page.locator(selector).boundingBox();return box&&box.x>=0&&box.y>=0&&box.x+box.width<=1440&&box.y+box.height<=900;};
+ // The open settings menu sits 8px above the gear, or 8px below it when there is no room above.
+ const nextToGear=async()=>{await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));const m=await page.locator('#settingsMenu').boundingBox(),g=await page.locator('#settingsBtn').boundingBox();return Math.abs(m.y+m.height+8-g.y)<=4||Math.abs(g.y+g.height+8-m.y)<=4;};
+const inView=async selector=>{const box=await page.locator(selector).boundingBox();return box&&box.x>=0&&box.y>=0&&box.x+box.width<=1440&&box.y+box.height<=900;};
 
  // Speed: a menu with exactly 0.5×, 1× and 2×; the button shows the speed the video really plays at.
  assert.equal(await page.locator('#speed').innerText(),'1×');
@@ -45,6 +47,17 @@ try{
  assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),1,'A newly chosen video plays at 1×.');
  await page.locator('#videoSelect').selectOption('player',{force:true});await ready();
  await page.locator('[data-speed]').first().evaluate(n=>n.click());await page.locator('[data-speed="1"]').evaluate(n=>n.click());
+ // Keyboard: a speed chosen with Enter hands focus back to the speed button; the button says the speed aloud.
+ await page.locator('#speed').focus();await page.keyboard.press('Enter');await page.locator('[data-speed="2"]').focus();await page.keyboard.press('Enter');
+ assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),2);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'speed','Choosing a speed with the keyboard keeps focus on the speed button.');
+ assert.equal(await page.locator('#speed').getAttribute('aria-label'),'Playback speed, 2×');
+ await page.locator('[data-speed="1"]').evaluate(n=>n.click());
+ // Space on a menu button opens its menu and does not start the video.
+ await page.locator('#settingsBtn').focus();await page.keyboard.press(' ');
+ assert.equal(await page.locator('#settingsMenu').isVisible(),true,'Space opens the settings menu.');
+ assert.equal(await page.locator('video').evaluate(v=>v.paused),true,'Space on the settings button does not play the video.');
+ await page.keyboard.press('Escape');
  // With words selected, the first Escape only closes the menu; the next one leaves the edit bar.
  // Word 5 starts at 1600 ms, exactly on a frame, so the frame-step checks below still step a whole frame.
  await page.locator('.transcript-word').nth(5).click();assert.equal(await page.locator('#transcriptSelection').isVisible(),true);
@@ -76,10 +89,10 @@ try{
  assert.equal(await page.locator('#nextFrame').getAttribute('title'),'Next frame (.)');
  before=await ms();await page.locator('#transcriptText').focus();await page.keyboard.press('ArrowRight');
  assert.equal(await ms(),before,'Arrow keys inside the transcript are left to the transcript.');
- await page.locator('#waveformToggle').click();
- if(await page.locator('#waveformCanvas').isVisible()){before=await ms();await page.locator('#waveformCanvas').focus();await page.keyboard.press('ArrowRight');
-  assert.ok(Math.abs(await ms()-before-33)<=2,'The waveform steps its own frame, without the player adding a second.');}
- await page.locator('#waveformToggle').click();
+ // The waveform is shown by default.
+ assert.equal(await page.locator('#waveformCanvas').isVisible(),true,'The waveform is on screen for the arrow check.');
+ before=await ms();await page.locator('#waveformCanvas').focus();await page.keyboard.press('ArrowRight');
+ assert.ok(Math.abs(await ms()-before-33)<=2,'The waveform steps its own frame, without the player adding a second.');
 
  // Theater: the picture grows to fill the stage, and leaves the listening view.
  const normal=(await page.locator('.player').boundingBox()).width;
@@ -87,12 +100,14 @@ try{
  const theater=(await page.locator('.player').boundingBox()).width;
  assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'true');
  assert.ok(theater>normal+300,`Theater makes the picture bigger (${normal} → ${theater}).`);
+ assert.ok(await nextToGear(),'After Theater changes the layout, the open settings menu is still beside the gear.');
  await page.locator('.stage').click({position:{x:5,y:5}});
  await page.locator('#settingsBtn').click();await page.locator('#theaterItem').click();
  assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'false');assert.ok((await page.locator('.player').boundingBox()).width<normal+5,'Theater off gives the old size back.');
  await page.locator('.stage').click({position:{x:5,y:5}});
  await page.locator('#toggleTranscriptView').click();await page.locator('#settingsBtn').click();await page.locator('#theaterItem').click();
  assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')),false,'Theater brings the picture back from the listening view.');
+ assert.ok(await nextToGear(),'Coming back from the listening view, the open settings menu is still beside the gear.');
  assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'true');
  // With Theater saved but the picture hidden, Theater is not ticked, and choosing it brings the picture back.
  await page.locator('.stage').click({position:{x:5,y:5}});await page.locator('#toggleTranscriptView').click();await page.locator('#settingsBtn').click();

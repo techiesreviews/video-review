@@ -263,18 +263,21 @@ document.addEventListener('keydown',e=>{const menu=e.key==='Escape'&&document.qu
 document.addEventListener('scroll',placeOpenMenus,{capture:true,passive:true});
 addEventListener('resize',placeOpenMenus);document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));
 
-function renderSpeed(){const rate=video.playbackRate;$('#speed').textContent=speedLabel(rate);for(const b of document.querySelectorAll('[data-speed]'))b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===rate));}
+function renderSpeed(){const rate=video.playbackRate;$('#speed').textContent=speedLabel(rate);$('#speed').setAttribute('aria-label',`Playback speed, ${speedLabel(rate)}`);for(const b of document.querySelectorAll('[data-speed]'))b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===rate));}
 // A new video resets the browser's speed to 1× without a ratechange event in Chromium, so the button also re-reads
 // the speed when a video loads; it always shows what the video really plays at.
 video.addEventListener('ratechange',renderSpeed);video.addEventListener('loadedmetadata',renderSpeed);
-for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{toggleMenu(null,false);video.playbackRate=Number(b.dataset.speed);renderSpeed();};
+// A speed chosen from the keyboard hands focus back to the speed button, so it is not lost when the menu hides.
+for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{const focused=document.activeElement===b;toggleMenu(null,false);video.playbackRate=Number(b.dataset.speed);renderSpeed();if(focused)$('#speed').focus();};
 
 function applySettings(){saveSettings(settingsStore,settings);
   for(const b of document.querySelectorAll('[data-setting]'))b.setAttribute('aria-pressed',String(settings[b.dataset.setting]===b.dataset.value));
   document.body.classList.toggle('theater',settings.theater);renderTheaterTick();
   document.body.classList.toggle('panel-hidden',!settings.panel);$('#togglePanel').textContent=settings.panel?'Hide panel':'Show panel';$('#togglePanel').setAttribute('aria-pressed',String(!settings.panel));
   const keys=settings.arrows==='frame'?['←','→']:[',','.'];$('#prevFrame').title=`Previous frame (${keys[0]})`;$('#nextFrame').title=`Next frame (${keys[1]})`;
-  if(active){renderDuration();renderTime();}}
+  if(active){renderDuration();renderTime();}
+  // Theater and the side panel move the gear a long way; the open menu follows it once the new layout is drawn.
+  requestAnimationFrame(placeOpenMenus);}
 for(const b of document.querySelectorAll('[data-setting]'))b.onclick=()=>{settings[b.dataset.setting]=b.dataset.value;applySettings();};
 // Theater makes the picture as big as the stage allows, so it brings the picture back from the listening view;
 // it is only ticked while the picture is really on screen.
@@ -291,7 +294,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}" and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.id==='cutsSwitch')||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],#togglePanel'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});
