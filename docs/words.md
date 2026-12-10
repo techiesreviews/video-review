@@ -40,6 +40,16 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **join check** — the AI's first look at every join (cut inside a word, clipped word, tight gap) before Lex listens. No flag does not mean clean: Lex listens second. `code:` `join-check.py`.
 - **keep range** — a stretch of the original recording that stays in the version, in playing order. *Not:* segment, region (in messages). `code:` `keepRanges` (frames); the cut list calls the same thing `segments`.
 
+## The player
+
+- **speed menu** — the speed button among the player controls (it shows the speed playing, such as `1×`) opens a menu of exactly three speeds: 0.5×, 1× and 2×, with a tick on the one playing. A new video starts at 1×. *Not:* rate, tempo. `code:` `#speed`, `#speedMenu`, `SPEEDS` in `web/player-settings.js`; docs/adr/0006.
+- **Player settings** — the gear among the player controls. Its menu holds the four choices below, each with a tick on the one in use; they stay in this browser. *Not:* preferences, options. `code:` `#settingsBtn`, `#settingsMenu`, `techies-review-player` in this browser's storage.
+- **Arrow keys step** — "1 frame" or "1 second": how far ← and → move the playhead. The arrow keys inside the transcript and on the waveform handles keep their own meaning, and `,` and `.` always step one frame. `code:` `arrows: frame | seconds`.
+- **Time** — "Min:sec" (the start, such as `1:02.500`) or "Frames" (the frame number, with the length as `1860 frames`): how the player's clock shows the time; the small line under it shows the other one. Comment times keep min:sec. `code:` `time: clock | frames`.
+- **Theater** — a bigger picture inside the page, without full screen; the side panel can stay. It brings the picture back from the listening view, and it is not offered at phone width. *Not:* cinema mode, wide mode. `code:` `body.theater`.
+- **Full screen** — the picture on the whole screen; in the settings menu and as the icon at the end of the player controls. *Not:* fullscreen mode, maximise.
+- **side panel** — the column beside the player with the comments. **Hide panel** (next to **Waveform**) gives the video its room; the button then reads **Show panel**. Writing a comment brings it back. *Not:* sidebar, drawer (in screens and messages). `code:` `#sidePanel`, `#togglePanel`, `body.panel-hidden`.
+
 ## The waveform and listening
 
 - **listening view** — the starting view: picture hidden, bigger words, controls pinned below. **Show video** brings the picture back. *Not:* audio mode, transcript mode. `code:` `toggleTranscriptView`.

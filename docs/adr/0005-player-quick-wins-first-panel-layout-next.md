@@ -1,0 +1,5 @@
+# Player quick wins come first; the panel layout comes after Lex tries prototypes
+
+The player changes Lex asked for (TOOLS-580) are built in steps. Step 1 is the player quick wins: a speed menu, a settings menu (arrow-key step, time format, theater, full screen) and a side panel that can be hidden. Step 2 is the panel layout, which Lex picks after trying prototypes (TOOLS-582). Until he picks one, nobody builds resizable or rearrangeable panels: hiding the side panel is the only layout change, and comments stay in the side panel. The video must fill as much of the screen as possible, so each step gives the picture more room and none takes room away. The steps after these two follow the order in TOOLS-580. The transcript editor stays as it is in step 1.
+
+Evidence: Orbit card TOOLS-581 and its lead comment of 2026-12-10 (Lex's answers on TOOLS-580: "the video must fill as much space as possible", hiding the side panel is "the first step of a panel layout he'll pick later from prototypes (TOOLS-582)", "comments stay in the side panel"); TOOLS-582.
