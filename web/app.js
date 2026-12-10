@@ -6,13 +6,17 @@ import { cutToFile, cutLength } from './cut-core.js';
 import { createJoinFade } from './join-fade.js';
 import { createCutPlayback } from './cut-playback.js';
 import { clock, frame, timecode } from './time-format.js';
+import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from './player-settings.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
 let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false, pendingEditRequest=null;
-const PLAY='M8 5v14l11-7z', PAUSE='M7 5h4v14H7zM13 5h4v14h-4z', SPEEDS=[0.5,0.75,1,1.25,1.5,2], FPS=[23.976,24,25,29.97,30,48,50,59.94,60];
+const PLAY='M8 5v14l11-7z', PAUSE='M7 5h4v14H7zM13 5h4v14h-4z', FPS=[23.976,24,25,29.97,30,48,50,59.94,60];
 
 // Time formats (web/time-format.js): full for exports, precise while composing, short in the list.
 const short=ms=>clock(ms), precise=ms=>clock(ms,{places:3}), frameOf=ms=>frame(ms,active.fps);
+// Player settings (web/player-settings.js): arrow step, time format, theater and the side panel, kept in this browser.
+let settingsStore=null;try{settingsStore=localStorage;}catch{}
+const settings=readSettings(settingsStore);
 function parse(s){s=s.trim();if(!s)return null;if(/^\d+(\.\d+)?$/.test(s))return Math.round(Number(s)*1000);const m=s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);if(!m||Number(m[3])>59||(m[1]&&Number(m[2])>59))throw Error('Use h:mm:ss.mmm, m:ss.mmm or seconds.');return (Number(m[1]||0)*3600+Number(m[2])*60+Number(m[3]))*1000+Number((m[4]||'0').padEnd(3,'0'));}
 function ago(iso){const s=(Date.now()-new Date(iso))/1000;if(!(s>=0))return '';if(s<60)return 'Just now';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h';if(s<604800)return Math.floor(s/86400)+'d';return new Date(iso).toLocaleDateString();}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
@@ -41,7 +45,8 @@ function setCuts(on){cutsOn=on;try{localStorage.setItem('techies-review-cuts',on
 const joinFade=createJoinFade(video,available=>{fadeAvailable=available;renderCuts();}),cutPlayback=createCutPlayback({video,removals:()=>transcriptPanel.removals(),fps:()=>active?.fps||30,fade:joinFade});
 function clamp(ms){return Math.max(0,Math.min(active.durationMs,ms));}
 function currentMs(){return explicitTime??Math.round((video.paused||document.body.classList.contains('transcript-only')?video.currentTime:presented)*1000);}
-function renderTime(){if(!active)return;const ms=currentMs();$('#currentTime').textContent=precise(ms);$('#frameInfo').textContent=`frame ${frameOf(ms)}`;$('#seek').value=ms/1000;$('#playIcon').setAttribute('d',video.paused?PLAY:PAUSE);$('#play').setAttribute('aria-label',video.paused?'Play':'Pause');renderStamp();highlightActive(ms);transcriptPanel.tick(ms,!video.paused);}
+function shownTime(ms){return playerTime(ms,{format:settings.time,fps:active.fps,durationMs:active.durationMs});}
+function renderTime(){if(!active)return;const ms=currentMs(),shown=shownTime(ms);$('#currentTime').textContent=shown.current;$('#frameInfo').textContent=shown.info;$('#seek').value=ms/1000;$('#playIcon').setAttribute('d',video.paused?PLAY:PAUSE);$('#play').setAttribute('aria-label',video.paused?'Play':'Pause');renderStamp();highlightActive(ms);transcriptPanel.tick(ms,!video.paused);}
 function enforcePreview(){if(video.paused)return;cutPlayback.tick();if(previewStop!==null&&video.currentTime*1000>=previewStop){video.pause();previewStop=null;}}
 function frameCallback(now,metadata){enforcePreview();presented=metadata.mediaTime;if(!video.paused)explicitTime=null;renderTime();video.requestVideoFrameCallback(frameCallback);}
 if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(frameCallback);
@@ -60,12 +65,13 @@ video.addEventListener('loadedmetadata',()=>{$('#loading').style.display='none';
 video.addEventListener('pause',()=>reportView());video.addEventListener('seeked',()=>reportView());
 // A file replaced on disk stops playing; reloadIfChanged then picks up the new render.
 video.addEventListener('error',()=>{if(!video.getAttribute('src'))return;$('#loading').style.display='grid';$('#loading').textContent=backend?.mode==='local'?'Could not load this video. Check that the original file is still available.':'This browser cannot play this file. Try Chrome or Edge, or an MP4 (H.264) export.';clearTimeout(reloadTimer);reloadTimer=setTimeout(()=>reloadIfChanged().catch(()=>{}),3000);});
-function renderDuration(){$('#duration').textContent=short(active.durationMs);$('#seek').max=active.durationMs/1000;}
+function renderDuration(){$('#duration').textContent=shownTime(0).duration;$('#seek').max=active.durationMs/1000;}
 // An older local file must never overwrite the new render's declared cut/map.
 function syncDuration(){const ms=Math.round(video.duration*1000);if(!active||!isFinite(ms))return false;if(Math.abs(ms-active.durationMs)<=Math.max(60,1000/active.fps))return true;
   video.pause();video.removeAttribute('src');video.load();gate('Choose the updated video',`This file is ${short(ms)}, while this review is ${short(active.durationMs)}. Choose the updated render; your transcript and comments are kept.`,'Choose updated '+active.fileName+'…',()=>attachFile(active));return false;}
 function seek(ms,snap=false){if(!active)return;previewStop=null;video.pause();$('#bigPlay').hidden=true;ms=clamp(ms);if(snap)ms=frame(ms,active.fps)*1000/active.fps;explicitTime=Math.round(ms);video.currentTime=ms/1000;renderTime();}
 function step(direction){seek((frameOf(currentMs())+direction)*1000/active.fps);}
+function arrow(direction){seek(arrowStep(currentMs(),direction,{mode:settings.arrows,fps:active.fps}));}
 function jumpBy(ms){seek(currentMs()+ms);}
 async function togglePlay(){if(!video.getAttribute('src'))return;previewStop=null;try{if(video.paused){const ms=video.currentTime*1000,next=transcriptPanel.skip(ms);if(next!==ms)video.currentTime=next/1000;await video.play();}else video.pause();}catch(e){showError(e.message);}}
 async function playWholeCut(){if(!active||!video.getAttribute('src'))return;if(cutEnd()<=0){showToastError('Everything is removed, so there is no cut to play. Restore a passage first.');return;}setCuts(true);transcriptPanel.showCut();seek(fileAt(0));try{await video.play();}catch(e){showError(e.message);}}
@@ -73,7 +79,7 @@ async function playWholeCut(){if(!active||!video.getAttribute('src'))return;if(c
 // Composer: the comment is pinned to the playhead unless a start or range has been set.
 const startMs=()=>pinnedStart??currentMs();
 function renderStamp(){if(!active)return;const start=startMs(),label=pinnedEnd!==null?`${short(start)} – ${short(pinnedEnd)}`:short(start);$('#stamp').textContent=pinnedEnd!==null?`${precise(start)} – ${precise(pinnedEnd)}`:precise(start);$('#saveNote').textContent='Comment at '+label;$('#clearRange').hidden=pinnedStart===null&&pinnedEnd===null;if(!$('#rangeEditor').hidden&&!$('#rangeEditor').contains(document.activeElement)){$('#noteStart').value=precise(start);$('#noteEnd').value=pinnedEnd===null?'':precise(pinnedEnd);}}
-function openComposer(){if(!active)return;video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
+function openComposer(){if(!active)return;if(!settings.panel){settings.panel=true;applySettings();}video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
 function resetComposer(){$('#noteText').value='';pinnedStart=pinnedEnd=null;pendingEditRequest=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
 function autosize(){const t=$('#noteText');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';}
 function updateSend(){const off=saving||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
@@ -219,7 +225,8 @@ function renderAgent(status){agentStatus=status;const btn=$('#agentBtn'),names=[
   $('#agentLabel').textContent=names.length?(names.length===1?names[0]:`${names.length} agents`)+' connected':status.waiting?'Waiting for agent…':'Connect agent';
   $('#agentInfo').textContent=names.length?`${names.join(', ')} can read your comments in this browser and reply. Keep this tab open while it works.`:'Paste the copied prompt into Claude Code or Codex. This button changes once the agent connects.';}
 async function connectAgent(){try{const token=await backend.agent.connect();await copy(connectionPrompt(token));toast('Copied a prompt to connect your agent. Paste it into Claude Code or Codex.');}catch(e){showToastError(e.message);}}
-function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu'))if(m!==menu)m.hidden=true;if(menu)menu.hidden=show===undefined?!menu.hidden:!show;$('#libraryBtn').setAttribute('aria-expanded',String(!$('#libraryMenu').hidden));}
+function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu'))if(m!==menu)m.hidden=true;if(menu)menu.hidden=show===undefined?!menu.hidden:!show;$('#libraryBtn').setAttribute('aria-expanded',String(!$('#libraryMenu').hidden));
+  for(const m of document.querySelectorAll('.player-menu'))$(`[aria-controls="${m.id}"]`).setAttribute('aria-expanded',String(!m.hidden));}
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};
 $('#agentCopy').onclick=()=>{toggleMenu($('#agentMenu'),false);connectAgent();};
 $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{await backend.agent.disconnect();toast('Disconnected. Agents can no longer read your comments.');}catch(error){showToastError(error.message);}};
@@ -238,9 +245,37 @@ $('#importTranscript').onclick=()=>{if(!active)return showToastError('Open a vid
 $('#playCut').onclick=playWholeCut;$('#cutsSwitch').onclick=()=>setCuts(!cutsOn);$('#askAgentNote').onclick=()=>submit(null,true);setCuts(cutsOn);
 $('#play').onclick=togglePlay;$('#bigPlay').onclick=togglePlay;video.onclick=togglePlay;
 $('#prevFrame').onclick=()=>active&&step(-1);$('#nextFrame').onclick=()=>active&&step(1);$('#seek').oninput=e=>{const ms=Number(e.target.value)*1000;seek(ms);};
-$('#speed').onclick=()=>{const next=SPEEDS[(SPEEDS.indexOf(video.playbackRate)+1)%SPEEDS.length];video.playbackRate=next;$('#speed').textContent=next+'×';};
 $('#mute').onclick=()=>{video.muted=!video.muted;$('#mute').textContent=video.muted?'Muted':'Sound';};
-$('#fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('#player').requestFullscreen();
+function toggleFullscreen(){document.fullscreenElement?document.exitFullscreen():$('#player').requestFullscreen();}
+$('#fullscreen').onclick=toggleFullscreen;
+
+// Player menus: speed and settings. Fixed to the screen above their button, so the listening view and full screen
+// do not clip them; each shows its state on its own buttons.
+function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,above=r.top-h-8;menu.style.right=`${Math.max(8,innerWidth-r.right)}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
+function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
+$('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
+$('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
+for(const menu of document.querySelectorAll('.player-menu'))menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();toggleMenu(null,false);$(`[aria-controls="${menu.id}"]`).focus();}});
+document.addEventListener('scroll',()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);},{capture:true,passive:true});
+addEventListener('resize',()=>toggleMenu(null,false));document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));
+
+function renderSpeed(){const rate=video.playbackRate;$('#speed').textContent=speedLabel(rate);for(const b of document.querySelectorAll('[data-speed]'))b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===rate));}
+// A new video resets the browser's speed to 1×; the button follows whatever the video really plays at.
+video.addEventListener('ratechange',renderSpeed);
+for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{toggleMenu(null,false);video.playbackRate=Number(b.dataset.speed);};
+
+function applySettings(){saveSettings(settingsStore,settings);
+  for(const b of document.querySelectorAll('[data-setting]'))b.setAttribute('aria-pressed',String(settings[b.dataset.setting]===b.dataset.value));
+  $('#theaterItem').setAttribute('aria-pressed',String(settings.theater));document.body.classList.toggle('theater',settings.theater);
+  document.body.classList.toggle('panel-hidden',!settings.panel);$('#togglePanel').textContent=settings.panel?'Hide panel':'Show panel';$('#togglePanel').setAttribute('aria-pressed',String(!settings.panel));
+  const keys=settings.arrows==='frame'?['←','→']:[',','.'];$('#prevFrame').title=`Previous frame (${keys[0]})`;$('#nextFrame').title=`Next frame (${keys[1]})`;
+  if(active){renderDuration();renderTime();}}
+for(const b of document.querySelectorAll('[data-setting]'))b.onclick=()=>{settings[b.dataset.setting]=b.dataset.value;applySettings();};
+// Theater makes the picture as big as the stage allows, so it brings the picture back from the listening view.
+$('#theaterItem').onclick=()=>{settings.theater=!settings.theater;if(settings.theater&&document.body.classList.contains('transcript-only'))setTranscriptView(false);applySettings();};
+$('#fullscreenItem').onclick=()=>{toggleMenu(null,false);toggleFullscreen();};
+$('#togglePanel').onclick=()=>{settings.panel=!settings.panel;applySettings();};
+applySettings();
 $('#videoSelect').onchange=e=>selectVideo(e.target.value);
 document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>setFilter(b.dataset.filter));
 $('#exportBtn').onclick=()=>{toggleMenu(null,false);if(!active)return;const items=mine().map(n=>({...n,timecode:timecode(n.startMs),startFrame:frameOf(n.startMs),endFrame:n.endMs===null?null:frameOf(n.endMs),sourceSpans:sourceSpans(active,n.startMs,n.endMs)}));download(active.id+'-review-comments.json',{schemaVersion:1,exportedAt:new Date().toISOString(),video:{id:active.id,title:active.title,label:active.label,fps:active.fps,fingerprint:active.fingerprint,durationMs:active.durationMs},comments:items});};
@@ -249,7 +284,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}" and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.id==='cutsSwitch')||(e.target.closest('dialog,#transcriptText')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>step(-1),',':()=>step(-1),ArrowRight:()=>step(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.id==='cutsSwitch')||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});
