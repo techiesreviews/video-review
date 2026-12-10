@@ -264,8 +264,10 @@ export class ReviewSession extends DurableObject{
     // No await other than storage between reading the block and saving, so a Disconnect cannot slip in between.
     const session=await this.ctx.storage.get('hash');
     if(!session)return {};
-    if((await this.machine())?.blocked)return {blocked:true};
-    await this.ctx.storage.put('machine',{hash,createdAt:Date.now()});
+    const old=await this.machine();
+    if(old?.blocked)return {blocked:true};
+    // A renew is not a new agent: keep its name and last use, so the agent button and the tab's sharing do not drop.
+    await this.ctx.storage.put('machine',{client:old?.client,usedAt:old?.usedAt,lastSeen:old?.lastSeen,hash,createdAt:Date.now()});
     this.broadcast(await this.status());
     return {token:`vr_${session}_${secret}`};
   }
