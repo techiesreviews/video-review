@@ -65,7 +65,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **Resolved / Open** — the two filters of the comment list. A comment is resolved when it is fixed; it can be reopened. *Not:* Done, Closed, Archived. `code:` `resolve_comment`, `reopen_comment`.
 - **Ask agent** / **For agent** — a comment written as a change request for the agent; the list marks it **For agent**. *Not:* prompt, task, ticket. `code:` `agentRequest` (type `change`, `instruction`, `quote`).
 - **agent** — the person's own AI, connected over MCP ("Connect agent"). The app never calls an AI itself. *Not:* assistant, bot, copilot. `code:` agent, `mcp_server.py`.
-- **connection prompt** — the text "Copy connection prompt" gives, with a private token, to paste into the agent. *Not:* invite, link, API key. Keep the tab open while the agent works. **Disconnect agents** revokes every token.
+- **connection prompt** — the text "Copy connection prompt" gives, with a private token, to paste into the agent. *Not:* invite, link, API key. Keep the tab open while the agent works. **Disconnect agents** revokes every token and blocks the machine connection until Connect agent.
 - **Export comments for this version** — downloads the comments with frame numbers and original-source ranges. *Not:* backup, report.
 
 ## In Resolve
