@@ -251,7 +251,7 @@ $('#fullscreen').onclick=toggleFullscreen;
 
 // Player menus: speed and settings. Fixed to the screen above their button, so the listening view and full screen
 // do not clip them; each shows its state on its own buttons.
-function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,above=r.top-h-8;menu.style.right=`${Math.max(8,innerWidth-r.right)}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
+function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8;menu.style.right=`${Math.max(8,Math.min(innerWidth-r.right,innerWidth-w-8))}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));

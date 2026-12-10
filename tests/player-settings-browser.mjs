@@ -113,6 +113,11 @@ try{
  await page.locator('#settingsBtn').scrollIntoViewIfNeeded();await page.locator('#settingsBtn').click();
  const box=await page.locator('#settingsMenu').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390&&box.y>=0&&box.y+box.height<=844,'The settings menu fits a phone screen.');
  assert.equal(await page.locator('#theaterItem').isVisible(),false,'Theater is a wide-screen choice.');
+ // A fresh phone page (side panel shown, nothing saved) puts the gear near the left edge; the menu still fits.
+ const phone=await (await browser.newContext({viewport:{width:390,height:844}})).newPage();phone.on('pageerror',e=>errors.push(e.message));
+ await phone.goto(base);await phone.waitForSelector('.transcript-word');
+ await phone.locator('#settingsBtn').scrollIntoViewIfNeeded();await phone.locator('#settingsBtn').click();
+ const phoneBox=await phone.locator('#settingsMenu').boundingBox();assert.ok(phoneBox.x>=0&&phoneBox.x+phoneBox.width<=390,`The settings menu fits a fresh phone page (left ${Math.round(phoneBox.x)}).`);
 
  assert.deepEqual(errors,[]);
  console.log('PASS: speed menu, arrow step, time format, theater, full screen, hide panel, saved choices and phone menus.');
