@@ -57,7 +57,7 @@ async function machineTokenHttp(request,env,url){
   const given=(request.headers.get('Authorization')||'').match(/^Bearer (\S+)$/)?.[1];
   if(!await adminKeyMatches(given,env.MACHINE_ADMIN_KEY))return answer('unauthorized',401);
   let body=null;
-  try{body=JSON.parse(await request.text());}catch{}
+  try{body=JSON.parse(await request.text());}catch{} // Safe to drop: a body that is not JSON answers bad-request just below.
   if(typeof body?.session!=='string'||!HEX64.test(body.session))return answer('bad-request',400);
   const out=await env.SESSIONS.get(env.SESSIONS.idFromName(body.session)).machineToken();
   if(out.token)return answer('ok',200,{token:out.token});
