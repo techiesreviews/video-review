@@ -15,7 +15,7 @@ const PLAY='M8 5v14l11-7z', PAUSE='M7 5h4v14H7zM13 5h4v14h-4z', FPS=[23.976,24,2
 // Time formats (web/time-format.js): full for exports, precise while composing, short in the list.
 const short=ms=>clock(ms), precise=ms=>clock(ms,{places:3}), frameOf=ms=>frame(ms,active.fps);
 // Player settings (web/player-settings.js): arrow step, time format, theater and the side panel, kept in this browser.
-let settingsStore=null;try{settingsStore=localStorage;}catch{}
+let settingsStore=null;try{settingsStore=localStorage;}catch{} // blocked storage: the defaults apply and nothing is kept
 const settings=readSettings(settingsStore);
 function parse(s){s=s.trim();if(!s)return null;if(/^\d+(\.\d+)?$/.test(s))return Math.round(Number(s)*1000);const m=s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);if(!m||Number(m[3])>59||(m[1]&&Number(m[2])>59))throw Error('Use h:mm:ss.mmm, m:ss.mmm or seconds.');return (Number(m[1]||0)*3600+Number(m[2])*60+Number(m[3]))*1000+Number((m[4]||'0').padEnd(3,'0'));}
 function ago(iso){const s=(Date.now()-new Date(iso))/1000;if(!(s>=0))return '';if(s<60)return 'Just now';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h';if(s<604800)return Math.floor(s/86400)+'d';return new Date(iso).toLocaleDateString();}
@@ -57,7 +57,7 @@ let readingClock=null;
 function startReadingClock(){if(readingClock!==null||video.paused)return;const tick=()=>{readingClock=null;if(video.paused)return;if(document.body.classList.contains('transcript-only')){enforcePreview();renderTime();}readingClock=requestAnimationFrame(tick);};readingClock=requestAnimationFrame(tick);}
 video.addEventListener('play',startReadingClock);
 video.addEventListener('pause',()=>{if(readingClock!==null)cancelAnimationFrame(readingClock);readingClock=null;});
-function setTranscriptView(on){document.body.classList.toggle('transcript-only',on);$('#toggleTranscriptView').textContent=on?'Show video':'Hide video';$('#toggleTranscriptView').setAttribute('aria-pressed',String(on));try{localStorage.setItem('techies-review-transcript-only',String(on));}catch{}renderTheaterTick();requestAnimationFrame(()=>transcriptPanel.reflow());startReadingClock();}
+function setTranscriptView(on){document.body.classList.toggle('transcript-only',on);$('#toggleTranscriptView').textContent=on?'Show video':'Hide video';$('#toggleTranscriptView').setAttribute('aria-pressed',String(on));try{localStorage.setItem('techies-review-transcript-only',String(on));}catch{/* blocked storage: the view still changes, it is just not kept */}renderTheaterTick();requestAnimationFrame(()=>transcriptPanel.reflow());startReadingClock();}
 let initialTranscriptView=true;try{initialTranscriptView=localStorage.getItem('techies-review-transcript-only')!=='false';}catch{}
 setTranscriptView(initialTranscriptView);
 $('#toggleTranscriptView').onclick=()=>setTranscriptView(!document.body.classList.contains('transcript-only'));

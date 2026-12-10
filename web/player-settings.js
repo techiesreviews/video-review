@@ -23,9 +23,9 @@ const CHOICES={arrows:['frame','seconds'],time:['clock','frames'],theater:[false
 /** The saved settings; anything missing, unknown or unreadable takes its start value (the first choice). */
 export function readSettings(storage){
   let saved={};
-  try{saved=JSON.parse(storage?.getItem(SETTINGS_KEY))||{};}catch{}
+  try{saved=JSON.parse(storage?.getItem(SETTINGS_KEY))||{};}catch{} // blocked storage or a broken entry: the defaults apply
   return Object.fromEntries(Object.entries(CHOICES).map(([key,options])=>[key,options.includes(saved[key])?saved[key]:options[0]]));
 }
 export function saveSettings(storage,settings){
-  try{storage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch{}
+  try{storage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch{} // blocked or full storage: the choice works now, it is just not kept
 }
