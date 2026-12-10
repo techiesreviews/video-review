@@ -27,7 +27,8 @@ function setup({adminKey=ADMIN,sessionHash=SESSION}={}){
   const env={MACHINE_ADMIN_KEY:adminKey,SESSIONS:{idFromName:name=>name,get:id=>{if(!sessions.has(id))sessions.set(id,new ReviewSession({storage:id===SESSION?storage:{get:async()=>undefined,put:async()=>{},delete:async()=>{}},getWebSockets:()=>id===SESSION?[tab]:[]},env));return sessions.get(id);}}};
   const session=env.SESSIONS.get(SESSION);
   const send=async msg=>session.webSocketMessage(tab,JSON.stringify(msg));
-  async function read(response){const text=await response.text();bodies.push(text);let json=null;try{json=JSON.parse(text);}catch{}return {status:response.status,json,text,headers:response.headers};}
+  async function read(response){const text=await response.text();bodies.push(text);let json=null;try{json=JSON.parse(text);}catch{} // Safe to drop: a plain-text answer keeps json null and the test checks text.
+    return {status:response.status,json,text,headers:response.headers};}
   return {
     stored,tab,env,
     async mint(key=ADMIN,body={session:SESSION},init={}){
