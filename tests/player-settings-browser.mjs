@@ -13,7 +13,7 @@ const media=join(temp,'player.mp4'),durationMs=6000;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0x1b1f3b:s=640x360:r=30:d=6','-f','lavfi','-i','sine=frequency=330:sample_rate=48000:duration=6','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
 assert.equal(encoded.status,0,encoded.stderr);
 const words=[];for(let n=0;n<20;n++){const startMs=200+n*280;words.push({id:'word-'+n,text:n%5===4?'end.':'word',startMs,endMs:startMs+200});}
-await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'player',title:'Player test',label:'Synthetic',path:media,fps:30,durationMs}]));
+await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'player',title:'Player test',label:'Synthetic',path:media,fps:30,durationMs},{id:'second',title:'Second video',label:'Synthetic',path:media,fps:30,durationMs}]));
 await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/player.json'),JSON.stringify({words,cuts:[],revision:'synthetic-player'}));
 const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
@@ -38,6 +38,10 @@ try{
  assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),2);
  assert.equal(await page.locator('#speed').innerText(),'2×');assert.equal(await page.locator('[data-speed="2"]').getAttribute('aria-pressed'),'true');
  await page.locator('#speed').click();await page.keyboard.press('Escape');
+ // Another video starts at 1× again.
+ await page.locator('#videoSelect').selectOption('second',{force:true});await page.waitForFunction(()=>document.querySelector('video').readyState>=2&&document.querySelector('#speed').textContent==='1×');
+ assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),1,'A newly chosen video plays at 1×.');
+ await page.locator('#videoSelect').selectOption('player',{force:true});await ready();
  assert.equal(await page.locator('#speedMenu').isVisible(),false,'Escape closes the menu.');
  assert.equal(await page.evaluate(()=>document.activeElement.id),'speed','Escape hands focus back to the button.');
  await page.locator('[data-speed]').first().evaluate(n=>n.click());await page.locator('[data-speed="1"]').evaluate(n=>n.click());
@@ -83,7 +87,15 @@ try{
  await page.locator('#toggleTranscriptView').click();await page.locator('#settingsBtn').click();await page.locator('#theaterItem').click();
  assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')),false,'Theater brings the picture back from the listening view.');
  assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'true');
- await page.locator('.stage').click({position:{x:5,y:5}});
+ // With Theater saved but the picture hidden, Theater is not ticked, and choosing it brings the picture back.
+ await page.locator('.stage').click({position:{x:5,y:5}});await page.locator('#toggleTranscriptView').click();await page.locator('#settingsBtn').click();
+ assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'false','Theater is not ticked while the picture is hidden.');
+ await page.locator('#theaterItem').click();
+ assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')),false,'Choosing Theater again brings the picture back.');
+ assert.equal(await page.locator('#theaterItem').getAttribute('aria-pressed'),'true');
+ // Escape closes the menu even when focus is not inside it.
+ await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#settingsMenu').isVisible(),false,'Escape closes the menu from anywhere.');
 
  // Full screen from the settings menu.
  await page.locator('#settingsBtn').click();await page.locator('#fullscreenItem').click();
@@ -104,6 +116,7 @@ try{
  // The choices are kept in this browser.
  await page.reload();await ready();
  assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('theater')&&n.classList.contains('panel-hidden')),true);
+ assert.ok(await inView('#play')&&await inView('#settingsBtn'),'Theater with the panel hidden keeps the play row on screen.');
  assert.equal(await page.locator('[data-setting="arrows"][data-value="seconds"]').getAttribute('aria-pressed'),'true');
  assert.match(await page.locator('#currentTime').innerText(),/^\d+$/);
  assert.equal(await page.locator('#speed').innerText(),'1×','A new page starts at normal speed.');
