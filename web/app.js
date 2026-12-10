@@ -57,7 +57,7 @@ let readingClock=null;
 function startReadingClock(){if(readingClock!==null||video.paused)return;const tick=()=>{readingClock=null;if(video.paused)return;if(document.body.classList.contains('transcript-only')){enforcePreview();renderTime();}readingClock=requestAnimationFrame(tick);};readingClock=requestAnimationFrame(tick);}
 video.addEventListener('play',startReadingClock);
 video.addEventListener('pause',()=>{if(readingClock!==null)cancelAnimationFrame(readingClock);readingClock=null;});
-function setTranscriptView(on){document.body.classList.toggle('transcript-only',on);$('#toggleTranscriptView').textContent=on?'Show video':'Hide video';$('#toggleTranscriptView').setAttribute('aria-pressed',String(on));try{localStorage.setItem('techies-review-transcript-only',String(on));}catch{}requestAnimationFrame(()=>transcriptPanel.reflow());startReadingClock();}
+function setTranscriptView(on){document.body.classList.toggle('transcript-only',on);$('#toggleTranscriptView').textContent=on?'Show video':'Hide video';$('#toggleTranscriptView').setAttribute('aria-pressed',String(on));try{localStorage.setItem('techies-review-transcript-only',String(on));}catch{}renderTheaterTick();requestAnimationFrame(()=>transcriptPanel.reflow());startReadingClock();}
 let initialTranscriptView=true;try{initialTranscriptView=localStorage.getItem('techies-review-transcript-only')!=='false';}catch{}
 setTranscriptView(initialTranscriptView);
 $('#toggleTranscriptView').onclick=()=>setTranscriptView(!document.body.classList.contains('transcript-only'));
@@ -113,7 +113,7 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
   else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);actions.append(answer);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
   c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
-async function focusNote(n){if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+async function focusNote(n){if(!settings.panel){settings.panel=true;applySettings();}if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
 function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));drawNotes();}
 async function update(n,changes){try{setNotes(await backend.apply({action:'update',id:n.id,...changes}));setSaveState(savedLabel());if(changes.status)toast(changes.status==='done'?'Comment resolved':'Comment reopened');}catch(e){showToastError(e.message);}}
 async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'add',videoId:n.videoId,startMs:n.startMs,endMs:n.endMs,text:n.text,category:n.category,editRequest:n.editRequest,createdAt:n.createdAt})));}catch(e){showToastError(e.message);}}
@@ -251,28 +251,34 @@ $('#fullscreen').onclick=toggleFullscreen;
 
 // Player menus: speed and settings. Fixed to the screen above their button, so the listening view and full screen
 // do not clip them; each shows its state on its own buttons.
-function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8;menu.style.right=`${Math.max(8,Math.min(innerWidth-r.right,innerWidth-w-8))}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
+function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8,edge=document.documentElement.clientWidth;menu.style.right=`${Math.max(8,Math.min(edge-r.right,edge-w-8))}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
+const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);};
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
 for(const menu of document.querySelectorAll('.player-menu'))menu.parentElement.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){e.stopPropagation();toggleMenu(null,false);$(`[aria-controls="${menu.id}"]`).focus();}});
-document.addEventListener('scroll',()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);},{capture:true,passive:true});
-addEventListener('resize',()=>toggleMenu(null,false));document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));
+// Escape also closes a menu when focus is elsewhere (Safari does not focus a clicked button); the player shortcuts skip it.
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('.player-menu:not([hidden])')){e.preventDefault();toggleMenu(null,false);}});
+document.addEventListener('scroll',placeOpenMenus,{capture:true,passive:true});
+addEventListener('resize',placeOpenMenus);document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));
 
 function renderSpeed(){const rate=video.playbackRate;$('#speed').textContent=speedLabel(rate);for(const b of document.querySelectorAll('[data-speed]'))b.setAttribute('aria-pressed',String(Number(b.dataset.speed)===rate));}
-// A new video resets the browser's speed to 1×; the button follows whatever the video really plays at.
-video.addEventListener('ratechange',renderSpeed);
+// A new video resets the browser's speed to 1× without a ratechange event in Chromium, so the button also re-reads
+// the speed when a video loads; it always shows what the video really plays at.
+video.addEventListener('ratechange',renderSpeed);video.addEventListener('loadedmetadata',renderSpeed);
 for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{toggleMenu(null,false);video.playbackRate=Number(b.dataset.speed);renderSpeed();};
 
 function applySettings(){saveSettings(settingsStore,settings);
   for(const b of document.querySelectorAll('[data-setting]'))b.setAttribute('aria-pressed',String(settings[b.dataset.setting]===b.dataset.value));
-  $('#theaterItem').setAttribute('aria-pressed',String(settings.theater));document.body.classList.toggle('theater',settings.theater);
+  document.body.classList.toggle('theater',settings.theater);renderTheaterTick();
   document.body.classList.toggle('panel-hidden',!settings.panel);$('#togglePanel').textContent=settings.panel?'Hide panel':'Show panel';$('#togglePanel').setAttribute('aria-pressed',String(!settings.panel));
   const keys=settings.arrows==='frame'?['←','→']:[',','.'];$('#prevFrame').title=`Previous frame (${keys[0]})`;$('#nextFrame').title=`Next frame (${keys[1]})`;
   if(active){renderDuration();renderTime();}}
 for(const b of document.querySelectorAll('[data-setting]'))b.onclick=()=>{settings[b.dataset.setting]=b.dataset.value;applySettings();};
-// Theater makes the picture as big as the stage allows, so it brings the picture back from the listening view.
-$('#theaterItem').onclick=()=>{settings.theater=!settings.theater;if(settings.theater&&document.body.classList.contains('transcript-only'))setTranscriptView(false);applySettings();};
+// Theater makes the picture as big as the stage allows, so it brings the picture back from the listening view;
+// it is only ticked while the picture is really on screen.
+function renderTheaterTick(){const b=document.body.classList;$('#theaterItem').setAttribute('aria-pressed',String(b.contains('theater')&&!b.contains('transcript-only')));}
+$('#theaterItem').onclick=()=>{if(document.body.classList.contains('transcript-only')){settings.theater=true;setTranscriptView(false);}else settings.theater=!settings.theater;applySettings();};
 $('#fullscreenItem').onclick=()=>{toggleMenu(null,false);toggleFullscreen();};
 $('#togglePanel').onclick=()=>{settings.panel=!settings.panel;applySettings();};
 applySettings();
