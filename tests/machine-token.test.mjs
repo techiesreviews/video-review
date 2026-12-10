@@ -1,0 +1,168 @@
+// The fleet's machine connection to the hosted worker (TOOLS-585): a protected admin route mints a machine
+// token that does not count toward the five agent connections, is never pushed out by Connect agent, and is
+// blocked by Disconnect until the reviewer chooses Connect agent again. Everything here is a fake: no network,
+// no Cloudflare, and the keys are made up for the test.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+
+registerHooks({resolve(specifier,context,next){if(specifier==='cloudflare:workers')return {url:'data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env;}}',shortCircuit:true};return next(specifier,context);}});
+const {default:worker,ReviewSession}=await import('../cloud/worker.js');
+
+const ORIGIN='https://video.example';
+const SESSION='a'.repeat(64);
+const ADMIN='test-admin-key-0123456789abcdefghijklmnop';
+
+// Every console line any test produces, so the last test can check no key or token was logged.
+const logged=[];
+for(const level of ['log','info','warn','error','debug']){const real=console[level];console[level]=(...args)=>{logged.push(args.map(String).join(' '));real.apply(console,args);};}
+const secrets=new Set([ADMIN]);
+const bodies=[];
+
+function setup({adminKey=ADMIN,sessionHash=SESSION}={}){
+  const stored=new Map();if(sessionHash)stored.set('hash',sessionHash);
+  const tab={sent:[],send(text){this.sent.push(JSON.parse(text));},deserializeAttachment:()=>({authed:true}),serializeAttachment(){},close(){}};
+  const storage={get:async key=>stored.get(key),put:async(key,value)=>{stored.set(key,value);},delete:async keys=>{for(const key of [].concat(keys))stored.delete(key);}};
+  const sessions=new Map();
+  const env={MACHINE_ADMIN_KEY:adminKey,SESSIONS:{idFromName:name=>name,get:id=>{if(!sessions.has(id))sessions.set(id,new ReviewSession({storage:id===SESSION?storage:{get:async()=>undefined,put:async()=>{},delete:async()=>{}},getWebSockets:()=>id===SESSION?[tab]:[]},env));return sessions.get(id);}}};
+  const session=env.SESSIONS.get(SESSION);
+  const send=async msg=>session.webSocketMessage(tab,JSON.stringify(msg));
+  async function read(response){const text=await response.text();bodies.push(text);let json=null;try{json=JSON.parse(text);}catch{}return {status:response.status,json,text,headers:response.headers};}
+  return {
+    stored,tab,env,
+    async mint(key=ADMIN,body={session:SESSION},init={}){
+      const headers={'Content-Type':'application/json',...(key===null?{}:{Authorization:`Bearer ${key}`}),...init.headers};
+      const out=await read(await worker.fetch(new Request(`${ORIGIN}/api/machine-token`,{method:init.method||'POST',headers,body:init.method==='GET'?undefined:JSON.stringify(body)}),env));
+      if(out.json?.token)secrets.add(out.json.token);
+      return out;
+    },
+    async mcp(token,message={jsonrpc:'2.0',id:1,method:'tools/list'}){
+      return read(await worker.fetch(new Request(`${ORIGIN}/mcp`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(message)}),env));
+    },
+    /** Connect agent in the reviewer's tab: returns the new token. */
+    async connect(){await send({type:'create-token'});const token=tab.sent.filter(m=>m.type==='token').at(-1).token;secrets.add(token);return token;},
+    async disconnect(){await send({type:'disconnect'});},
+    async shareContext(state){await send({type:'context',state});},
+  };
+}
+const initialize=name=>({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',clientInfo:{name}}});
+
+test('a mint with the right admin key gives a machine token that works on /mcp',async()=>{
+  const s=setup();
+  const minted=await s.mint();
+  assert.equal(minted.status,200);
+  assert.equal(minted.json.status,'ok');
+  assert.match(minted.json.token,new RegExp(`^vr_${SESSION}_[A-Za-z0-9_-]{43}$`));
+  assert.equal(minted.headers.get('Cache-Control'),'no-store');
+  const listed=await s.mcp(minted.json.token);
+  assert.equal(listed.status,200);
+  assert.ok(listed.json.result.tools.some(t=>t.name==='list_comments'));
+});
+
+test('a wrong, missing or unset admin key gets 401 and no token',async()=>{
+  const s=setup();
+  for(const key of ['wrong-key',ADMIN.slice(0,-1),ADMIN+'x','',null]){
+    const out=await s.mint(key);
+    assert.equal(out.status,401,`key ${JSON.stringify(key)}`);
+    assert.deepEqual(out.json,{status:'unauthorized'});
+  }
+  for(const adminKey of [null,'','short-key']){
+    const out=await setup({adminKey}).mint(adminKey||ADMIN);
+    assert.equal(out.status,401,`server key ${JSON.stringify(adminKey)}`);
+  }
+  assert.equal(s.stored.get('machine'),undefined);
+});
+
+test('the admin route takes only a POST from no page or its own origin, for a session that exists',async()=>{
+  const s=setup();
+  assert.equal((await s.mint(ADMIN,{},{method:'GET'})).status,405);
+  assert.equal((await s.mint(ADMIN,{session:SESSION},{headers:{Origin:'https://evil.example'}})).status,403);
+  const bad=await s.mint(ADMIN,{session:'not-a-session'});
+  assert.equal(bad.status,400);assert.deepEqual(bad.json,{status:'bad-request'});
+  const unknown=await s.mint(ADMIN,{session:'b'.repeat(64)});
+  assert.equal(unknown.status,404);assert.deepEqual(unknown.json,{status:'unknown-session'});
+});
+
+test('a wrong machine key gets 401',async()=>{
+  const s=setup();
+  assert.equal((await s.mint()).status,200);
+  const out=await s.mcp(`vr_${SESSION}_${'x'.repeat(43)}`);
+  assert.equal(out.status,401);
+});
+
+test('five Connect agent connections and a sixth leave the machine token working',async()=>{
+  const s=setup();
+  const machine=(await s.mint()).json.token;
+  assert.equal((await s.mcp(machine,initialize('fleet'))).status,200);
+  const tokens=[];
+  for(let i=0;i<6;i++){const token=await s.connect();assert.equal((await s.mcp(token,initialize(`agent ${i}`))).status,200);tokens.push(token);}
+  assert.equal((await s.mcp(tokens[0])).status,401,'the oldest normal connection is pushed out, as before');
+  assert.equal((await s.mcp(tokens[5])).status,200);
+  assert.equal((await s.mcp(machine)).status,200,'the machine token is never pushed out');
+  const status=s.tab.sent.filter(m=>m.type==='status').at(-1);
+  assert.ok(status.agents.some(a=>a.client==='fleet'),'the fleet shows as a connected agent');
+});
+
+test('the machine token alone counts as connected: the tab shares its comments and the agent reads them',async()=>{
+  const s=setup();
+  const machine=(await s.mint()).json.token;
+  assert.equal(s.tab.sent.filter(m=>m.type==='status').at(-1)?.connected??false,false,'not shown before the fleet uses it');
+  await s.mcp(machine,initialize('fleet'));
+  const status=s.tab.sent.filter(m=>m.type==='status').at(-1);
+  assert.equal(status.connected,true);
+  assert.deepEqual(status.agents.map(a=>a.client),['fleet']);
+  await s.shareContext({videos:[],comments:[],view:null});
+  assert.ok(s.stored.get('context'),'the tab\'s comments are kept for the machine agent');
+});
+
+test('Disconnect blocks the machine token until Connect agent, then a renew works again',async()=>{
+  const s=setup();
+  const before=(await s.mint()).json.token;
+  await s.mcp(before,initialize('fleet'));
+  await s.disconnect();
+  const denied=await s.mcp(before);
+  assert.equal(denied.status,401);
+  assert.equal(s.tab.sent.filter(m=>m.type==='status').at(-1).connected,false);
+  const blocked=await s.mint();
+  assert.equal(blocked.status,409);assert.deepEqual(blocked.json,{status:'blocked'});
+  assert.equal((await s.mcp(before)).status,401,'a blocked renew does not bring the old token back');
+  await s.connect();
+  const renewed=await s.mint();
+  assert.equal(renewed.status,200);assert.equal(renewed.json.status,'ok');
+  assert.equal((await s.mcp(renewed.json.token)).status,200);
+  assert.equal((await s.mcp(before)).status,401,'the token from before Disconnect stays dead');
+});
+
+test('Disconnect before any machine token also blocks the first mint',async()=>{
+  const s=setup();
+  await s.disconnect();
+  assert.equal((await s.mint()).status,409);
+});
+
+test('a renew replaces the machine token: the old one stops working',async()=>{
+  const s=setup();
+  const first=(await s.mint()).json.token,second=(await s.mint()).json.token;
+  assert.notEqual(first,second);
+  assert.equal((await s.mcp(first)).status,401);
+  assert.equal((await s.mcp(second)).status,200);
+});
+
+test('no admin key or token appears in any log line, error or stored record',async()=>{
+  const s=setup();
+  const machine=(await s.mint()).json.token;
+  await s.mint('wrong-key');
+  await s.mcp(machine,initialize('fleet'));
+  await s.mcp(`vr_${SESSION}_${'y'.repeat(43)}`);
+  await s.disconnect();
+  await s.mcp(machine);
+  await s.mint();
+  const stored=JSON.stringify([...s.stored.entries()]);
+  for(const secret of secrets){
+    const tail=secret.startsWith('vr_')?secret.slice(68):secret;
+    for(const line of logged)assert.ok(!line.includes(tail),'a key or token was logged');
+    assert.ok(!stored.includes(tail),'a key or token was stored in the clear');
+  }
+  // Only the one mint response carries a token; no answer carries the admin key.
+  for(const body of bodies)assert.ok(!body.includes(ADMIN),'the admin key was echoed');
+  assert.ok(!bodies.some(body=>body.includes(machine.slice(68))&&!body.includes('"status":"ok"')),'a token appeared outside its mint response');
+});

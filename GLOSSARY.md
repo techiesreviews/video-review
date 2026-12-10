@@ -154,6 +154,10 @@ _Avoid_: Flag, bookmark
 The reviewer's own AI, connected to Video Review from outside; Video Review itself has no AI.
 _Avoid_: Assistant, bot, copilot
 
+**Machine connection**:
+The fleet's lasting agent connection to the hosted Video Review, made with an admin key instead of Connect agent; it is not one of the five agent connections, a new Connect agent never pushes it out, and Disconnect agents blocks it until Connect agent is chosen again.
+_Avoid_: Service account, API key, bot token
+
 ### The player
 
 **Timeline**:

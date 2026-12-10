@@ -8,7 +8,7 @@ import { describe, reviewerStamp, parseTime, timecode, checkVideo, checkRender, 
 
 const HEX64=/^[0-9a-f]{64}$/;
 const TOKEN=/^Bearer vr_([0-9a-f]{64})_([A-Za-z0-9_-]{32,64})$/;
-const MAX_CONTEXT=2_000_000, MAX_TOKENS=5, MAX_QUEUE=20, APPLY_WAIT_MS=10_000, OP_TTL_MS=120_000;
+const MAX_CONTEXT=2_000_000, MAX_TOKENS=5, MAX_QUEUE=20, APPLY_WAIT_MS=10_000, OP_TTL_MS=120_000, MIN_ADMIN_KEY=32;
 
 export default {
   async fetch(request,env){
@@ -22,6 +22,7 @@ export default {
       return env.SESSIONS.get(env.SESSIONS.idFromName(hash)).fetch(new Request(request,{headers}));
     }
     if(url.pathname==='/mcp')return mcpHttp(request,env,url);
+    if(url.pathname==='/api/machine-token')return machineTokenHttp(request,env,url);
     if(url.pathname==='/api/local')return Response.json({local:false});
     if(url.pathname.startsWith('/api/'))return new Response('Not found',{status:404});
     return env.ASSETS.fetch(request);
@@ -43,6 +44,32 @@ async function mcpHttp(request,env,url){
   if(out.unauthorized)return deny('This agent connection was disconnected. Choose Connect agent in Video Review again.');
   if(!out.response)return new Response(null,{status:202});
   return Response.json(out.response);
+}
+
+// The fleet's machine connection (docs/adr/0007): whoever holds the admin key (the MACHINE_ADMIN_KEY secret) mints
+// or renews one machine token per session. It does not count toward MAX_TOKENS, Connect agent never pushes it out,
+// and Disconnect blocks it until the reviewer chooses Connect agent again. Each mint replaces the previous token.
+async function machineTokenHttp(request,env,url){
+  const answer=(status,code,extra)=>Response.json({status,...extra},{status:code,headers:{'Cache-Control':'no-store'}});
+  if(request.method!=='POST')return new Response('Use POST',{status:405,headers:{Allow:'POST'}});
+  const origin=request.headers.get('Origin');
+  if(origin&&origin!==url.origin)return new Response('Forbidden',{status:403});
+  const given=(request.headers.get('Authorization')||'').match(/^Bearer (\S+)$/)?.[1];
+  if(!await adminKeyMatches(given,env.MACHINE_ADMIN_KEY))return answer('unauthorized',401);
+  let body=null;
+  try{body=JSON.parse(await request.text());}catch{}
+  if(typeof body?.session!=='string'||!HEX64.test(body.session))return answer('bad-request',400);
+  const out=await env.SESSIONS.get(env.SESSIONS.idFromName(body.session)).machineToken();
+  if(out.token)return answer('ok',200,{token:out.token});
+  return out.blocked?answer('blocked',409):answer('unknown-session',404);
+}
+
+/** Compares SHA-256 digests byte by byte without stopping early, so the time taken says nothing about the key. */
+async function adminKeyMatches(given,expected){
+  if(typeof given!=='string'||typeof expected!=='string'||expected.length<MIN_ADMIN_KEY)return false;
+  const [a,b]=(await Promise.all([given,expected].map(key=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))))).map(d=>new Uint8Array(d));
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+  return diff===0;
 }
 
 async function sha256(text){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');}
@@ -90,7 +117,13 @@ export class ReviewSession extends DurableObject{
   tabs(){return this.ctx.getWebSockets().filter(ws=>ws.deserializeAttachment()?.authed);}
   broadcast(message){const text=JSON.stringify(message);for(const ws of this.tabs()){try{ws.send(text);}catch{}}}
   async tokens(){return (await this.ctx.storage.get('tokens'))||[];}
-  async status(){const tokens=await this.tokens();return {type:'status',agents:tokens.filter(t=>t.usedAt).map(t=>({client:t.client||'Agent',lastSeen:t.lastSeen})),waiting:tokens.some(t=>!t.usedAt),connected:tokens.length>0};}
+  /** The fleet's machine connection: {hash,...} while it works, {blocked:true} after Disconnect, or null. */
+  async machine(){return (await this.ctx.storage.get('machine'))||null;}
+  async status(){
+    const tokens=await this.tokens(),machine=await this.machine(),used=tokens.filter(t=>t.usedAt);
+    if(machine?.usedAt)used.push(machine);
+    return {type:'status',agents:used.map(t=>({client:t.client||'Agent',lastSeen:t.lastSeen})),waiting:tokens.some(t=>!t.usedAt),connected:tokens.length>0||!!machine?.usedAt};
+  }
 
   async webSocketMessage(ws,data){
     let msg;try{msg=JSON.parse(data);}catch{return;}
@@ -103,7 +136,7 @@ export class ReviewSession extends DurableObject{
       return;
     }
     if(msg.type==='context'){
-      if(!(await this.tokens()).length)return;
+      if(!(await this.status()).connected)return;
       const state=msg.state;
       if(!state||!Array.isArray(state.videos)||!Array.isArray(state.comments)||JSON.stringify(state).length>MAX_CONTEXT)return;
       const view=state.view&&typeof state.view==='object'?{videoId:typeof state.view.videoId==='string'?state.view.videoId:null,playheadMs:Number.isFinite(state.view.playheadMs)?Math.round(state.view.playheadMs):null}:null;
@@ -114,11 +147,14 @@ export class ReviewSession extends DurableObject{
       if(tokens.length>=MAX_TOKENS)tokens.shift();
       const secret=randomKey();tokens.push({hash:await sha256(secret),createdAt:Date.now()});
       await this.ctx.storage.put('tokens',tokens);
+      // Connect agent lifts a Disconnect's block on the machine connection; the fleet then renews its token.
+      if((await this.machine())?.blocked)await this.ctx.storage.delete('machine');
       ws.send(JSON.stringify({type:'token',token:`vr_${await this.ctx.storage.get('hash')}_${secret}`}));
       this.broadcast(await this.status());
     }else if(msg.type==='disconnect'){
-      // Forget every connection and everything shared with agents.
+      // Forget every connection and everything shared with agents, and block the machine connection until Connect agent.
       await this.ctx.storage.delete(['tokens','context','delivered','queue']);
+      await this.ctx.storage.put('machine',{blocked:true});
       this.broadcast(await this.status());
     }else if(msg.type==='op-result'){
       const queue=(await this.queue()).filter(op=>op.id!==msg.id);await this.ctx.storage.put('queue',queue);
@@ -222,13 +258,27 @@ export class ReviewSession extends DurableObject{
     }
   }
 
+  /** Mints or renews the machine token (machineTokenHttp checked the admin key). The previous one stops working. */
+  async machineToken(){
+    const secret=randomKey(),hash=await sha256(secret);
+    // No await other than storage between reading the block and saving, so a Disconnect cannot slip in between.
+    const session=await this.ctx.storage.get('hash');
+    if(!session)return {};
+    if((await this.machine())?.blocked)return {blocked:true};
+    await this.ctx.storage.put('machine',{hash,createdAt:Date.now()});
+    this.broadcast(await this.status());
+    return {token:`vr_${session}_${secret}`};
+  }
+
   /** One MCP JSON-RPC message from an agent holding this session's token. */
   async mcp(message,secret,origin){
-    const tokens=await this.tokens(),hash=await sha256(secret),found=tokens.find(t=>t.hash===hash);
+    const hash=await sha256(secret),tokens=await this.tokens();
+    let found=tokens.find(t=>t.hash===hash),save=()=>this.ctx.storage.put('tokens',tokens);
+    if(!found){const machine=await this.machine();if(machine?.hash===hash){found=machine;save=()=>this.ctx.storage.put('machine',machine);}}
     if(!found)return {unauthorized:true};
     const now=Date.now(),first=!found.usedAt;
     if(message?.method==='initialize'&&message.params?.clientInfo?.name)found.client=String(message.params.clientInfo.name).slice(0,60);
-    if(first||now-(found.lastSeen||0)>30_000||message?.method==='initialize'){found.usedAt??=now;found.lastSeen=now;await this.ctx.storage.put('tokens',tokens);if(first)this.broadcast(await this.status());}
+    if(first||now-(found.lastSeen||0)>30_000||message?.method==='initialize'){found.usedAt??=now;found.lastSeen=now;await save();if(first)this.broadcast(await this.status());}
     if(!message||message.id===undefined||message.id===null)return {};
     const reply=result=>({response:{jsonrpc:'2.0',id:message.id,result}});
     const params=message.params||{};
