@@ -13,8 +13,16 @@ One piece of content under review, such as an episode or a Short, listed in the 
 _Avoid_: Project, clip, file
 
 **Version**:
-One exact edit of a video; every comment belongs to the version it was made on, and a replacement render stays the same version.
-_Avoid_: Revision, copy, build
+One exact edit of a video, listed in the video's Versions list; when a new version comes in, its open comments move to the new version, and a replacement render stays the same version.
+_Avoid_: Revision, copy, build, take
+
+**Render**:
+A video file Resolve makes from an edit, for review or for publishing.
+_Avoid_: Export, bounce
+
+**Take**:
+One recording of a scene; a scene can have several takes, and a take is never a version.
+_Avoid_: Version, clip
 
 **Replacement render**:
 A render of review fixes that takes the reviewed file's place under the same name, so its comments stay with it.
@@ -115,20 +123,58 @@ _Avoid_: Export, proof, preview
 ### Comments and the agent
 
 **Comment**:
-A remark pinned to one frame or a range of a version, with replies, open until it is resolved.
+A remark pinned to one frame or a range of a version, with replies, open until it is resolved; comments live in the side panel.
 _Avoid_: Feedback, annotation, ticket, issue
+
+**Resolved**:
+A comment whose change is made; until it is resolved it is open, and it can be reopened.
+_Avoid_: Done, closed, archived
 
 **Note**:
 The words typed for the agent on chosen words; once saved, a note is a comment.
 _Avoid_: Message, prompt
 
-**Agent request**:
-A comment that asks the agent for a change on chosen words or a frame.
-_Avoid_: Prompt, task, ticket
+**Request**:
+A comment that asks the agent for a change on chosen words or a frame, marked **For agent** in the list.
+_Avoid_: Prompt, task, ticket, agent request
+
+**Label**:
+One of a fixed set of tags on a comment (Edit, Graphics, Important, Music, SFX); a comment can carry several.
+_Avoid_: Tag, category
+
+**Annotation**:
+A drawing on the picture.
+_Avoid_: Comment, markup
+
+**Marker**:
+The mark of a comment on the timeline, which shows who wrote it, Lex or the agent.
+_Avoid_: Flag, bookmark
 
 **Agent**:
 The reviewer's own AI, connected to Video Review from outside; Video Review itself has no AI.
 _Avoid_: Assistant, bot, copilot
+
+### The player
+
+**Timeline**:
+The bar under the picture that shows the whole version and moves the playhead; comment markers sit on it. Also called the seek bar. For Resolve's timeline, say "the Resolve timeline".
+_Avoid_: Scrubber, progress bar
+
+**Filmstrip**:
+A row of small pictures from the version along the timeline. Also called the picture strip.
+_Avoid_: Thumbnails, storyboard
+
+**Side panel**:
+The column beside the player that holds the comments; it can be hidden so the video gets the room.
+_Avoid_: Sidebar, drawer
+
+**Theater**:
+A bigger picture inside the page, without going full screen; the side panel can stay beside it.
+_Avoid_: Cinema mode, wide mode, big player
+
+**Speed menu**:
+The three playback speeds, 0.5×, 1× and 2×, under the speed button.
+_Avoid_: Rate, tempo
 
 ### Resolve
 
@@ -138,4 +184,7 @@ _Avoid_: DaVinci, NLE, the editor
 
 ## Flagged ambiguities
 
-- **Version** and a render of review fixes: docs/words.md says "a new render is a new version", while the app and the README keep a replacement render as the same version, so its comments stay with it. Lex has not yet settled which wording is right; until he does, follow the app and the README.
+- **Version** and a render of review fixes: docs/words.md says "a new render is a new version", while the app and the README keep a replacement render as the same version, so its comments stay with it. Lex's TOOLS-580 answer settles that a new version takes the open comments with it, but not whether a render of review fixes is a new version; until he says, follow the app and the README.
+- **Marker** and **pin**: Lex calls the mark of a comment on the timeline a marker; the screens and docs/words.md still say pin. Change them together when the marker starts showing who wrote it.
+- **Timeline**: Lex uses it for Video Review's seek bar, and the word also names the Resolve timeline. Say "the Resolve timeline" for Resolve's.
+- The Versions list, labels, annotations, the filmstrip and markers that show who wrote them are Lex's words for things TOOLS-580 plans; they are not on screen yet. Moving open comments to a new version is planned the same way; the app does not do it yet.

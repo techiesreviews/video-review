@@ -34,8 +34,17 @@
           <button id="cutsSwitch" class="ctl text cuts-switch" type="button" role="switch" aria-checked="true" aria-label="Cuts" aria-describedby="cutsFade"><span class="switch-track" aria-hidden="true"></span><span><span id="cutsState">Cuts on</span><span id="cutsFade" aria-live="polite"></span></span></button>
           <button id="toggleTranscriptView" class="ctl text" type="button" aria-pressed="true">Show video</button>
           <button id="waveformToggle" class="ctl text" type="button" aria-pressed="true">Waveform</button>
-          <button id="speed" class="ctl text" title="Playback speed" aria-label="Playback speed">1×</button>
+          <button id="togglePanel" class="ctl text" type="button" aria-pressed="false" aria-controls="sidePanel">Hide panel</button>
+          <span class="menu-wrap"><button id="speed" class="ctl text" type="button" title="Playback speed" aria-label="Playback speed, 1×" aria-expanded="false" aria-controls="speedMenu">1×</button>
+            <span id="speedMenu" class="menu player-menu" hidden><button type="button" data-speed="0.5" aria-pressed="false">0.5×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="2" aria-pressed="false">2×</button></span></span>
           <button id="mute" class="ctl text" aria-label="Mute">Sound</button>
+          <span class="menu-wrap"><button id="settingsBtn" class="ctl" type="button" title="Player settings" aria-label="Player settings" aria-expanded="false" aria-controls="settingsMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+            <span id="settingsMenu" class="menu player-menu" hidden>
+              <span class="menu-label" id="arrowsLabel">Arrow keys step</span><span role="group" aria-labelledby="arrowsLabel"><button type="button" data-setting="arrows" data-value="frame" aria-pressed="true">1 frame</button><button type="button" data-setting="arrows" data-value="seconds" aria-pressed="false">1 second</button></span>
+              <span class="menu-label" id="timeLabel">Time</span><span role="group" aria-labelledby="timeLabel"><button type="button" data-setting="time" data-value="clock" aria-pressed="true">Min:sec</button><button type="button" data-setting="time" data-value="frames" aria-pressed="false">Frames</button></span>
+              <span class="menu-line" aria-hidden="true"></span>
+              <button id="theaterItem" type="button" aria-pressed="false">Theater</button><button id="fullscreenItem" type="button">Full screen</button>
+            </span></span>
           <button id="fullscreen" class="ctl" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
       </div>
@@ -63,7 +72,7 @@
       </div>
     </div>
   </section>
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidePanel" aria-label="Comments">
     <form id="composer" class="composer" autocomplete="off">
       <div class="composer-input"><span class="avatar">Y</span><textarea id="noteText" rows="1" placeholder="Leave a comment…" aria-label="Comment"></textarea></div>
       <div class="composer-tools">
