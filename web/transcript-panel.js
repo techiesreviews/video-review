@@ -428,10 +428,13 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const status=await agentConnected();
       if($('#barStatus').textContent===message&&sentLine(status)!==message)barStatus(sentLine(status));
     },
+    mediaReady:waveform.mediaReady,
     async load(v,backend){
+      const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
       const token=++loadToken;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
-      if(backend.loudness)editing.setLoudness(v.id,backend.loudness(v));
+      // A transcript import keeps the same bars. A server without ffmpeg must not erase their measurement.
+      if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
       try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);if(pendingFocus){const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },

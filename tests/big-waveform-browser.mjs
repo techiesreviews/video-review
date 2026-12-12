@@ -236,6 +236,15 @@ try{
   const heap=(await (await page.context().newCDPSession(page)).send('Performance.getMetrics').catch(()=>null))?.metrics?.find(m=>m.name==='JSHeapUsedSize')?.value;
   if(heap!=null)assert.ok(heap<150*1024*1024,`the page holds little: ${(heap/1024/1024).toFixed(0)} MB`);
 
+  // Reloading just the transcript keeps the waveform and its measurement when the server has no loudness.
+  const updated=JSON.parse(await readFile(join(temp,'transcripts/big.json'),'utf8'));
+  updated.label='Updated transcript';
+  const [importer]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#importTranscript').click()]);
+  await importer.setFiles({name:'updated.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(updated))});
+  await page.waitForFunction(()=>document.querySelector('#transcriptSummary').textContent.includes('Updated transcript'));
+  assert.equal(await barAt(45400),true,'Import keeps the bars');
+  assert.equal(await page.evaluate(()=>window.decodeRates.length),4,'Import does not read the file again');
+
   // With all of the sound in: click word 40 back, and its new Delete goes by the sound too.
   await word(40).click();
   await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===2);

@@ -153,7 +153,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   }
   async function build(){
     const url=media.currentSrc;
-    if(!visible||!duration||!url||!media.readyState||loading||url===source&&peaks)return;
+    if(!visible||!duration||!media.getAttribute('src')||!url||!media.readyState||loading||url===source&&peaks)return;
     const token=++generation;loading=true;canvas.ariaBusy='true';request=new AbortController();
     retry.hidden=true;status('Reading audio on this computer…');
     try{
@@ -192,7 +192,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
     }
     finally{if(token===generation){loading=false;request=null;canvas.ariaBusy='false';}}
   }
-  retry.onclick=build;
+  retry.onclick=()=>{canvas.focus({preventScroll:true});build();};
   $('#waveformZoom').onchange=()=>{const value=$('#waveformZoom').value;if(value==='custom')return;if(value==='fit')zoomView={startMs:0,endMs:duration||1};else{spanMs=Number(value)*1000;zoomView=waveformWindow(duration||1,at,null,spanMs);}draw();};
   panel.addEventListener('wheel',event=>{
     if(!event.ctrlKey)return;event.preventDefault();if(!duration||drag||!event.deltaY)return;
@@ -229,9 +229,12 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   // The transcript can load before the player switches files, or refresh without a file change.
   // Wait for the new file's metadata and keep the bars through a transcript-only refresh.
   media.addEventListener('emptied',resetBuild);
-  media.addEventListener('loadedmetadata',build);
   let videoId=null;
   return {
+    mediaReady(video){
+      // A replacement render can change length while the player waits for the file.
+      duration=video.durationMs;fps=video.fps||30;draw();build();
+    },
     load(video){
       if(video?.id!==videoId)resetBuild();
       videoId=video?.id;duration=video?.durationMs||0;fps=video?.fps||30;at=0;zoomView=null;removed=[];

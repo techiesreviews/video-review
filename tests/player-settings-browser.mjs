@@ -22,6 +22,48 @@ try{
  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
  browser=await chromium.launch({headless:true});
  // Start with a clean browser, then try the old saved "on" setting. Without server loudness, cuts use word times.
+ const errors=[];
+ // The browser library may have a transcript and no file yet. An agent can also replace the open render.
+ {
+  const p=await browser.newPage();
+  p.setDefaultTimeout(7000);
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/api/local',route=>route.fulfill({json:{local:false}}));
+  await p.addInitScript(()=>{delete window.showOpenFilePicker;});
+  let relay;
+  await p.routeWebSocket('**/api/tab/**',socket=>{relay=socket;});
+  await p.goto(base);
+  const choose=async(button,file)=>{
+   const [picker]=await Promise.all([p.waitForEvent('filechooser'),p.locator(button).click()]);
+   await picker.setFiles(file);
+  };
+  const videos=['one','two'].map(id=>({id,title:id,label:id,durationMs,fps:30}));
+  await p.locator('#moreBtn').click();
+  await choose('#importBtn',{name:'library.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({videos,comments:[]}))});
+  const prompt=()=>p.locator('#gateTitle',{hasText:'Open the video'}).waitFor();
+  await prompt();await choose('#gateBtn',media);
+  await p.waitForFunction(()=>document.querySelector('video').readyState>=1);
+  await p.locator('#videoSelect').selectOption('two',{force:true});await prompt();
+  await p.locator('#waveformToggle').click();
+  assert.equal(await p.locator('#waveformStatus').textContent(),'','No build while waiting for the second file');
+  const opened=async length=>{
+   await p.locator('#gate').waitFor({state:'hidden'});
+   await p.waitForFunction(()=>document.querySelector('video').readyState>=1);
+   await p.locator('#waveformCanvas[aria-busy=false]').waitFor();
+   assert.equal(await p.locator('#waveformStatus').textContent(),'');
+   assert.equal(await p.locator('#waveformCanvas').getAttribute('data-end-ms'),String(length));
+  };
+  await choose('#gateBtn',media);await opened(durationMs);
+  const shorter=join(temp,'shorter.mp4');
+  const render=spawnSync('ffmpeg',['-v','error','-i',media,'-t','4','-c','copy',shorter],{encoding:'utf8'});
+  assert.equal(render.status,0,render.stderr);
+  relay.send(JSON.stringify({type:'op',op:{id:'replace',cmd:{action:'open-video',videoId:'two',render:{durationMs:4000}}}}));
+  await p.locator('#gateTitle',{hasText:'Updated cut ready'}).waitFor();
+  await choose('#gateBtn',{name:'player.mp4',mimeType:'video/mp4',buffer:await readFile(shorter)});
+  await opened(4000);
+  await p.close();
+  console.log('PASS browser file prompt, automatic build on attach and shorter replacement render');
+ }
  const comments=await readFile(join(temp,'comments.json'));
  for(const width of [1440,390]){
   const p=await browser.newPage({viewport:{width,height:width===390?844:900},isMobile:width===390,hasTouch:width===390});
@@ -79,7 +121,7 @@ try{
   await writeFile(join(temp,'comments.json'),comments);
   console.log('PASS timeline, markers, old setting, text cut, automatic waveform, second video, retry and reload at '+width);
  }
- const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
  const ready=async()=>{await page.waitForSelector('.transcript-word',{state:'attached'});await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
  await page.goto(base);await ready();
  const ms=()=>page.locator('video').evaluate(v=>Math.round(v.currentTime*1000));

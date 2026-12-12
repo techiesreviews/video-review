@@ -21,7 +21,7 @@ Drag the handles or move them one frame at a time, then use **Hear cut** to list
 You can cut words with **Waveform** off. Drag, or click then Shift+click, to select whole words for one cut.
 Cut words stay in place, struck through. Click one to bring it back. Cuts use pauses in the sound when measured
 and transcript word times otherwise. In the export, each join fades over
-15 ms on the kept side in the export; the preview's fade ends 20 ms before each cut, so the player's clock lag
+15 ms on the kept side. The preview's fade ends 20 ms before each cut, so the player's clock lag
 lets no cut sound through. Attached source words also reveal earlier Resolve
 removals and support precise restoration requests without mixing the source and review clocks.
 
