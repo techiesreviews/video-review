@@ -151,8 +151,12 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       element.classList.toggle('tight',taken>0&&box.w<taken+52+90*stack.tabs.length);
     }
     drawSeams(focus?[]:drawn.seams);
-    // Room for the question took away what had the focus: a panel, its name or a line. The question gets it.
-    if(held&&!focus&&showing.includes(asking)&&!(held.isConnected&&held.closest('.panel[data-on],.seam')))focusTab(asking);
+    // What had the focus went away. A name that was drawn anew gets it back; a panel or a line made room for the question,
+    // so the question gets it.
+    if(held&&!focus&&!(held.isConnected&&held.closest('.panel[data-on],.seam'))){
+      const next=[held.dataset.tab,asking].find(key=>showing.includes(key));
+      if(next)focusTab(next);
+    }
     drawMenu();
     reset.disabled=!focus&&same(saved(),FIRST[mode()]);
     onChange();

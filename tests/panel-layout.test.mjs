@@ -218,6 +218,9 @@ test('a question that is too small among the other panels is found, so it can ha
   assert.ok(!crowded(asking(NARROW),568,275));                          // three above each other: 131 px
   assert.ok(crowded(asking(NARROW),320,275));                           // the same height, but the button is below the words
   assert.ok(!crowded(asking(hide(hide(hide(four,'timeline'),'text'),'comments')),320,100)); // alone already
+  // Along the side: high, but too narrow for the words on the button.
+  const side=w=>({...stacked([1,1,1,1]),root:{dir:'row',sizes:[w,390-w],children:[{tabs:['video'],active:'video'},NARROW.root.children[1]]}});
+  assert.deepEqual([120,249,250].map(w=>[on(asking(side(w)),390,798).video.w,crowded(asking(side(w)),390,798)]),[[120,true],[249,true],[250,false]]);
 });
 
 test('with the question open a panel can go wherever the question can still be answered',()=>{
