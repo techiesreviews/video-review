@@ -63,7 +63,7 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
  .seam:hover::before{background:var(--accent)}.seam[data-dir=row]:hover::before{inset-inline:-1.5px}.seam[data-dir=col]:hover::before{inset-block:-1.5px}
  .moving-panel .seam:not(.held):hover::before{background:none}
 }
-@media(pointer:coarse){#libraryBtn,.header-actions :is(.ghost,.primary){position:relative}#libraryBtn::after,.header-actions :is(.ghost,.primary)::after{content:'';position:absolute;inset:-9px -3px}main{--bar:44px}.panel-tab{padding-inline:12px;font-size:13px}.panel-close{width:44px;height:44px}}
+@media(pointer:coarse){#libraryBtn,.header-actions :is(.ghost,.primary){position:relative}#libraryBtn::after,.header-actions :is(.ghost,.primary)::after{content:'';position:absolute;inset:-9px -3px}main{--bar:44px}.panel-tab{min-width:44px;padding-inline:12px;font-size:13px}.panel-close{width:44px;height:44px}}
 /* A finger gets 44px of every line: both sides of an upright one, the empty part of the name bar under a flat one. What
    can be pressed there lies on top of the line. While the panels slide over each other it lies inside its own panel, and
    the lines take no finger. The name bars keep 44 by 44px empty for each line (fingerPlaces in panels.js); a tight one
@@ -90,7 +90,7 @@ main.focus{display:flex;flex-direction:column;background:var(--dark)}
 .focus [data-panel=timeline]>.panel-body{width:100%;height:auto}
 
 /* Video and Timeline */
-.screen{position:relative;height:100%}
+.screen{position:relative;height:100%;container-type:size} /* nothing fixed inside it */
 video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cursor:pointer}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:#a3a3b0;background:var(--dark);pointer-events:none;padding:20px;text-align:center}
 .big-play{position:absolute;inset:0;height:min(76px,100%);aspect-ratio:1;margin:auto;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);transition:transform .15s}.big-play:hover{transform:scale(1.06)}.big-play svg{width:42%;height:42%;fill:var(--text);margin-left:4px}.big-play[hidden]{display:none}
@@ -235,7 +235,8 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 /* The player asks for the file when the browser does not have it (yet) */
 .gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(6px,var(--h,400px)*.04,18px);padding:clamp(8px,var(--h,400px)*.08,32px);text-align:center;color:#ececf2;background:radial-gradient(circle at 50% 40%,#1d1c2b,#0c0c0f 70%)}
 .gate[hidden]{display:none}
-/* In a low Video panel the message scrolls and the button stays whole. */
+/* In a low Video panel the message scrolls and the button stays whole, beside it where that leaves more to read. */
+@container(max-height:150px) and (min-width:360px){.gate{flex-direction:row;gap:16px}.gate-text{max-height:100%;text-align:start}}
 .gate-text{min-height:0;max-width:100%;overflow:auto;overflow-wrap:anywhere}
 .gate strong{display:block;font-size:clamp(15px,var(--h,400px)*.1,20px);font-weight:600;line-height:1.25}
 .gate p{margin:10px auto 0;max-width:440px;color:#a9a9b8;font-size:14px}

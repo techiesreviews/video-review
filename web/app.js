@@ -70,7 +70,7 @@ video.addEventListener('error',()=>{if(!video.getAttribute('src'))return;$('#loa
 function renderDuration(){$('#duration').textContent=shownTime(0).duration;$('#seek').max=active.durationMs/1000;}
 // An older local file must never overwrite the new render's declared cut/map.
 function syncDuration(){const ms=Math.round(video.duration*1000);if(!active||!isFinite(ms))return false;if(Math.abs(ms-active.durationMs)<=Math.max(60,1000/active.fps))return true;
-  video.pause();video.removeAttribute('src');video.load();gate('Choose the updated video',`This file is ${short(ms)}, while this review is ${short(active.durationMs)}. Choose the updated render; your transcript and comments are kept.`,'Choose updated '+active.fileName+'…',()=>attachFile(active));return false;}
+  video.pause();video.removeAttribute('src');video.load();gate('Choose the updated video',`This file is ${short(ms)}, while this review is ${short(active.durationMs)}. Choose the updated render of ${active.fileName||'the video file'}; your transcript and comments are kept.`,'Choose updated video…',()=>attachFile(active));return false;}
 function seek(ms,snap=false){if(!active)return;previewStop=null;video.pause();$('#bigPlay').hidden=true;ms=clamp(ms);if(snap)ms=frame(ms,active.fps)*1000/active.fps;explicitTime=Math.round(ms);video.currentTime=ms/1000;renderTime();}
 function step(direction){seek((frameOf(currentMs())+direction)*1000/active.fps);}
 function arrow(direction){seek(arrowStep(currentMs(),direction,{mode:settings.arrows,fps:active.fps}));}
@@ -170,8 +170,8 @@ async function selectVideo(id){video.pause();announceReload=false;active=videos.
   if(media.url)return play(media.url);
   offerMedia(active,media);}
 function offerMedia(v,media){const name=v.fileName||'the video file';
-  if(media.needsPermission)gate('Open the video again',`Allow this page to read ${name} from your computer again.`,'Open '+name,async()=>{try{play((await media.grant()).url);}catch(e){gate('Choose the updated video',e.message,'Choose '+name+'…',()=>attachFile(v));}});
-  else gate(media.newRender||v.addedBy==='ai'?'Updated cut ready':'Open the video',`Choose ${name} once. This browser will remember the review copy for next time.`,'Choose '+name+'…',()=>attachFile(v));}
+  if(media.needsPermission)gate('Open the video again',`Allow this page to read ${name} from your computer again.`,'Open video',async()=>{try{play((await media.grant()).url);}catch(e){gate('Choose the updated video',`This review uses ${name}. ${e.message}`,'Choose updated video…',()=>attachFile(v));}});
+  else gate(media.newRender||v.addedBy==='ai'?'Updated cut ready':'Open the video',`Choose ${name} once. This browser will remember the review copy for next time.`,'Choose video…',()=>attachFile(v));}
 // Tells the agent which version is open and where the playhead is.
 function reportView(){backend?.setView?.({videoId:active?.id??null,playheadMs:active?currentMs():null});}
 // The agent asked to show a version, optionally at a time or on a comment.
