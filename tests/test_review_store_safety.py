@@ -76,7 +76,8 @@ class LockIsNeverBroken(DataFolder):
         store.archive_video(self.data, 'other-v1')
         self.assertGreater(time.monotonic() - begun, 1, 'the archive step did not wait for the slow save')
         self.assertEqual(recut.wait(timeout=30), 0)
-        self.assertEqual(self.ids(), ['cut-v1'], 'the archive step was undone by the slower save')
+        # The recut is a new version, so the outgoing one is listed too; the archived video stays away.
+        self.assertEqual(self.ids(), ['cut-v1', 'cut-v1.v1'], 'the archive step was undone by the slower save')
         self.assertEqual(store.find_video(self.data, 'cut-v1')['keepRanges'], [[0, 30]])
         self.assertEqual([item['id'] for item in store.read(self.data / 'library-archive.json', [])], ['other-v1'])
 
