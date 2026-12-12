@@ -98,7 +98,7 @@ def agent_request(video,c):
 def describe(video,c):
     """A comment with everything an editor needs: timecodes, frames and original-source mapping."""
     fps=video['fps'];request=c.get('editRequest')
-    return {'id':c['id'],'videoId':c.get('videoId'),'status':c['status'],'author':c.get('author') or RULES['pageAuthor'],'text':c['text'],
+    return {'id':c['id'],'videoId':c.get('videoId'),'status':c['status'],'author':c.get('author') or RULES['pageAuthor'],'text':c['text'],'labels':c.get('labels',[]),
         'start':timecode(c['startMs']),'end':timecode(c['endMs']) if c.get('endMs') is not None else None,
         'startMs':c['startMs'],'endMs':c.get('endMs'),'startFrame':frame_at(c['startMs'],fps),
         'endFrame':frame_at(c['endMs'],fps) if c.get('endMs') is not None else None,
@@ -329,6 +329,11 @@ def _clean_transcript(video,data):
         result['keepRanges']=ranges;result['fps']=fps
     return result
 
+def check_labels(labels):
+    if not isinstance(labels,list) or any(label not in RULES['labels'] for label in labels):
+        raise ValueError(MESSAGES['labels'])
+    return [label for label in RULES['labels'] if label in labels]
+
 def apply(directory,cmd):
     """Apply one change to comments.json atomically and return the saved data."""
     path=directory/'comments.json'
@@ -346,6 +351,7 @@ def apply(directory,cmd):
                 end=whole_number(end)
                 if end is None or end<=start or end>video['durationMs']:raise ValueError(MESSAGES['rangeEnd'])
             comment={'id':str(uuid.uuid4()),'videoId':video['id'],'startMs':start,'endMs':end,'text':check_text(cmd.get('text')),'category':cmd.get('category') or RULES['defaultCategory'],'status':RULES['newStatus'],'author':check_author(cmd.get('author') or RULES['pageAuthor']),'createdAt':cmd.get('createdAt') or now(),'replies':[]}
+            if 'labels' in cmd:comment['labels']=check_labels(cmd['labels'])
             comment['sourceSpans']=source_spans(video,start,end)
             if cmd.get('editRequest') is not None:comment['editRequest']=check_edit_request(cmd['editRequest'],video,start,end)
             if comment.get('editRequest',{}).get('type')=='restore':comment['sourceSpans']=comment['editRequest']['sourceSpans']
@@ -356,6 +362,7 @@ def apply(directory,cmd):
             if 'text' in cmd:
                 if (c.get('author') or RULES['pageAuthor']) not in RULES['textEditableBy']:raise ValueError(MESSAGES['notYourComment'])
                 c.update(text=check_text(cmd['text']),editedAt=stamp)
+            if 'labels' in cmd:c['labels']=check_labels(cmd['labels'])
             if 'status' in cmd:c['status']=cmd['status']
             c['updatedAt']=stamp;result=c
         elif action=='reply':

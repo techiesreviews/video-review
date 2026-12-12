@@ -45,6 +45,21 @@ class McpServerTests:
     def test_running_server_marks_the_agent_as_attached(self):
         assert store.agent_connected(self.data),'the heartbeat is written as soon as the server starts'
 
+    def test_label_tools(self):
+        tools={t['name']:t['inputSchema'] for t in self.rpc('tools/list')['result']['tools']}
+        for name in ['add_comment','set_comment_labels']:
+            assert tools[name]['properties']['labels']['items']['enum']==['Edit','Graphics','Important','Music','SFX']
+        legacy,_=self.tool('get_comment',commentId='c1')
+        assert legacy['comment']['labels']==[]
+        added,_=self.tool('add_comment',videoId='example-v1',start=500,text='Mix',labels=['Music','SFX'])
+        cid=added['comment']['id']
+        assert added['comment']['labels']==['Music','SFX']
+        self.tool('set_comment_labels',commentId=cid,labels=['Graphics'])
+        _,error=self.tool('set_comment_labels',commentId=cid,labels=['Invalid'])
+        assert error and self.comments_on_disk()[cid]['labels']==['Graphics']
+        cleared,_=self.tool('set_comment_labels',commentId=cid,labels=[])
+        assert cleared['comment']['labels']==[]
+
     def test_lists_tools(self):
         names={t['name'] for t in self.rpc('tools/list')['result']['tools']}
         assert {'list_comments','reply_to_comment','resolve_comment','add_comment','register_video'}<=names

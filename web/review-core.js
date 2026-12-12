@@ -90,13 +90,18 @@ function agentRequest(video,c){
 
 export function describe(video,c){
   const fps=video.fps,hasEnd=c.endMs!==null&&c.endMs!==undefined;
-  return {id:c.id,videoId:c.videoId,status:c.status,author:c.author||RULES.pageAuthor,text:c.text,
+  return {id:c.id,videoId:c.videoId,status:c.status,author:c.author||RULES.pageAuthor,text:c.text,labels:c.labels??[],
     start:timecode(c.startMs),end:hasEnd?timecode(c.endMs):null,startMs:c.startMs,endMs:hasEnd?c.endMs:null,
     startFrame:frame(c.startMs,fps),endFrame:hasEnd?frame(c.endMs,fps):null,
     sourceSpans:c.sourceSpans??c.editRequest?.sourceSpans??sourceSpans(video,c.startMs,hasEnd?c.endMs:null),
     ...(c.editRequest?{editRequest:c.editRequest}:{}),
     ...(c.editRequest?.type==='change'?{agentRequest:agentRequest(video,c)}:{}),
     replies:thread(c).map(r=>({author:r.author,text:r.text,createdAt:r.createdAt})),createdAt:c.createdAt};
+}
+
+export function checkLabels(labels){
+  if(!Array.isArray(labels)||labels.some(label=>!RULES.labels.includes(label)))throw Error(M.labels);
+  return RULES.labels.filter(label=>labels.includes(label));
 }
 
 function checkText(text){if(text==null)text='';if(typeof text!=='string')throw Error(M.text);text=trim(text);if(!text||length(text)>LIMITS.textLength)throw Error(M.text);return text;}
@@ -142,6 +147,7 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if(!Number.isInteger(start)||start<0||start>video.durationMs)throw Error(M.timestampOutside);
       if(end!==null&&(!Number.isInteger(end)||end<=start||end>video.durationMs))throw Error(M.rangeEnd);
       const c={id:uuid(),videoId:video.id,startMs:start,endMs:end,text:checkText(cmd.text),category:cmd.category||RULES.defaultCategory,status:RULES.newStatus,author:checkAuthor(cmd.author||RULES.pageAuthor),createdAt:cmd.createdAt||now,replies:[]};
+      if('labels' in cmd)c.labels=checkLabels(cmd.labels);
       c.sourceSpans=sourceSpans(video,start,end);
       if(cmd.editRequest!=null)c.editRequest=checkEditRequest(cmd.editRequest,video,start,end);
       if(c.editRequest?.type==='restore')c.sourceSpans=c.editRequest.sourceSpans;
@@ -153,6 +159,7 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if('status' in cmd&&!RULES.statuses.includes(cmd.status))throw Error(M.status);
       if('text' in cmd&&!RULES.textEditableBy.includes(c.author||RULES.pageAuthor))throw Error(M.notYourComment);
       const text='text' in cmd?checkText(cmd.text):null;
+      if('labels' in cmd)c.labels=checkLabels(cmd.labels);
       if('status' in cmd)c.status=cmd.status;
       if(text!==null){c.text=text;c.editedAt=now;}
       c.updatedAt=now;return c;
