@@ -1,5 +1,6 @@
 import {audioPeaks,peakMeter,waveformWindow,zoomWaveformWindow,adjustBoundary} from './waveform-core.js';
 import {clock} from './time-format.js';
+import {pageStorage} from './demo.js';
 import {removedRanges} from './cut-core.js';
 import {decodeRate,stretchRate,envelopeFromSamples,loudnessMeter,nextTask} from './cut-boundary.js';
 import {readIndex,soundTrack,stretches,adtsFile,placement,NotReadable} from './mp4-audio.js';
@@ -14,7 +15,7 @@ const WHOLE_LIMIT=512*1024*1024;
 export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=()=>{},onLoudnessLost=()=>{},needsLoudness=()=>false}){
   const panel=$('#waveformPanel'),canvas=$('#waveformCanvas'),wrap=$('#waveformWrap'),ctx=canvas.getContext('2d'),overview=$('#waveformOverview'),overviewWrap=$('#waveformOverviewWrap'),overviewCtx=overview.getContext('2d');
   let duration=0,fps=30,range=null,removed=[],peaks=null,peakMax=1,bucketMs=8,readyMs=Infinity,at=0,generation=0,loading=false,source=null,request=null,drag=null,view={startMs:0,endMs:1},spanMs=4000;
-  let visible=true;try{visible=localStorage.getItem('techies-review-waveform')!=='false';}catch{}
+  let visible=true;try{visible=pageStorage().getItem('techies-review-waveform')!=='false';}catch{}
   let zoomView=null;
   // The media a read in stretches is handing its loudness over for, until it has handed over all of it.
   let handing=null;
@@ -24,7 +25,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   function positionPins(){const pins=$('#pins'),parent=visible?(range||zoomed()?overviewWrap:wrap):$('.track');if(pins&&pins.parentElement!==parent)parent.append(pins);}
   function visibility(){panel.hidden=!visible;document.body.classList.toggle('waveform-enabled',visible);$('#waveformToggle').setAttribute('aria-pressed',String(visible));positionPins();if(visible)draw();}
   visibility();
-  $('#waveformToggle').onclick=()=>{visible=!visible;try{localStorage.setItem('techies-review-waveform',String(visible));}catch{}visibility();};
+  $('#waveformToggle').onclick=()=>{visible=!visible;try{pageStorage().setItem('techies-review-waveform',String(visible));}catch{}visibility();};
   function status(text){$('#waveformStatus').textContent=text;}
   function x(ms,w){return (ms-view.startMs)/(view.endMs-view.startMs)*w;}
   function positionHandles(w){

@@ -211,6 +211,13 @@ class ReviewServerTests:
                 assert kind==('application/json' if name.endswith('.json') else 'text/javascript'),(name,kind)
                 assert r.read()==(web/name).read_bytes(),name
 
+    def test_the_demo_video_is_served_in_parts(self):
+        # The browser asks for the demo video in parts, as it does for a reviewer's own video.
+        movie=(Path(server.__file__).resolve().parent/'web'/'demo'/'shapes.mp4').read_bytes()
+        with self.request('/demo/shapes.mp4',headers={'Range':'bytes=100-199'}) as r:
+            assert (r.status,r.headers['Content-Type'])==(206,'video/mp4')
+            assert r.headers['Content-Range']==f'bytes 100-199/{len(movie)}'
+            assert r.read()==movie[100:200]
 
     def raw_request(self,host,path='/api/videos',method='GET',headers=None):
         connection=http.client.HTTPConnection('127.0.0.1',self.httpd.server_port,timeout=3)

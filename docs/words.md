@@ -13,6 +13,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **Add video** — bring a video in from this computer. It plays here and is never uploaded. *Not:* upload, import (import is for transcripts and backups).
 - **remove from the list** — the menu item "Remove this video from the list". It only archives the entry; the recording is never deleted. Archived videos show under **Removed videos** and can be restored. *Not:* delete (in screens and messages). `code:` `archived`.
 - **backup** — "Download backup of all reviews" and "Import backup…": comments, transcripts and removed entries, never the video itself. *Not:* export (export means the comments or the cut list, below).
+- **demo** — a short example video with ready-made comments and a transcript, behind **Try the demo**. Changes stay in that browser tab. **Start the demo again** puts it back as it was; **Leave demo** returns to your own videos. *Not:* tutorial, tour, sample project, test site (that is Preview). `code:` `demo`, `?demo`.
 
 ## The transcript and the words
 

@@ -3,6 +3,7 @@
 Kitchen rulebook: `scripts/agents/kit rulebook` (stations, who decides, builder and reviewer pins).
 Words: [docs/words.md](docs/words.md) lists what things are called in Video Review (Lex's words, words to avoid, code names). Read it before naming anything a person sees, writing a doc, or messaging Lex.
 Glossary and decisions: [GLOSSARY.md](GLOSSARY.md) names the ideas in Video Review, and [docs/adr/](docs/adr/) holds the decisions behind them. Read both before changing how something works. When Lex settles something, put words a person sees in docs/words.md, ideas in GLOSSARY.md, and decisions in docs/adr/.
+Demo: when you add or change something a person sees, add it to the demo in the same change ([web/demo-data.js](web/demo-data.js), [docs/adr/0010](docs/adr/0010-the-demo.md)).
 Agent commands: `scripts/agents/kit --help`; `scripts/agents/kit <command> --help` for one.
 
 ## Messages to Lex

@@ -21,7 +21,7 @@ h1{margin:0;font:inherit;min-width:0}
 header .ghost,header .primary{height:28px;gap:5px;padding-inline:11px;font-size:12px;color:var(--muted)}header .primary{color:var(--surface)}
 header .ghost:disabled{opacity:.45}header .icon-only{width:28px;padding:0}header .ghost svg{width:14px;height:14px}#resetLayout svg{display:none}
 .version{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:6px;font:11px var(--mono);color:var(--muted)}
-.primary,.ghost{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:999px;font-weight:600;white-space:nowrap}
+.primary,.ghost{text-decoration:none;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:999px;font-weight:600;white-space:nowrap}
 .primary{background:var(--accent);color:#fff}.primary:hover:not(:disabled){background:var(--accent-hover)}.primary:disabled{background:#d9d8ef;color:#fff}.primary svg{fill:currentColor;width:16px;height:16px}
 .ghost{border:1px solid var(--line);background:var(--surface)}.ghost:hover{background:var(--canvas)}
 .primary.small{height:30px;padding:0 13px;font-size:13px}
@@ -70,7 +70,7 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
    gives up its close button for that, the Panels menu hides the panel too. */
 @media(pointer:coarse){
  .seam[data-dir=row]::after{inset-inline:-22px}.seam[data-dir=col]::after{inset-block:-4px -44px}
- .panel-tab,.panel-close,.big-play,.gate .primary,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,#labelFilter,.comment-actions,.comment-main :is(button,textarea){z-index:3}
+ .panel-tab,.panel-close,.big-play,.gate-actions>*,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,#labelFilter,.comment-actions,.comment-main :is(button,textarea){z-index:3}
  .comment-actions,.comment-main :is(button,textarea){position:relative}
  .control-row>:has(.menu:not([hidden])){z-index:20}
  .sliding .panel[data-on]{z-index:0}.sliding .seam{pointer-events:none}
@@ -220,7 +220,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .menu-wrap{position:relative}
 .menu{position:absolute;right:0;top:calc(100% + 8px);min-width:250px;max-width:320px;padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 12px 32px rgba(20,20,40,.14);z-index:20}
 .menu[hidden]{display:none}
-.menu button{display:block;width:100%;text-align:left;padding:9px 11px;border-radius:8px;font-size:13px;font-weight:500}.menu button:hover{background:var(--canvas)}
+.menu :is(button,a){color:inherit;text-decoration:none;display:block;width:100%;text-align:left;padding:9px 11px;border-radius:8px;font-size:13px;font-weight:500}.menu :is(button,a):hover{background:var(--canvas)}
 .menu button[hidden]{display:none}
 .menu .danger{color:#c03535}
 .menu p{margin:4px 11px 8px;color:var(--muted);font-size:12px;line-height:1.5}
@@ -235,12 +235,13 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .menu-label{display:block;margin:8px 11px 3px;font-size:11px;font-weight:600;color:var(--muted)}.menu-label:first-child{margin-top:4px}
 .menu-line{display:block;height:1px;margin:6px 4px;background:var(--line)}
 .internal-video-select{display:none!important}.library-wrap{min-width:0;max-width:340px}#libraryBtn{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:4px 2px;border-radius:6px;font-size:13px;font-weight:600;text-align:left}#videoTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#libraryBtn svg{width:13px;height:13px;stroke:currentColor;stroke-width:1.8;fill:none}header button:active:not(:disabled){scale:.97}
-.library-menu{left:0;right:auto;width:min(510px,calc(100vw - 80px));min-width:0;max-width:none;padding:8px}.library-menu>input{display:block;width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--canvas);font-size:13px}.library-results{max-height:min(460px,55vh);overflow:auto;margin:6px 0}.library-row{display:flex;align-items:center;gap:4px;border-bottom:1px solid #f2f1f5}.library-row:last-child{border-bottom:0}.library-row .library-open{flex:1;min-width:0;width:auto;overflow:hidden;padding:10px}.library-open strong,.library-open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.library-open strong{font-size:13px;font-weight:600}.library-open small{display:block;overflow-wrap:anywhere;font-size:11px;color:var(--muted);margin-top:2px}.library-open .library-snippet{font-size:12px;line-height:1.5;color:var(--accent);margin-top:5px;white-space:normal;max-height:3em}.library-row .library-remove{width:30px;flex:none;height:30px;padding:0;text-align:center;font-size:19px;color:var(--faint)}.library-row .library-remove:hover{color:#b34242;background:#fff0f0}.library-footer{display:flex;align-items:center;border-top:1px solid var(--line);gap:6px;padding-top:5px}.library-footer>button{width:auto;flex:1}.library-footer>.link{text-align:right;font-size:12px}.library-open .library-restore-label{color:var(--accent);font-size:11px;margin-top:4px}
+.library-menu{left:0;right:auto;width:min(510px,calc(100vw - 80px));min-width:0;max-width:none;padding:8px}.library-menu>input{display:block;width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--canvas);font-size:13px}.library-results{max-height:min(460px,55vh);overflow:auto;margin:6px 0}.library-row{display:flex;align-items:center;gap:4px;border-bottom:1px solid #f2f1f5}.library-row:last-child{border-bottom:0}.library-row .library-open{flex:1;min-width:0;width:auto;overflow:hidden;padding:10px}.library-open strong,.library-open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.library-open strong{font-size:13px;font-weight:600}.library-open small{display:block;overflow-wrap:anywhere;font-size:11px;color:var(--muted);margin-top:2px}.library-open .library-snippet{font-size:12px;line-height:1.5;color:var(--accent);margin-top:5px;white-space:normal;max-height:3em}.library-row .library-remove{width:30px;flex:none;height:30px;padding:0;text-align:center;font-size:19px;color:var(--faint)}.library-row .library-remove:hover{color:#b34242;background:#fff0f0}.library-footer{display:flex;align-items:center;border-top:1px solid var(--line);gap:6px;padding-top:5px}[data-mode=demo] .library-footer{display:none}.library-footer>button{width:auto;flex:1}.library-footer>.link{text-align:right;font-size:12px}.library-open .library-restore-label{color:var(--accent);font-size:11px;margin-top:4px}
 @media(max-width:650px){.library-wrap{max-width:100%}.library-menu{position:fixed;left:12px;right:12px;top:52px;width:auto}#saveState,.brandmark,#addVideo,#resetLayout span{display:none}header #resetLayout{width:32px;padding:0;justify-content:center}#resetLayout svg{display:block}.version{max-width:72px}.library-results{max-height:55vh}}
 /* The video's name goes first: on a small phone, and in a narrow window with a preview label, it takes the room of the version name.
    The library marks the open version and shows every version name in full. */
 .library-open[aria-current] small::before{content:'✓ ' / '';color:var(--accent);font-weight:600}
 @media(max-width:380px){.version{display:none}}
+@media(max-width:650px){[data-mode=demo] .version{display:none}}
 @media(max-width:780px){header:has(.preview-version) .version{display:none}}
 #agentBtn svg{display:none}#agentBtn .dot{display:none;width:7px;height:7px;border-radius:50%;background:#2fae66}
 #agentBtn.live .dot,#agentBtn.waiting .dot{display:inline-block}
@@ -259,7 +260,12 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .gate-text{min-height:0;max-width:100%;overflow:auto;overflow-wrap:anywhere}
 .gate strong{display:block;font-size:clamp(15px,var(--h,400px)*.1,20px);font-weight:600;line-height:1.25}
 .gate p{margin:10px auto 0;max-width:440px;color:#a9a9b8;font-size:14px}
-.gate .primary{flex:none;height:44px;padding:0 22px;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.gate-actions{flex:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:100%}
+.gate :is(.primary,.ghost){height:44px;padding:0 22px;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.gate .ghost{border:0;color:inherit;background:rgba(255,255,255,.1)}.gate .ghost:hover{background:rgba(255,255,255,.16)}
+/* A low Video panel has room for one button. The demo is in the More menu too. */
+@container(max-height:200px){.gate .ghost{display:none}}
+@container(max-width:360px){.gate :is(.primary,.ghost){padding:0 14px}}
 
 /* Add a video */
 .dialog{border:0;border-radius:16px;padding:24px;width:min(440px,calc(100vw - 32px));box-shadow:0 24px 60px rgba(20,20,40,.25)}

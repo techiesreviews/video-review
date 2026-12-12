@@ -12,13 +12,14 @@
     <button id="addVideo" class="ghost" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add video</button>
     <div class="menu-wrap"><button id="agentBtn" class="primary" hidden aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg><span class="dot" aria-hidden="true"></span><span id="agentLabel">Connect agent</span></button>
       <div id="agentMenu" class="menu" hidden><p id="agentInfo"></p><button id="agentCopy" type="button">Copy connection prompt</button><button id="agentDisconnect" type="button" class="danger">Disconnect agents</button></div></div>
+    <a id="leaveDemo" class="primary" href="./" data-demo hidden>Leave demo</a>
     <div class="menu-wrap"><button id="moreBtn" class="ghost icon-only" aria-label="More" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-      <div id="moreMenu" class="menu" hidden><button id="exportBtn" type="button">Export comments for this version</button><button id="backupBtn" type="button" data-browser>Download backup of all reviews</button><button id="importBtn" type="button" data-browser>Import backup…</button><button id="removeVideo" type="button" class="danger" data-browser>Remove this video from the list</button></div></div>
+      <div id="moreMenu" class="menu" hidden><button id="exportBtn" type="button">Export comments for this version</button><button id="restartDemo" type="button" data-demo hidden>Start the demo again</button><a id="openDemo" href="?demo">Try the demo</a><button id="backupBtn" type="button" data-browser>Download backup of all reviews</button><button id="importBtn" type="button" data-browser>Import backup…</button><button id="removeVideo" type="button" class="danger" data-browser>Remove this video from the list</button></div></div>
   </div>
 </header>
 <main id="dock">
   <section class="panel dark" data-panel="video"><div class="panel-body">
-      <div class="screen"><video id="video" preload="metadata" playsinline></video><div id="loading" class="loading">Loading your video…</div><div id="gate" class="gate" hidden><div class="gate-text"><strong id="gateTitle"></strong><p id="gateText"></p></div><button id="gateBtn" class="primary" type="button"></button></div><button id="bigPlay" class="big-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
+      <div class="screen"><video id="video" preload="metadata" playsinline></video><div id="loading" class="loading">Loading your video…</div><div id="gate" class="gate" hidden><div class="gate-text"><strong id="gateTitle"></strong><p id="gateText"></p></div><div class="gate-actions"><button id="gateBtn" class="primary" type="button"></button><a id="gateDemo" class="ghost" href="?demo" hidden>Try the demo</a></div></div><button id="bigPlay" class="big-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
   </div></section>
   <section class="panel dark" data-panel="timeline"><div class="panel-body"><div class="controls">
         <div class="control-row">
