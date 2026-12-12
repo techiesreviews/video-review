@@ -41,7 +41,7 @@ derived word document. It never starts a transcription. `set_transcript` lets an
 timings through MCP; `get_transcript` reads them back. Browser backups include transcripts and removed
 review entries. Removing a video only archives its review entry; the recording is not deleted.
 
-The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments and answers), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `set_comment_labels`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name, and the old file is renamed) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
+The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments and answers), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `set_comment_labels`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name; the old file is renamed and stays in the Versions list) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
 
 [Try the test site](https://preview-video.techies.tools/) or read [how preview, release and rollback work](docs/preview.md).
 
@@ -108,17 +108,22 @@ The server creates an empty `data/` directory on first run. Configure `data/mani
 
 Each entry describes one exact video version:
 
-- `id`: a unique stable ID, such as `episode-1-v3`. Use a new ID for a new edit.
+- `id`: a unique stable ID, such as `episode-1`. The newest version of a video keeps it.
 - `title` and `label`: the display name and version label.
 - `path`: an absolute path to a local video; Windows JSON paths need escaped backslashes, or use forward slashes.
 - `fps` and `durationMs`: frame rate and duration in milliseconds.
 - `fingerprint`: a version identity or content hash that travels with exported comments.
+- `versionOf` and `version`: only on an older version, the ID of its video and its number. The app writes them when a new render comes in.
 - `keepRanges`: retained `[startFrame, endFrame)` ranges from the original source, in edited playback order. For an uncut 60-second video at 30 fps, use `[[0, 1800]]`.
 
 Videos stay in their original locations. A fix to the same reviewed video uses the same entry and file name:
 render to a temporary file, rename the old review copy as a backup, then move the finished file into place.
 Announce its actual duration and source keep ranges with `open_video`; comments follow their stored source
 anchors. Register a new entry only for a genuinely different video. Never replace the original recording.
+
+The render before it stays in the video's **Versions** list, with its transcript and the comments marked done on it.
+The app finds its renamed file by fingerprint in the same folder, so keep it there, or pass its new place to
+`open_video` as `previousPath`.
 
 ### Leave comments
 
@@ -150,7 +155,7 @@ The agent gets these tools:
 
 | Tool | What it does |
 | --- | --- |
-| `list_videos` | Versions in the library with file paths, fps, duration and comment counts. |
+| `list_videos` | The videos in the library, each as its newest version, with file paths, fps, duration and comment counts. `olderVersions` holds the versions before it. |
 | `list_comments` | Open (or resolved, or all) comments with labels, timecodes, frame numbers, original-source frames and reply threads. |
 | `get_comment` | One comment and its thread. |
 | `reply_to_comment` | Ask you a question or report progress; the comment stays open. |
@@ -158,14 +163,14 @@ The agent gets these tools:
 | `reopen_comment` | Reopen a resolved comment, optionally with a reason. |
 | `add_comment` | Flag a moment or range for you to check, with optional `labels`. |
 | `set_comment_labels` | Replace a comment’s `labels` by `commentId`. Send an empty list to clear them. |
-| `register_video` | Add a different video under a new id so you can review it. Renders of review fixes replace the reviewed file instead (the old file is renamed), so the comments stay on one video. |
-| `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`. |
+| `register_video` | Add a different video under a new id so you can review it. A render of review fixes replaces the reviewed file instead and becomes the next version of that video. |
+| `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`, and `previousPath` if it moved the old file to another folder. |
 
 Writes from the browser and the MCP server go through a shared lock, so neither overwrites the other. After updating Video Review, restart the AI editor (or its MCP server) as well as the app: an MCP server still running the older code uses the older lock files and would not wait for the app.
 
 **Export** downloads JSON with the exact video version, timestamps, frame numbers and original-source ranges. A range that crosses a cut maps to multiple source spans. `python export_saved_comments.py` prints the open comments with source mappings without the MCP server.
 
-Original-version comments keep their timebase when a newer cut is added.
+When a new version comes in, its open comments move to the same original frames in the new render. Done comments keep their version and its times.
 
 ## Repository contents
 
@@ -188,6 +193,8 @@ node tests/cut-preview-browser.mjs
 node tests/player-settings-browser.mjs
 node tests/panels-browser.mjs
 node tests/preview-browser.mjs
+node tests/comment-labels-browser.mjs
+node tests/versions-browser.mjs
 ```
 
-`npm run check:browser` runs these browser checks in that order, after the backend, sync and join-fade checks. The tests cover local video range requests, comment persistence, timestamp validation, origin checks, the MCP tools, and the transcript, cut and waveform logic, using temporary data directories. The browser checks need Python, ffmpeg and Playwright and make their own small test video; the listening, cut-preview, player-settings and panels checks outside Windows need `VIDEO_REVIEW_PYTHON=python3` (the big-waveform check picks `python3` itself). The big-waveform check turns its test video into a 3 GB review copy that takes no disk space (a sparse file; on Windows it marks the file sparse with `fsutil`). The transcript-panel check edits a transcript at desktop and phone width. The player-settings check tries the speed menu, the settings menu (arrow-key step, time format, theater, full screen), and checks that the choices are kept after a reload. The panels check moves, stacks, resizes, hides and resets the panels with the mouse, the keyboard and touch, and checks that the layout is kept after a reload and fits a phone. The preview check confirms that the test site's version label covers no button or panel at phone and desktop widths. What each suite checks is in the comments and assertion messages in its file.
+`npm run check:browser` runs these browser checks in that order, after the backend, sync and join-fade checks. The tests cover local video range requests, comment persistence, timestamp validation, origin checks, the MCP tools, and the transcript, cut and waveform logic, using temporary data directories. The browser checks need Python, ffmpeg and Playwright and make their own small test video; the listening, cut-preview, player-settings and panels checks outside Windows need `VIDEO_REVIEW_PYTHON=python3` (the big-waveform check picks `python3` itself). The big-waveform check turns its test video into a 3 GB review copy that takes no disk space (a sparse file; on Windows it marks the file sparse with `fsutil`). The transcript-panel check edits a transcript at desktop and phone width. The player-settings check tries the speed menu, the settings menu (arrow-key step, time format, theater, full screen), and checks that the choices are kept after a reload. The panels check moves, stacks, resizes, hides and resets the panels with the mouse, the keyboard and touch, and checks that the layout is kept after a reload and fits a phone. The preview check confirms that the test site's version label covers no button or panel at phone and desktop widths. The versions check brings in a second render in both apps at desktop and phone width, opens the older version and goes back, and checks where the open and done comments are. What each suite checks is in the comments and assertion messages in its file.
