@@ -233,7 +233,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 #agentLabel{position:absolute;width:1px;height:1px;overflow:clip;clip-path:inset(50%);white-space:nowrap}}
 
 /* The player asks for the file when the browser does not have it (yet) */
-.gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(6px,var(--h,400px)*.04,18px);padding:clamp(8px,var(--h,400px)*.08,32px);text-align:center;color:#ececf2;background:radial-gradient(circle at 50% 40%,#1d1c2b,#0c0c0f 70%)}
+.gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(6px,var(--h,400px)*.04,18px);padding:clamp(8px,var(--h,400px)*.08,32px) clamp(8px,min(var(--h,400px)*.08,var(--w,400px)*.08 - 12px),32px);text-align:center;color:#ececf2;background:radial-gradient(circle at 50% 40%,#1d1c2b,#0c0c0f 70%)}
 .gate[hidden]{display:none}
 /* In a low Video panel the message scrolls and the button stays whole, beside it where that leaves more to read. */
 @container(max-height:150px) and (min-width:360px){.gate{flex-direction:row;gap:16px}.gate-text{max-height:100%;text-align:start}}

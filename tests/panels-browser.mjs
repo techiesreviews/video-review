@@ -209,6 +209,13 @@ try{
       assert.ok(seen.whole&&seen.hit&&seen.bottom<=end,`${selector} ${message} ${JSON.stringify(seen)}`);
     }
   };
+  /** How much of the big Play button a finger gets. */
+  const playRoom=page=>page.locator('#bigPlay').evaluate(button=>{
+    const b=button.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2,hit=(x,y)=>button.contains(document.elementFromPoint(x,y));
+    let wide=0,high=0;
+    for(let d=-60;d<60;d++){if(hit(x+d+.5,y))wide++;if(hit(x,y+d+.5))high++;}
+    return {wide,high};
+  });
   /** On a touch screen every line has a place where a finger gets 44 px of it, and no control near a line loses its press. */
   const touchLines=async(page,message)=>{
     await settled(page,'#dock');
@@ -337,12 +344,7 @@ try{
     await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
     assert.equal((await box(asks,'video')).height,88,'Video gets its own height back.');
     // There a finger still gets 44 by 44 px of the big Play button, and a tap plays the recording.
-    const play=await asks.locator('#bigPlay').evaluate(button=>{
-      const b=button.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2,hit=(x,y)=>button.contains(document.elementFromPoint(x,y));
-      let wide=0,high=0;
-      for(let d=-60;d<60;d++){if(hit(x+d+.5,y))wide++;if(hit(x,y+d+.5))high++;}
-      return {wide,high};
-    });
+    const play=await playRoom(asks);
     assert.ok(play.wide>=44&&play.high>=44,`Play is large enough for a finger at Video's least height ${JSON.stringify(play)}.`);
     await asks.locator('#bigPlay').tap();await asks.waitForFunction(()=>document.querySelector('video').currentTime>.1);
     await asks.close();
@@ -389,6 +391,11 @@ try{
     await answer(low);
     const asBefore=async message=>assert.deepEqual(await onScreen(low),['video','timeline','text','comments'].filter(key=>!hidden.includes(key)),message);
     await asBefore('Every panel is as it was at once when there is a video.');
+    // Four names and three panels leave Video no more on the lowest screen; from 360 px Play is whole again.
+    if(!hidden.length)for(const [height,high] of [[360,44],[320,35]]){
+      await low.setViewportSize({width:568,height});await settled(low,'#dock');
+      const play=await playRoom(low);assert.ok(play.wide>=high&&play.high>=high,`Play on a screen ${height} px high ${JSON.stringify(play)}.`);
+    }
     assert.deepEqual(await low.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')).narrow),four,'The saved layout is the same.');
     await low.reload();await ready(low);await asBefore('And after a reload.');
     await low.context().close();
@@ -437,6 +444,46 @@ try{
     await low.unroute('**/api/videos');await low.reload();await ready(low);
     assert.equal((await box(low,'video')).width,by==='finger'?332:341,'Answered: the line is where it was let go.');
     assert.deepEqual(await onScreen(low),['video','timeline','text','comments']);await low.context().close();
+  }
+
+  // Video along the side of an upright phone, too narrow for the words on the button: from the start, and by a line that is
+  // let go there. The question gets the whole dock, and Video is back along the side once it is answered.
+  for(const [question,wide] of [['empty',120],['empty',250],['cut',120],['cut',250]]){
+    const side={root:{dir:'row',sizes:[wide,390-wide],children:[{tabs:['video'],active:'video'},
+      {dir:'col',sizes:[1,1],children:[{tabs:['timeline'],active:'timeline'},{tabs:['text','comments'],active:'text'}]}]},hidden:[]};
+    const asks=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true}),message=`${question}, Video ${wide} px wide.`;
+    await asks.evaluate(side=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:side,narrow:side})),side);
+    await asks.route('**/api/videos',async route=>{
+      const list=question==='empty'?[]:await (await route.fetch()).json();
+      await route.fulfill({json:list.map(video=>({...video,durationMs:video.durationMs*2}))});
+    });
+    await asks.reload();await asks.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    const whole=async()=>{
+      await reachable(asks,['#gateTitle','#gateText','#gateBtn'],message);
+      assert.ok(await asks.locator('#gateBtn').evaluate(button=>button.scrollWidth<=button.clientWidth),`The words on the button are whole: ${message}`);
+    };
+    if(wide===250){
+      assert.equal((await box(asks,'video')).width,250);await whole();
+      const touch=await asks.context().newCDPSession(asks),line=await settled(asks,'.seam[data-dir=row]'),y=line.y+line.height/4;
+      const point=(type,x)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+      await point('touchStart',line.x);for(const by of [20,80,140])await point('touchMove',line.x-by);
+      assert.deepEqual(await onScreen(asks),['video','timeline','text'],`The line stays under the finger: ${message}`);assert.equal((await box(asks,'video')).width,120,message);await point('touchEnd');
+    }
+    assert.deepEqual(await onScreen(asks),['video'],message);await whole();
+    if(question==='empty')await answer(asks);else{await asks.unroute('**/api/videos');await asks.reload();await ready(asks);}
+    assert.deepEqual(await onScreen(asks),['video','timeline','text'],message);
+    assert.equal((await box(asks,'video')).width,120,`Answered: ${message}`);
+    await asks.context().close();
+  }
+
+  // A window that gets wider draws the names anew: the one with the focus keeps it, with a question open and without.
+  for(const question of [true,false]){
+    const page=await open({viewport:{width:800,height:800}});
+    if(question){await page.route('**/api/videos',route=>route.fulfill({json:[]}));await page.reload();await page.waitForFunction(()=>!document.querySelector('#gate').hidden);}
+    await page.locator(tab('text')).focus();await page.setViewportSize({width:840,height:800});
+    assert.deepEqual(await onScreen(page),['video','timeline','text','comments']);
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.tab),'text',`The focus stays on Text ${question?'with':'without'} a question.`);
+    await page.context().close();
   }
 
   // Four above each other and a question that takes its height from the others: a line moves its own two panels only.
