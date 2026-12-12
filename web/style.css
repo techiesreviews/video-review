@@ -66,15 +66,15 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
 @media(pointer:coarse){#libraryBtn,.header-actions :is(.ghost,.primary){position:relative}#libraryBtn::after,.header-actions :is(.ghost,.primary)::after{content:'';position:absolute;inset:-9px -3px}main{--bar:44px}.panel-tab{padding-inline:12px;font-size:13px}.panel-close{width:44px;height:44px}}
 /* A finger gets 44px of every line: both sides of an upright one, the empty part of the name bar under a flat one. What
    can be pressed there lies on top of the line. While the panels slide over each other it lies inside its own panel, and
-   the lines take no finger. The name bar under a flat line keeps 44px empty for it; a tight one gives up its close button
-   for that, the Panels menu hides the panel too. */
+   the lines take no finger. The name bars keep 44 by 44px empty for each line (fingerPlaces in panels.js); a tight one
+   gives up its close button for that, the Panels menu hides the panel too. */
 @media(pointer:coarse){
  .seam[data-dir=row]::after{inset-inline:-22px}.seam[data-dir=col]::after{inset-block:-4px -44px}
  .panel-tab,.panel-close,.big-play,.gate .primary,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,.comment-actions,.comment-main :is(button,textarea){z-index:3}
  .comment-actions,.comment-main :is(button,textarea){position:relative}
  .control-row>:has(.menu:not([hidden])){z-index:20}
  .sliding .panel{z-index:0}.sliding .seam{pointer-events:none}
- .lined .panel-tabs{margin-inline-end:44px}.tight .panel-close{display:none}
+ .line-start .panel-bar{padding-inline-start:22px}.line-end .panel-bar{padding-inline-end:22px}.line-above .panel-tabs{margin-inline-end:44px}.tight .panel-close{display:none}
 }
 @media(prefers-reduced-motion:no-preference){
  .panel{transition:left .24s var(--settle),top .24s var(--settle),width .24s var(--settle),height .24s var(--settle),visibility .24s}
@@ -93,7 +93,7 @@ main.focus{display:flex;flex-direction:column;background:var(--dark)}
 .screen{position:relative;height:100%}
 video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cursor:pointer}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:#a3a3b0;background:var(--dark);pointer-events:none;padding:20px;text-align:center}
-.big-play{position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);transition:transform .15s}.big-play:hover{transform:scale(1.06)}.big-play svg{width:32px;height:32px;fill:var(--text);margin-left:4px}.big-play[hidden]{display:none}
+.big-play{position:absolute;inset:0;height:min(76px,100%);aspect-ratio:1;margin:auto;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);transition:transform .15s}.big-play:hover{transform:scale(1.06)}.big-play svg{width:42%;height:42%;fill:var(--text);margin-left:4px}.big-play[hidden]{display:none}
 .controls{display:flex;flex-direction:column;height:100%;padding:6px 12px 10px;overflow:auto;color:var(--dark-text)}
 .track{position:relative;height:22px;flex:none;margin-top:6px}
 #seek{position:absolute;inset:auto 0 0;width:100%;margin:0;height:6px;accent-color:var(--accent);cursor:pointer}

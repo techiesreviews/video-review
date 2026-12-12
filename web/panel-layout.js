@@ -119,7 +119,8 @@ export function arrange(layout,w,h) {
     return keys;
   };
   place(root,{x:0,y:0,w,h},[]);
-  return {panels,stacks,seams};
+  // Outer seams first: where two cross, the inner one is drawn on top, for the outer one is longer and has room elsewhere.
+  return {panels,stacks,seams:seams.sort((a,b)=>a.path.length-b.path.length)};
 }
 
 /** Move a seam by `delta` pixels: the two sides trade room, the rest of the layout stays. */
