@@ -164,6 +164,29 @@ test('a panel with a question in it is high enough to answer it, and gets its ow
   assert.deepEqual(on({...covered,asking:'video'}),on(covered));
 });
 
+test('moving another line leaves a panel that is held at its least size its own share',()=>{
+  const lineOf=(layout,a,h=H)=>arrange(layout,W,h).seams.find(seam=>seam.a===a);
+  const low=resize(WIDE,lineOf(WIDE,'video'),-5000),asking={...low,asking:'video'};
+  // The question lends Video its height: the other line moves, and Video is as low as before once it is answered.
+  const moved=resize(low,lineOf(asking,'timeline'),-40);
+  assert.equal(on({...moved,asking:'video'}).video.h,264);
+  assert.equal(on({...moved,asking:'video'}).timeline.h,on(asking).timeline.h-40);
+  assert.equal(on(moved).video.h,72);
+  // Video beside another panel, in a row above the rest: the row gets its own height back too.
+  const beside=drop(low,'comments',{key:'video',side:'right'}),own=on(beside).video.h;
+  assert.ok(own<264);
+  assert.equal(on(resize(beside,lineOf({...beside,asking:'video'},'timeline'),-40)).video.h,own);
+  // Pressing Video's own line, or pulling it where it cannot go, saves nothing; making Video higher does.
+  for(const delta of [0,-50])assert.deepEqual(resize(low,lineOf(asking,'video'),delta),low);
+  assert.equal(on(resize(low,lineOf(asking,'video'),30)).video.h,294);
+  // Four above each other: a panel that is squeezed while the question is open gets its height back as well.
+  const four={root:{dir:'col',sizes:[72,80,200,502],children:PANELS.map(key=>({tabs:[key],active:key}))},hidden:[]},squeezed={...four,asking:'video'};
+  assert.equal(on(squeezed,W,500).timeline.h,72);
+  const after=resize(four,lineOf(squeezed,'text',500),20);
+  assert.equal(on({...after,asking:'video'},W,500).timeline.h,72);
+  assert.deepEqual([on(after).video.h,on(after).timeline.h],[72,80]);
+});
+
 test('a dock too small for every least size is still filled',()=>{
   assertFlush(WIDE,200,150);for(const box of Object.values(on(WIDE,200,150)))assert.ok(box.w>0&&box.h>0);
 });

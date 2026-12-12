@@ -115,6 +115,9 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       body.style.setProperty('--w',`${box.w}px`);body.style.setProperty('--h',`${box.h}px`);
       drawTabs(key,stack?.tabs||[key]);
       close.hidden=isLast(key);
+      // Under a flat line the name bar also has the place where a finger takes that line (see the CSS).
+      const lined=!!stack&&drawn.seams.some(({dir,x,y,w:wide})=>dir==='col'&&y===box.y&&x<=box.x&&box.x<x+wide);
+      element.classList.toggle('lined',lined);element.classList.toggle('tight',lined&&box.w<100+90*stack.tabs.length);
     }
     drawSeams(focus?[]:drawn.seams);
     drawMenu();
