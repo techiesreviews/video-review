@@ -40,6 +40,8 @@ review entries. Removing a video only archives its review entry; the recording i
 
 The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments and answers), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name, and the old file is renamed) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
 
+[Try the test site](https://preview-video.techies.tools/) or read [how preview, release and rollback work](docs/preview.md).
+
 ### Deploy your own
 
 The online app is a Cloudflare Worker (`cloud/worker.js`) that serves `web/` and hosts the MCP endpoint at `/mcp`, with one Durable Object per browser session. It runs on Cloudflare's free plan.
