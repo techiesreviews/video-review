@@ -1,0 +1,175 @@
+// Markers, Undo, labels changed in another tab, malformed backups, keyboard focus and touch sizes (TOOLS-608).
+// Synthetic backups in fresh browsers, with no network or real review data. Every check runs, so one failure does not hide another.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+
+const video={id:'v',title:'Review',label:'Cut',durationMs:7200000,fps:30};
+const mine={id:'mine',videoId:'v',startMs:1000,endMs:null,category:'edit',status:'open',text:'Mine',createdAt:'2026-01-01T00:00:00Z',replies:[]};
+const agents={...mine,id:'agents',author:'ai',startMs:0,text:'From the agent'};
+const browser=await chromium.launch();
+let failed=0;
+
+async function open(context){
+  const page=await context.newPage();
+  page.setDefaultTimeout(5000);
+  page.errors=[];page.on('pageerror',error=>page.errors.push(error.message));
+  await page.route('**/*',route=>{
+    const {hostname,pathname}=new URL(route.request().url());
+    if(hostname!=='review.example')return route.abort();
+    if(pathname==='/api/local')return route.fulfill({json:{local:false}});
+    return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});
+  });
+  await page.routeWebSocket('**/api/tab/**',()=>{});
+  await page.goto('https://review.example');
+  return page;
+}
+async function load(page,data){
+  await page.locator('#moreBtn').click();
+  const file=page.waitForEvent('filechooser');
+  await page.locator('#importBtn').click();
+  await (await file).setFiles({name:'review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+}
+const showComments=async page=>{if(page.viewportSize().width<600)await page.locator('.panel[data-on] [data-tab=comments]').tap();await page.locator('#noteText').waitFor();};
+const card=(page,id)=>page.locator(`.comment[data-id="${id}"]`);
+const button=(box,name)=>box.getByRole('button',{name,exact:true});
+const openLabels=async box=>{await box.hover();await button(box,'Labels').click();await box.locator('.edit-row').waitFor();};
+const press=async(page,box,name)=>{await button(box,name).focus();await page.keyboard.press('Enter');};
+const focused=page=>page.evaluate(()=>{const n=document.activeElement;return n.id||[n.closest('.comment')?.dataset.id,n.textContent].join(' ');});
+
+async function check(name,comments,run,extra={}){
+  for(const width of [1440,390]){
+    const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390});
+    try{
+      const page=await open(context);
+      await load(page,{videos:[video],comments,...extra});
+      await showComments(page);await card(page,comments[0].id).waitFor();
+      await run(page,context,width);
+      assert.deepEqual(page.errors,[]);
+      console.log(`PASS ${name} at ${width}`);
+    }catch(error){failed++;console.log(`FAIL ${name} at ${width}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
+    finally{await context.close();}
+  }
+}
+
+const range={...agents,id:'range',startMs:3600000,endMs:5400000,text:'A range'};
+const crowd=[mine,agents,range,{...mine,id:'near-range',startMs:3601000,text:'Near the range'},{...mine,id:'last',startMs:7199000,text:'Last'},{...agents,id:'end',startMs:7200000,text:'End'}];
+await check('every marker can be clicked, also after Timeline changes size',crowd,async(page,context,width)=>{
+  const markers=page.locator('.pin-author');
+  const clickable=async when=>{
+    const state=await markers.evaluateAll(nodes=>nodes.map(n=>{
+      const box=n.getBoundingClientRect(),area=n.closest('#pins').getBoundingClientRect();
+      return {hit:document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===n,left:box.left,right:box.right,inside:box.left>=area.left-.1&&box.right<=area.right+.1};
+    }));
+    assert.equal(state.length,6);
+    assert.ok(state.every(x=>x.hit&&x.inside),`${when}: ${JSON.stringify(state.map(x=>[x.hit,x.inside]))}`);
+    assert.ok(state.slice(1).every((x,i)=>x.left>=state[i].right-.1),`${when}: letters of two authors do not overlap`);
+    for(const [i,id] of ['agents','mine'].entries()){
+      const box=await markers.nth(i).boundingBox();
+      await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+      await page.locator(`.comment.flash[data-id="${id}"]`).waitFor();
+    }
+    const bar=await page.locator('.pin.range').evaluate(pin=>{const area=pin.parentNode.getBoundingClientRect(),box=pin.getBoundingClientRect();return [(box.left-area.left)/area.width,(box.right-area.left)/area.width];});
+    assert.ok(Math.abs(bar[0]-.5)<.005&&Math.abs(bar[1]-.75)<.005,`${when}: the range keeps its true start and end, ${bar}`);
+  };
+  await clickable('First size');
+  if(process.env.FIX_SHOTS)await page.screenshot({path:`${process.env.FIX_SHOTS}/markers-${width}.png`});
+  await page.setViewportSize({width:width===390?340:1000,height:844});
+  // The observer answers on the next frames.
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  await clickable('Narrower');
+  await page.setViewportSize({width,height:844});
+  await page.locator('#waveformToggle').click();
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  await clickable('Without the waveform');
+});
+
+await check('on one frame the reviewer comes first and a range keeps its true start',[{...agents,startMs:3600000},{...mine,startMs:3600010,endMs:5400000}],async page=>{
+  const state=await page.locator('.pin').evaluateAll(pins=>pins.map(pin=>{
+    const area=pin.parentNode.getBoundingClientRect(),letter=pin.querySelector('.pin-author'),box=letter.getBoundingClientRect();
+    return {author:letter.textContent,left:box.left,right:box.right,start:(pin.getBoundingClientRect().left-area.left)/area.width};
+  }));
+  state.sort((a,b)=>a.left-b.left);
+  assert.deepEqual(state.map(x=>x.author),['L','AI']);
+  assert.ok(state[1].left>=state[0].right-.1,'The letters sit side by side');
+  assert.ok(Math.abs(state[0].start-.5)<.005,`The range starts at ${state[0].start}`);
+});
+
+const resolved={...agents,status:'done',labels:['Music'],updatedAt:'2026-01-02T00:00:00Z',replies:[{id:'r1',author:'ai',text:'Fixed',createdAt:'2026-01-01T10:00:00Z'},{id:'r2',author:'you',text:'Thanks',createdAt:'2026-01-01T11:00:00Z'}]};
+await check('Undo brings back an agent’s resolved comment as it was',[mine,resolved],async page=>{
+  const saved=()=>page.evaluate(()=>new Promise((done,fail)=>{
+    const open=indexedDB.open('video-review');open.onerror=()=>fail(open.error);
+    open.onsuccess=()=>{const db=open.result,store=db.objectStoreNames[0],read=db.transaction(store).objectStore(store).get('state');read.onsuccess=()=>{db.close();done(read.result.comments.find(c=>c.text==='From the agent'));};};
+  }));
+  await page.locator('[data-filter=done]').click();
+  const box=page.locator('.comment',{hasText:'From the agent'});
+  await box.hover();await button(box,'Delete').click();await box.waitFor({state:'detached'});
+  await page.locator('#toastAction').click();
+  await page.locator('#toast').evaluate(n=>new Promise(done=>setTimeout(done,200)));
+  assert.deepEqual(await saved(),resolved);
+  assert.deepEqual(await box.locator('.reply p').allTextContents(),['Fixed','Thanks']);
+  assert.equal(await box.locator('.comment-labels').innerText(),'Music');
+  assert.equal(await page.locator('.pin[aria-label*="AI"].done').count(),1);
+});
+
+await check('closing the label editor shows what another tab changed',[{...mine,labels:['SFX']}],async(page,context)=>{
+  const other=await open(context);await showComments(other);
+  const here=card(page,'mine'),there=card(other,'mine');
+  for(const [close,label] of [['Cancel','Music'],['Escape','Graphics'],['filter','Important']]){
+    await openLabels(here);
+    await openLabels(there);
+    for(const on of await there.locator('[aria-pressed=true]').all())await on.click();
+    await button(there,label).click();await button(there,'Save').click();
+    await there.locator('.comment-labels').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await here.locator('.edit-row').count(),1,'The other tab does not close this editor');
+    if(close==='Cancel')await button(here,'Cancel').click();
+    else if(close==='Escape'){await here.locator('.label-options button').first().focus();await page.keyboard.press('Escape');}
+    else await page.locator('[data-filter=open]').click();
+    assert.equal(await here.locator('.comment-labels').innerText({timeout:500}),label,close+' shows the new labels at once');
+  }
+});
+
+await check('a malformed backup changes nothing',[{...mine,labels:['Music']}],async page=>{
+  const other={...video,id:'w',label:'Other'};
+  const broken={...mine,id:'broken',videoId:'w',labels:'Music'};
+  for(const bad of [{videos:[other],comments:[broken]},{videos:[],comments:[],archivedVideos:[{video:other,comments:[broken]}]}]){
+    await load(page,bad);
+    await page.locator('#toast.show.error').waitFor();
+    assert.equal(await page.locator('#toastText').innerText(),'Choose labels from the list');
+    await page.reload();await showComments(page);
+    assert.equal(await card(page,'mine').locator('.comment-labels').innerText(),'Music');
+    assert.equal(await page.locator('#videoSelect option').count(),1);
+  }
+  // Comments from before labels existed stay welcome, also when the field is there but empty.
+  await load(page,{videos:[],comments:[{...mine,id:'older',text:'Older'},{...mine,id:'empty',text:'Empty',labels:null}]});
+  await card(page,'older').waitFor();await card(page,'empty').waitFor();
+});
+
+await check('the keyboard keeps its place when the label editor closes',[{...mine,labels:['Music']},{...agents,labels:['Music']}],async page=>{
+  const box=card(page,'mine');
+  const start=async()=>{await press(page,box,'Labels');await box.locator('.edit-row').waitFor();};
+  await start();await press(page,box,'Cancel');
+  assert.equal(await focused(page),'mine Labels','After Cancel');
+  await start();await page.keyboard.press('Escape');
+  assert.equal(await focused(page),'mine Labels','After Escape');
+  await start();await press(page,box,'SFX');await press(page,box,'Save');
+  await box.locator('.comment-labels').waitFor();
+  assert.equal(await focused(page),'mine Labels','After Save');
+  await page.locator('#labelFilter').selectOption('Music');
+  await start();await press(page,box,'Music');await press(page,box,'Save');
+  await box.waitFor({state:'detached'});
+  assert.equal(await focused(page),'labelFilter','The comment left the list');
+});
+
+await check('Save and Cancel are easy to tap and fit a narrow panel',[mine],async(page,context,width)=>{
+  const box=card(page,'mine');await openLabels(box);
+  const sizes=()=>box.locator('.edit-row button').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.width,r.height];}));
+  if(width===1440){assert.ok((await sizes()).every(([,height])=>height<44),'A mouse keeps the small buttons');return;}
+  assert.ok((await sizes()).every(([w,h])=>w>=44&&h>=44),JSON.stringify(await sizes()));
+  if(process.env.FIX_SHOTS)await page.screenshot({path:`${process.env.FIX_SHOTS}/labels-touch.png`});
+  await box.locator('.edit-row').evaluate(row=>{row.parentNode.style.maxInlineSize='90px';});
+  assert.ok(await box.locator('.edit-row').evaluate(row=>row.scrollWidth<=row.clientWidth&&row.children[0].getBoundingClientRect().bottom<=row.children[1].getBoundingClientRect().top),'The buttons wrap when there is no room beside each other');
+});
+
+await browser.close();
+process.exitCode=failed?1:0;

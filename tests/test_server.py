@@ -143,6 +143,26 @@ class ReviewServerTests:
             replies=json.load(r)['comments'][-1]['replies']
         assert [(x['author'],x['text']) for x in replies]==[('you','Keep the breath')]
 
+    def test_label_changes_in_the_browser_are_always_from_the_reviewer(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        note={'action':'add','videoId':'example-v1','startMs':3000,'endMs':None,'text':'Labels'}
+        with self.request('/api/comments',note,headers) as r:
+            saved=json.load(r)['comments'][-1]
+        with self.request('/api/comments',{'action':'update','id':saved['id'],'labels':['Music'],'author':'ai'},headers) as r:
+            changed=json.load(r)['comments'][-1]
+        assert changed['labels']==['Music'] and changed['labelsEditedAt']==changed['updatedAt']
+
+    def test_a_deleted_comment_comes_back_with_its_author_status_and_replies(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        # Longer than one ordinary request: a comment and its replies can each hold 10,000 characters.
+        replies=[{'id':f'r{i}','author':'you' if i%2 else 'ai','text':'x'*10000,'createdAt':'2026-01-02T00:00:00Z'} for i in range(8)]
+        comment={'id':'from-agent','videoId':'example-v1','startMs':1000,'endMs':None,'text':'Mix','category':'edit','status':'done',
+                 'author':'ai','createdAt':'2026-01-01T00:00:00Z','updatedAt':'2026-01-02T00:00:00Z','labels':['Music'],'replies':replies}
+        with self.request('/api/comments',{'action':'restore','comment':comment},headers) as r:
+            assert json.load(r)['comments'][-1]==comment
+        with self.request('/api/comments',{'action':'delete','id':comment['id']},headers) as r:
+            assert all(c['id']!=comment['id'] for c in json.load(r)['comments'])
+
     def test_page_reports_what_the_reviewer_is_watching(self):
         headers={'Content-Type':'application/json','Origin':self.origin}
         with self.request('/api/view',{'videoId':'example-v1','playheadMs':1234.4},headers) as r:

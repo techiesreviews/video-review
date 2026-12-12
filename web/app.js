@@ -8,6 +8,7 @@ import { createCutPlayback } from './cut-playback.js';
 import { clock, frame, timecode } from './time-format.js';
 import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from './player-settings.js';
 import { createPanels } from './panels.js';
+import { spreadPins } from './pin-layout.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
 let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false;
@@ -137,18 +138,15 @@ function setSaveState(text){$('#saveState').textContent=text;}
 const savedLabel=()=>backend?.mode==='local'?'Saved on this computer':'Saved in this browser';
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
+new ResizeObserver(()=>spreadPins($('#pins'))).observe($('#pins'));
 function drawPins(all){
   const pins=$('#pins'),scale=active.durationMs;
   pins.replaceChildren();
   if(!(scale>0))return;
-  // Leave room for both authors when their comments start on the same frame.
-  const agentFrames=new Set(),reviewerFrames=new Set();
-  for(const n of all)(n.author===RULES.agentAuthor?agentFrames:reviewerFrames).add(frameOf(n.startMs));
   for(const n of all){
     const pin=el('button','pin'),author=n.author===RULES.agentAuthor?'AI':'Lex';
-    const frame=frameOf(n.startMs);
-    if(agentFrames.has(frame)&&reviewerFrames.has(frame))pin.classList.add(author==='AI'?'second':'first');
     pin.classList.toggle('done',n.status==='done');
+    pin.dataset.frame=frameOf(n.startMs);
     pin.style.setProperty('--at',`${n.startMs/scale*100}%`);
     if(n.endMs!=null){
       pin.classList.add('range');
@@ -161,6 +159,7 @@ function drawPins(all){
     pin.onclick=()=>focusNote(n);
     pins.append(pin);
   }
+  spreadPins(pins);
 }
 function drawNotes(){const list=$('#comments');list.replaceChildren();$('#pins').replaceChildren();
   if(!active){$('#count').textContent='0';$('#countLabel').textContent='comments';return;}
@@ -174,7 +173,7 @@ function drawNotes(){const list=$('#comments');list.replaceChildren();$('#pins')
   for(const n of shown)list.append(card(n));highlightActive(currentMs());}
 const WHO={you:['Y','You',''],ai:['AI','AI editor',' ai']};
 function person(author){const [initials,name,cls]=WHO[author]||WHO.you;return [el('span','avatar'+cls,initials),name];}
-function inlineBox(value,placeholder,label,onSave){const box=el('textarea','edit-box');box.value=value;box.rows=value?3:2;box.placeholder=placeholder;const save=el('button','primary small',label),cancel=el('button','link','Cancel');const done=()=>{editing=null;drawNotes();};save.onclick=async()=>{const text=box.value.trim();if(text){editing=null;await onSave(text);}};cancel.onclick=done;box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();save.click();}if(e.key==='Escape')done();};const row=el('div','edit-row');row.append(cancel,save);setTimeout(()=>{box.focus();box.setSelectionRange(box.value.length,box.value.length);});return [box,row];}
+function inlineBox(value,placeholder,label,onSave){const box=el('textarea','edit-box');box.value=value;box.rows=value?3:2;box.placeholder=placeholder;const save=el('button','primary small',label),cancel=el('button','link','Cancel');const done=closeEditor;save.onclick=async()=>{const text=box.value.trim();if(text){editing=null;await onSave(text);}};cancel.onclick=done;box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();save.click();}if(e.key==='Escape')done();};const row=el('div','edit-row');row.append(cancel,save);setTimeout(()=>{box.focus();box.setSelectionRange(box.value.length,box.value.length);});return [box,row];}
 function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));c.dataset.id=n.id;c.dataset.start=n.startMs;c.dataset.end=n.endMs??n.startMs;const author=n.author||'you',[avatar,name]=person(author);
   const main=el('div','comment-main'),meta=el('div','comment-meta');const time=el('button','ts',n.endMs!==null?`${short(n.startMs)} – ${short(n.endMs)}`:short(n.startMs));time.title=`${timecode(n.startMs)}${n.endMs!==null?' → '+timecode(n.endMs):''} · frame ${frameOf(n.startMs)}`;time.onclick=()=>focusNote(n);meta.append(el('b',null,name),time);if(n.editRequest?.type==='change')meta.append(el('span','ask-badge','For agent'));meta.append(el('span','ago',ago(n.createdAt)));
   const resolve=el('button','resolve');resolve.title=n.status==='done'?'Reopen':'Resolve';resolve.setAttribute('aria-label',resolve.title);resolve.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';resolve.onclick=()=>update(n,{status:n.status==='done'?'open':'done'});meta.append(resolve);main.append(meta);
@@ -184,16 +183,16 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
     const options=el('div','label-options'),row=el('div','edit-row');
     const cancel=el('button','link','Cancel'),save=el('button','primary small','Save');
     labelOptions(options,n.labels??[]);
-    cancel.onclick=()=>{editing=null;drawNotes();};
+    cancel.onclick=e=>{closeEditor();if(!e.detail)focusLabels(n.id);};
     options.onkeydown=row.onkeydown=e=>{
       if(e.key==='Escape'){e.preventDefault();cancel.click();}
     };
-    save.onclick=()=>{editing=null;update(n,{labels:chosenLabels(options)});};
+    save.onclick=async e=>{editing=null;await update(n,{labels:chosenLabels(options)});if(!e.detail)focusLabels(n.id);};
     row.append(cancel,save);main.append(options,row);
   }else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
   for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);main.append(reply);}
   if(editing?.id===n.id&&editing.mode==='reply'){const wrap=el('div','reply-box');wrap.append(...inlineBox('','Reply…','Reply',text=>reply(n,text)));main.append(wrap);}
-  else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);const labels=el('button','link','Labels');
+  else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);const labels=el('button','link edit-labels','Labels');
     labels.onclick=()=>{editing={id:n.id,mode:'labels'};drawNotes();$('.comment .label-options button')?.focus();};
     actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
   c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
@@ -205,9 +204,9 @@ function revealComment(status,labels=[]){
   else if(filter===status)return;
   setFilter(status);
 }
-function setFilter(value){editing=null;filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));drawNotes();}
+function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));closeEditor();}
 async function update(n,changes){try{setNotes(await backend.apply({action:'update',id:n.id,...changes}));setSaveState(savedLabel());if(changes.status)toast(changes.status==='done'?'Comment resolved':'Comment reopened');}catch(e){showToastError(e.message);}}
-async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'add',videoId:n.videoId,startMs:n.startMs,endMs:n.endMs,text:n.text,category:n.category,labels:n.labels??[],editRequest:n.editRequest,createdAt:n.createdAt})));}catch(e){showToastError(e.message);}}
+async function remove(n){try{const comment=backend.comments().find(c=>c.id===n.id)??n;setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'restore',comment})));}catch(e){showToastError(e.message);}}
 async function reply(n,text){try{setNotes(await backend.apply({action:'reply',id:n.id,text}));setSaveState(savedLabel());}catch(e){showToastError(e.message);}}
 // Announces what the AI changed: new replies, resolved comments and its own comments.
 function aiActivity(before,after){const old=new Map(before.map(n=>[n.id,n]));let replies=0,resolved=0,added=0,first=null;for(const n of after){const prev=old.get(n.id);if(!prev){if(n.author==='ai'){added++;first??=n;}continue;}const fresh=thread(n).filter(r=>r.author==='ai').length-thread(prev).filter(r=>r.author==='ai').length;if(fresh>0){replies++;first??=n;}if(prev.status==='open'&&n.status==='done')resolved++;}
@@ -221,6 +220,12 @@ function loadNotes(){
   if(!current.next)current.next=current.promise.catch(()=>{}).then(startNotesRefresh);
   return current.next;
 }
+function showChanges(list){if(JSON.stringify(list)===lastSnapshot)return false;const before=notes,first=!before.length&&!lastSnapshot;setNotes(list);if(!first)aiActivity(before,list);return true;}
+// Leaves an edit, a reply or the labels without saving, and shows what changed elsewhere in the meantime.
+function closeEditor(){editing=null;if(!showChanges(backend.comments()))drawNotes();}
+// The list was drawn again, so a key press on Save or Cancel lost its place: back to this comment's Labels button, or to
+// the filter that now hides the comment. A keyboard click has no detail; after a pointer the focus is left alone.
+function focusLabels(id){if(document.activeElement===document.body)(document.querySelector(`.comment[data-id="${id}"] .edit-labels`)??labelFilter).focus();}
 function startNotesRefresh(){
   const run={next:null};notesRefresh=run;
   run.promise=refreshNotes().finally(()=>{if(!run.next&&notesRefresh===run)notesRefresh=null;});
@@ -230,7 +235,7 @@ async function refreshNotes(){
   if(viewStale)reportView();
   try{
     const list=await backend.refresh();syncVideos();await reloadIfChanged();
-    if(JSON.stringify(list)!==lastSnapshot&&!editing){const before=notes;setNotes(list);if(before.length||lastSnapshot)aiActivity(before,list);}
+    if(!editing)showChanges(list);
     reviewStale=false;
   }catch{reviewStale=true;}
   renderSyncState();
@@ -251,7 +256,7 @@ function rebindActive(){const v=active&&videos.find(x=>x.id===active.id);if(!v||
 function gate(title,text,button,action){panels.need('video');$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#loading').style.display='none';$('#bigPlay').hidden=true;}
 function showEmpty(){editing=null;active=null;libraryPanel.setActive(null);transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend);}
-async function selectVideo(id){editing=null;video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.id;renderDuration();$('#gate').hidden=true;panels.need(null);resetComposer();localStorage.setItem('techies-review-video',id);drawNotes();renderTime();
+async function selectVideo(id){video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.id;renderDuration();$('#gate').hidden=true;panels.need(null);resetComposer();localStorage.setItem('techies-review-video',id);closeEditor();renderTime();
   libraryPanel.setActive(active);
   transcriptPanel.load(active,backend);
   video.removeAttribute('src');$('#loading').textContent='Loading your video…';$('#loading').style.display='grid';pendingSeek=null;reportView();

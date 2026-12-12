@@ -334,6 +334,30 @@ def check_labels(labels):
         raise ValueError(MESSAGES['labels'])
     return [label for label in RULES['labels'] if label in labels]
 
+def check_deleted(comment,items,directory):
+    """A deleted comment that Undo puts back exactly as it was, so it is checked but never rewritten. A shorter cut can
+    leave a comment past the end of its video; that one can come back too."""
+    error=ValueError(MESSAGES['restoreComment'])
+    if not isinstance(comment,dict):raise error
+    cid=comment.get('id')
+    if not isinstance(cid,str) or not cid or len(cid)>LIMITS['idLength'] or any(x['id']==cid for x in items):raise error
+    video=find_video(directory,comment.get('videoId'))
+    start=whole_number(comment.get('startMs'));end=comment.get('endMs')
+    if start is None or start<0:raise error
+    if end is not None:
+        end=whole_number(end)
+        if end is None or end<=start:raise error
+    replies=comment.get('replies')
+    if replies is None:replies=[]
+    if not isinstance(replies,list) or not all(isinstance(r,dict) for r in replies):raise error
+    for said in [comment,*replies]:
+        author=said.get('author')
+        check_text(said.get('text'));check_author(RULES['pageAuthor'] if author is None else author)
+    if comment.get('status') is not None and comment['status'] not in RULES['statuses']:raise ValueError(MESSAGES['status'])
+    if comment.get('labels') is not None:check_labels(comment['labels'])
+    if comment.get('editRequest') is not None:check_edit_request(comment['editRequest'],video,start,end)
+    return comment
+
 def apply(directory,cmd):
     """Apply one change to comments.json atomically and return the saved data."""
     path=directory/'comments.json'
@@ -362,7 +386,11 @@ def apply(directory,cmd):
             if 'text' in cmd:
                 if (c.get('author') or RULES['pageAuthor']) not in RULES['textEditableBy']:raise ValueError(MESSAGES['notYourComment'])
                 c.update(text=check_text(cmd['text']),editedAt=stamp)
-            if 'labels' in cmd:c['labels']=check_labels(cmd['labels'])
+            if 'labels' in cmd:
+                labels=check_labels(cmd['labels'])
+                # As in the hosted app: the reviewer's label changes are dated, an agent's are not.
+                if cmd.get('author')==RULES['pageAuthor'] and labels!=(c.get('labels') or []):c['labelsEditedAt']=stamp
+                c['labels']=labels
             if 'status' in cmd:c['status']=cmd['status']
             c['updatedAt']=stamp;result=c
         elif action=='reply':
@@ -372,6 +400,8 @@ def apply(directory,cmd):
             c['updatedAt']=reply['createdAt'];result=c
         elif action=='delete':
             get(cmd.get('id'));data['comments']=[x for x in items if x['id']!=cmd['id']];result=None
+        elif action=='restore':
+            result=check_deleted(cmd.get('comment'),items,directory);items.append(result)
         else:raise ValueError(MESSAGES['action'])
         write(path,data)
     return data,result

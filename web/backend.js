@@ -2,7 +2,7 @@
 //  - local:   the Python app (server.py) on this computer stores videos and comments in its data folder.
 //  - browser: the hosted app keeps comments in this browser (IndexedDB) and plays videos straight from disk.
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
-import { applyChange, applyRender, checkVideo, describe, timecode, RULES } from './review-core.js';
+import { applyChange, applyRender, checkVideo, checkLabels, describe, timecode, RULES } from './review-core.js';
 import { normalizeTranscript, searchLibrary, storeTranscript } from './transcript-core.js';
 import { envelopeFromBytes } from './cut-boundary.js';
 
@@ -207,10 +207,13 @@ async function browserBackend(events){
     async restoreVideo(id){const archive=state.archivedVideos?.find(v=>v.video.id===id);if(!archive)throw Error('No archived video found');if(!state.videos.some(v=>v.id===id))state.videos.push(archive.video);for(const c of archive.comments)if(!state.comments.some(x=>x.id===c.id))state.comments.push(c);if(archive.transcript)(state.transcripts||(state.transcripts={}))[id]=archive.transcript;state.archivedVideos=state.archivedVideos.filter(v=>v.video.id!==id);await save();},
     async importState(data){
       if(!Array.isArray(data?.videos)||!Array.isArray(data?.comments))throw Error('That file is not a Video Review backup.');
+      // Checked before anything is added: labels the list cannot show would break it on every visit. Older comments have none.
+      const archives=data.archivedVideos||[];
+      for(const c of [...data.comments,...archives.flatMap(archive=>archive?.comments??[])])if(c?.labels!=null)checkLabels(c.labels);
       for(const v of data.videos)if(!state.videos.some(x=>x.id===v.id))state.videos.push(v);
       for(const c of data.comments)if(!state.comments.some(x=>x.id===c.id))state.comments.push(c);
       for(const [id,transcript] of Object.entries(data.transcripts||{})){const v=state.videos.find(v=>v.id===id);if(v)(state.transcripts||(state.transcripts={}))[id]=normalizeTranscript(transcript,v.durationMs);}
-      for(const archive of data.archivedVideos||[])if(archive?.video?.id&&!state.videos.some(v=>v.id===archive.video.id)&&!(state.archivedVideos||[]).some(v=>v.video.id===archive.video.id))(state.archivedVideos||(state.archivedVideos=[])).push(archive);
+      for(const archive of archives)if(archive?.video?.id&&!state.videos.some(v=>v.id===archive.video.id)&&!(state.archivedVideos||[]).some(v=>v.video.id===archive.video.id))(state.archivedVideos||(state.archivedVideos=[])).push(archive);
       await save();
     },
     backup:()=>({schemaVersion:2,exportedAt:new Date().toISOString(),videos:state.videos,comments:state.comments,transcripts:state.transcripts||{},archivedVideos:state.archivedVideos||[]}),

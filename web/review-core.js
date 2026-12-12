@@ -77,8 +77,8 @@ export function applyRender(state,videoId,render){
 /** Replies, with a legacy single `resolution` shown as an AI reply. */
 export function thread(c){const replies=[...(c.replies||[])];if(c.resolution&&!replies.some(r=>r.legacy))replies.unshift({id:'resolution',author:RULES.agentAuthor,text:c.resolution,createdAt:c.updatedAt||c.createdAt,legacy:true});return replies;}
 
-/** When the reviewer last said something on this comment: writing it, editing it or replying. */
-export function reviewerStamp(c){let stamp=(c.author||RULES.pageAuthor)===RULES.pageAuthor?c.createdAt||'':'';if(c.editedAt>stamp)stamp=c.editedAt;for(const r of c.replies||[])if(r.author===RULES.pageAuthor&&r.createdAt>stamp)stamp=r.createdAt;return stamp;}
+/** When the reviewer last said something on this comment: writing it, editing it, changing its labels or replying. */
+export function reviewerStamp(c){let stamp=(c.author||RULES.pageAuthor)===RULES.pageAuthor?c.createdAt||'':'';for(const at of [c.editedAt,c.labelsEditedAt])if(at>stamp)stamp=at;for(const r of c.replies||[])if(r.author===RULES.pageAuthor&&r.createdAt>stamp)stamp=r.createdAt;return stamp;}
 
 /** What the reviewer asked an agent to do, in one field: the comment's current text is the instruction. */
 function agentRequest(video,c){
@@ -136,6 +136,21 @@ export function checkEditRequest(request,video,startMs,endMs){
   return result;
 }
 
+/** A deleted comment that Undo puts back exactly as it was, so it is checked but never rewritten. A shorter cut can leave
+ * a comment past the end of its video; that one can come back too. */
+function checkDeleted(comment,state){
+  const {id,videoId,startMs:start,endMs,replies}=comment&&typeof comment==='object'?comment:{},end=endMs??null;
+  if(typeof id!=='string'||!id||length(id)>LIMITS.idLength||state.comments.some(c=>c.id===id))throw Error(M.restoreComment);
+  const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(M.unknownVideo);
+  if(!Number.isInteger(start)||start<0||(end!==null&&(!Number.isInteger(end)||end<=start)))throw Error(M.restoreComment);
+  if(replies!=null&&!(Array.isArray(replies)&&replies.every(r=>r&&typeof r==='object')))throw Error(M.restoreComment);
+  for(const said of [comment,...replies??[]]){checkText(said.text);checkAuthor(said.author??RULES.pageAuthor);}
+  if(comment.status!=null&&!RULES.statuses.includes(comment.status))throw Error(M.status);
+  if(comment.labels!=null)checkLabels(comment.labels);
+  checkEditRequest(comment.editRequest,video,start,end);
+  return comment;
+}
+
 /** Applies one change to {videos, comments} in place and returns the changed comment (null for a delete). */
 export function applyChange(state,cmd,now=new Date().toISOString()){
   const items=state.comments;
@@ -159,7 +174,12 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if('status' in cmd&&!RULES.statuses.includes(cmd.status))throw Error(M.status);
       if('text' in cmd&&!RULES.textEditableBy.includes(c.author||RULES.pageAuthor))throw Error(M.notYourComment);
       const text='text' in cmd?checkText(cmd.text):null;
-      if('labels' in cmd)c.labels=checkLabels(cmd.labels);
+      if('labels' in cmd){
+        const labels=checkLabels(cmd.labels);
+        // An agent watching for news hears about the reviewer's label changes, not about its own.
+        if(cmd.author===RULES.pageAuthor&&labels.join()!==(c.labels??[]).join())c.labelsEditedAt=now;
+        c.labels=labels;
+      }
       if('status' in cmd)c.status=cmd.status;
       if(text!==null){c.text=text;c.editedAt=now;}
       c.updatedAt=now;return c;
@@ -171,6 +191,7 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       c.updatedAt=now;return c;
     }
     case 'delete':{get(cmd.id);state.comments=items.filter(x=>x.id!==cmd.id);return null;}
+    case 'restore':{const c=checkDeleted(cmd.comment,state);items.push(c);return c;}
     default:throw Error(M.action);
   }
 }
