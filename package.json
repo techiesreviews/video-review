@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Transcript-first video review app with reversible preview cuts and agent comments",
   "scripts": {
-    "check:browser": "node tests/backend-browser.mjs && node tests/sync-browser.mjs && node tests/join-fade-browser.mjs && node tests/transcript-panel-browser.mjs && node tests/listening-browser.mjs && node tests/big-waveform-browser.mjs && node tests/cut-preview-browser.mjs && node tests/player-settings-browser.mjs",
+    "check:browser": "node tests/backend-browser.mjs && node tests/sync-browser.mjs && node tests/join-fade-browser.mjs && node tests/transcript-panel-browser.mjs && node tests/listening-browser.mjs && node tests/big-waveform-browser.mjs && node tests/cut-preview-browser.mjs && node tests/player-settings-browser.mjs && node tests/preview-browser.mjs",
     "test:cut": "node --test tests/transcript.test.mjs tests/cut-preview.test.mjs && node tests/cut-preview-browser.mjs"
   },
   "overrides": {

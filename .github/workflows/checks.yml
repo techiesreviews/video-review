@@ -49,17 +49,22 @@ jobs:
         with:
           node-version: 24
       - run: npm install --prefix "$RUNNER_TEMP/cli" wrangler@4.173.1
-      - name: Refuse to replace a newer preview on a rerun
+      - name: Check whether this push is still current
+        id: tip
+        shell: bash
         run: |
           tip=$(git ls-remote --exit-code origin refs/heads/dev | cut -f1)
-          if [[ "$tip" != "$GITHUB_SHA" ]]; then
-            echo "::error::Preview unchanged. This commit is no longer the tip of dev."
-            exit 1
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Preview unchanged. A newer commit is on dev."
           fi
       - name: Deploy Video Review preview
+        if: steps.tip.outputs.current == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: '"$RUNNER_TEMP/cli/node_modules/.bin/wrangler" deploy --env preview --message "$GITHUB_SHA"'
       - name: Check the published page
+        if: steps.tip.outputs.current == 'true'
         run: node scripts/preview.mjs check "$GITHUB_SHA"

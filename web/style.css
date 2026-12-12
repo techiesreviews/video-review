@@ -287,4 +287,4 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 @media(max-width:650px){.transcript-selection.edit-bar{width:calc(100vw - 16px)}.bar-input input,.bar-ghost{font-size:16px}.bar-primary{padding:0 12px}}
 @media(pointer:coarse){.edit-bar button,.bar-input{min-height:44px;height:44px}.bar-input input,.bar-ghost{line-height:42px}.bar-x{width:44px}}
 
-@media(max-width:375px){header:has(.preview-version){padding-inline:8px;gap:6px}}
+@media(max-width:375px){header:has(.preview-version){padding-inline:8px;gap:6px}header:has(.preview-version) #agentBtn{padding-inline:10px}}

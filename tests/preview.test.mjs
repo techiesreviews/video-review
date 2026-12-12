@@ -47,7 +47,9 @@ test('only tested dev pushes can deploy, with both credentials and a version che
   assert.match(job, /if: github.event_name == 'push' && github.ref == 'refs\/heads\/dev'/);
   assert.match(job, /ref: \$\{\{ github.sha \}\}/);
   const deploy = job.indexOf('deploy --env preview');
-  assert.ok(deploy > 0);
+  const guard = job.indexOf('git ls-remote --exit-code origin refs/heads/dev');
+  assert.ok(guard > 0 && guard < deploy);
+  assert.equal(job.match(/if: steps.tip.outputs.current == 'true'/g)?.length, 2);
   assert.ok(job.indexOf('node scripts/preview.mjs check "$GITHUB_SHA"') > deploy);
   for (const name of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) {
     assert.ok(job.slice(0, deploy).includes('secrets.' + name));
