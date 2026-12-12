@@ -2,8 +2,10 @@
 in. The rules both apps share are in tests/fixtures/review-rule-cases.json."""
 from pathlib import Path
 import sys
+import os
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -112,11 +114,96 @@ class Versions(unittest.TestCase):
 
     def test_a_video_saved_before_file_sizes_were_kept_finds_its_old_file_by_name(self):
         manifest = store.videos(self.data)
-        del manifest[0]['fileSize']
+        del manifest[0]['fileStamp']
         store.write(self.data / 'manifest.json', manifest)
         self.render(b'second render')
         store.update_render(self.data, 'cut', 3000, [[30, 120]])
         self.assertEqual(self.versions()[1], ('cut.v1', 1, 'cut-old.mp4'))
+
+    def test_a_video_saved_before_file_sizes_were_kept_finds_its_old_file_under_any_name(self):
+        manifest = store.videos(self.data)
+        del manifest[0]['fileStamp']
+        store.write(self.data / 'manifest.json', manifest)
+        self.render(b'second render', 'before the review.mp4')
+        store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        self.assertEqual(self.versions()[1], ('cut.v1', 1, 'before the review.mp4'))
+
+    def test_a_transcript_alone_makes_the_new_version_when_the_file_changed(self):
+        for ranges in ({}, {'keepRanges': [[0, 120]]}):
+            with self.subTest(ranges=ranges):
+                self.setUp()
+                store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'first', 'draftEdits': [
+                    {'id': 'E1', 'startMs': 0, 'endMs': 500, 'wordIds': ['W1'], 'quote': 'hello', 'kind': 'cut'}]})
+                fixed = self.comment(1000, done=True)
+                self.render(b'second render')
+                store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'second', **ranges})
+                store.update_render(self.data, 'cut', 4000, [[0, 120]])
+                self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+                old, new = (store.get_transcript(self.data, x) for x in ('cut.v1', 'cut'))
+                self.assertEqual((old['revision'], len(old['draftEdits'])), ('first', 1))
+                self.assertEqual((new['revision'], new.get('draftEdits') or []), ('second', []))
+                self.assertEqual(self.places(), {fixed: ('cut.v1', 1000)})
+
+    def test_a_transcript_for_the_same_file_does_not_read_the_whole_video_again(self):
+        with mock.patch.object(store, 'fingerprint', side_effect=AssertionError('hashed')):
+            store.save_transcript(self.data, 'cut', dict(WORDS))
+        os.utime(self.media, ns=(1, 1))  # touched, not changed
+        store.save_transcript(self.data, 'cut', dict(WORDS))
+        self.assertEqual(len(self.versions()), 1)
+        with mock.patch.object(store, 'fingerprint', side_effect=AssertionError('hashed')):
+            store.save_transcript(self.data, 'cut', dict(WORDS))
+
+    def test_words_of_another_cut_stay_with_the_version_they_were_made_on(self):
+        store.save_transcript(self.data, 'cut', dict(WORDS))
+        self.render(b'same cut, other colours')
+        store.update_render(self.data, 'cut', 4000, [[0, 120]])
+        self.assertTrue(store.get_transcript(self.data, 'cut')['words'], 'the same cut keeps its words')
+        self.render(b'a shorter cut', 'cut-old-2.mp4')
+        store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        self.assertFalse((self.data / 'transcripts' / 'cut.json').exists())
+        self.assertTrue(store.get_transcript(self.data, 'cut.v2')['words'])
+
+    def test_an_older_version_never_plays_another_video_that_took_its_name(self):
+        self.render(b'second render')
+        store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        old = self.folder / 'cut-old.mp4'
+        self.assertEqual(store.available_file(store.find_video(self.data, 'cut.v1')), str(old))
+        os.utime(old, ns=(1, 1))
+        self.assertEqual(store.available_file(store.find_video(self.data, 'cut.v1')), str(old))
+        for other in (b'first rendeR', b'a longer other video'):
+            old.write_bytes(other)
+            self.assertEqual(store.available_file(store.find_video(self.data, 'cut.v1')), '')
+        old.unlink()
+        self.assertEqual(store.available_file(store.find_video(self.data, 'cut.v1')), '')
+
+    def test_a_save_that_fails_halfway_leaves_every_comment_on_a_listed_version(self):
+        self.comment(3000, done=True)
+        self.comment(3000)
+        self.render(b'second render')
+        before = self.places(), self.versions()
+        real = os.replace
+
+        def full_disk(source, target):
+            if Path(target).name == 'comments.json':
+                raise OSError(28, 'No space left on device')
+            return real(source, target)
+
+        with mock.patch('os.replace', side_effect=full_disk), self.assertRaises(OSError):
+            store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        self.assertEqual((self.places(), self.versions()), before)
+        self.assertEqual(list(self.data.rglob('*.tmp')), [])
+        store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+
+    def test_the_words_version_follows_the_words_and_not_the_preview_cuts(self):
+        self.assertIsNone(store.words_version(self.data, 'cut'))
+        store.save_transcript(self.data, 'cut', dict(WORDS))
+        first = store.words_version(self.data, 'cut')
+        store.save_transcript(self.data, 'cut', {**WORDS, 'draftEdits': [
+            {'id': 'E1', 'startMs': 0, 'endMs': 500, 'wordIds': ['W1'], 'quote': 'hello', 'kind': 'cut'}]}, True)
+        self.assertEqual(store.words_version(self.data, 'cut'), first)
+        store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'second'})
+        self.assertNotEqual(store.words_version(self.data, 'cut'), first)
 
     def test_the_library_lists_a_video_once_and_removes_and_restores_it_whole(self):
         self.render(b'second render')

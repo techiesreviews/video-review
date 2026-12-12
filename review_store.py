@@ -178,6 +178,17 @@ def transcript_path(directory,video_id):
 def get_transcript(directory,video_id):
     return read(transcript_path(directory,video_id),None)
 
+def words_version(directory,video_id):
+    """Changes when the transcript is replaced, so the page loads the new words; a save of its preview cuts alone leaves
+    it as it is. None while there is no transcript."""
+    path=directory/'transcripts'/(video_id+'.json');stamp=file_version(path)
+    if stamp is None:return None
+    if WORDS_SEEN.get(path,('',''))[0]!=stamp:
+        saved={k:v for k,v in (read(path,None) or {}).items() if k!='draftEdits'}
+        WORDS_SEEN[path]=(stamp,hashlib.sha256(json.dumps(saved,sort_keys=True).encode('utf-8')).hexdigest()[:16])
+    return WORDS_SEEN[path][1]
+WORDS_SEEN={}
+
 def search_library(directory,query=''):
     term=query.strip().casefold()[:200];results=[]
     for video in newest_videos(videos(directory)):
@@ -259,9 +270,8 @@ def save_transcript(directory,video_id,data,edits_only=False):
             # An edits-only save changes no render, as storeTranscript in web/transcript-core.js returns before applyRender.
             return result
         result=_clean_transcript(video,data)
-    # The mapping first: when the file turns out to be a new version, the older one keeps the transcript saved so far.
-    if result.get('keepRanges') is not None and result['keepRanges']!=video.get('keepRanges'):
-        update_render(directory,video_id,None,result['keepRanges'],correction=True)
+    # The render first: when the file turns out to be a new one, the older version keeps the transcript saved so far.
+    update_render(directory,video_id,None,result.get('keepRanges'),correction=True)
     with locked(path):write(path,result)
     return result
 
@@ -446,62 +456,84 @@ def file_version(path):
     except OSError:return None
     return f'{stat.st_size}-{stat.st_mtime_ns}'
 
+def available_file(video):
+    """The path of a version's file, or '' when an older version's file is gone or another video took its name: an older
+    version never plays a video that is not its own. The newest version plays whatever is at its path."""
+    path=video['path']
+    if not path or not video.get('versionOf'):return path
+    stamp=file_version(path)
+    if stamp is None or stamp==video.get('fileStamp'):return path if stamp else ''
+    # Moved or copied, or another video: the size rules most of those out, and the fingerprint decides.
+    if stamp.split('-')[0]!=str(video.get('fileStamp')).split('-')[0]:return ''
+    if HASHED.get(path,('',''))[0]!=stamp:HASHED[path]=(stamp,fingerprint(path))
+    return path if HASHED[path][1]==video.get('fingerprint') else ''
+HASHED={}
+
 def previous_file(item,media,given=None):
     """Where the outgoing version's file went when a new render took its place: the path the agent gave, or else the
-    renamed file beside the new one, known by its fingerprint. Empty when it is not there; the version is then listed
-    without a file, never with the new one."""
+    renamed file beside the new one, known by its fingerprint. Returns the path and the file's fingerprint. Both are
+    empty when it is not there; the version is then listed without a file, never with the new one."""
     known=item.get('fingerprint')
     if given:
         path=Path(given).expanduser()
         if not path.is_file():raise ValueError('The previous file was not found')
         path=path.resolve()
         if path==Path(media).resolve():raise ValueError('The previous file is the new render; give the path the reviewed file was renamed to')
-        if known and fingerprint(path)!=known:raise ValueError('That is not the file that was reviewed; leave it out if it is gone')
-        return str(path)
-    folder=Path(media).parent
-    if not known or not folder.is_dir():return ''
-    size=item.get('fileSize');name=Path(media)
-    for path in sorted(folder.iterdir()):
-        if path.suffix.lower()!=name.suffix.lower() or path.name==name.name or not path.is_file():continue
-        # The size tells a renamed file from every other video here; an entry saved before sizes were kept goes by name.
-        if (path.stat().st_size==size if size is not None else name.stem in path.name) and fingerprint(path)==known:return str(path.resolve())
-    return ''
+        digest=fingerprint(path)
+        if known and digest!=known:raise ValueError('That is not the file that was reviewed; leave it out if it is gone')
+        return str(path),digest
+    name=Path(media);folder=name.parent;stamp=item.get('fileStamp')
+    if not known or not folder.is_dir():return '',None
+    others=[p for p in sorted(folder.iterdir()) if p.suffix.lower()==name.suffix.lower() and p.name!=name.name and p.is_file()]
+    # The size tells a renamed file from most other videos here. An entry saved before sizes were kept looks at the
+    # files with the old name in theirs first, then at the rest.
+    if stamp:others=[p for p in others if str(p.stat().st_size)==stamp.split('-')[0]]
+    for path in sorted(others,key=lambda p:name.stem not in p.name):
+        if fingerprint(path)==known:return str(path.resolve()),known
+    return '',None
 
 def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_path=None,correction=False):
     """Records a render under a video's id: its new duration and keepRanges, after moving the comments to their places
     in the new cut. A render in a new file is a new version, and the outgoing one is kept as an older version, as
     applyRender in web/review-core.js does. The file's fingerprint says whether it is a new file; without one, a new
-    duration or mapping counts as a new file, except in a correction (a transcript with a better mapping)."""
+    duration or mapping counts as a new file, except in a correction (a transcript, with or without a better mapping)."""
     changes=check_render(duration_ms,keep_ranges);video=find_video(directory,video_id)
-    if not changes:return video
+    if not changes and not correction:return video
     if video.get('versionOf') and not correction:raise ValueError(MESSAGES['olderVersion'])
-    path=directory/'manifest.json';media=video['path']
+    path=directory/'manifest.json';media=video.get('path');known=video.get('fingerprint')
+    stamp=file_version(media) if media and not video.get('versionOf') and Path(media).is_file() else None
+    # A transcript for the file as it was last seen needs no hash of the whole video.
+    if correction and stamp and known and stamp==video.get('fileStamp'):digest=known
     # Hashing a long video can take a while; it happens before the lock, so nobody waits for it.
-    there=bool(media) and not video.get('versionOf') and Path(media).is_file()
-    digest=fingerprint(media) if there else None;size=Path(media).stat().st_size if there else None
-    known=video.get('fingerprint')
-    old_file=previous_file(video,media,previous_path) if digest!=known or not known else ''
+    else:digest=fingerprint(media) if stamp else None
+    if correction and not changes and (digest is None or digest==known and stamp==video.get('fileStamp')):return video
+    old_file=previous_file(video,media,previous_path) if digest!=known or not known else ('',None)
     # The comments stay locked until the new mapping is saved, so a comment added meanwhile is mapped with it.
-    with locked(path),locked(directory/'comments.json'):
+    with locked(path),locked(directory/'comments.json'),locked(directory/'transcripts'/(video_id+'.json')):
         manifest=read(path,[]);item=next((x for x in manifest if x['id']==video_id),None)
         if not item:raise ValueError(MESSAGES['unknownVideo'])
-        same_path=item['path']==media
+        same_path=item.get('path')==media
         ranges=changes.get('keepRanges',item.get('keepRanges'));duration=changes.get('durationMs',item['durationMs'])
+        recut=duration!=item['durationMs'] or ranges!=item.get('keepRanges')
         if digest and same_path and item.get('fingerprint'):new_version=digest!=item['fingerprint']
-        else:new_version=not correction and (duration!=item['durationMs'] or ranges!=item.get('keepRanges'))
+        else:new_version=not correction and recut
         data=read(directory/'comments.json',{'comments':[]})
         if new_version:
-            kept=_keep_version(directory,manifest,item,data['comments'],old_file);changes['arrivedAt']=now()
+            kept=_keep_version(directory,manifest,item,data['comments'],*old_file);changes['arrivedAt']=now()
         if ranges!=item.get('keepRanges'):_rebase(data['comments'],item,ranges,duration)
         if new_version:_bring_open_comments(manifest,item,data['comments'],ranges,duration)
         item.update(changes)
-        if digest is not None and same_path:item.update(fingerprint=digest,fileSize=size)
-        elif new_version and same_path and 'fingerprint' in item:item['fingerprint']=None
+        if digest is not None and same_path:item.update(fingerprint=digest,fileStamp=stamp)
+        elif new_version and same_path:
+            for key in ('fingerprint','fileStamp'):item.pop(key,None)
         if new_version:manifest.append(kept)
-        write(directory/'comments.json',data);write(path,manifest)
+        # The manifest first: the comments that stay behind need their version to be in it.
+        file_store.write_json_together([(path,manifest),(directory/'comments.json',data)])
+        # The words and preview cuts of another cut do not fit the new one; the agent sends its own.
+        if new_version and recut:(directory/'transcripts'/(video_id+'.json')).unlink(missing_ok=True)
     return item
 
-def _keep_version(directory,manifest,item,saved,old_file):
+def _keep_version(directory,manifest,item,saved,old_file,digest):
     """The outgoing version of a video as an entry of its own: its length, source mapping, file and transcript as they
     are, and the comments marked done on it."""
     version=version_number(manifest,item);base=f"{item['id'][:80]}.v{version}"
@@ -512,7 +544,9 @@ def _keep_version(directory,manifest,item,saved,old_file):
         if c['videoId']==item['id'] and c['status']!='open':c['videoId']=old_id
     transcript=read(directory/'transcripts'/(item['id']+'.json'),None)
     if transcript is not None:write(directory/'transcripts'/(old_id+'.json'),transcript)
-    return {**item,'id':old_id,'path':old_file,'versionOf':item['id'],'version':version}
+    kept={**item,'id':old_id,'path':old_file,'versionOf':item['id'],'version':version};kept.pop('fileStamp',None)
+    if old_file:kept.update(fingerprint=digest,fileStamp=file_version(old_file))
+    return kept
 
 def _bring_open_comments(manifest,item,saved,ranges,duration):
     """Brings the comments still open on older versions to the newest one, each from its own version's source mapping."""
@@ -566,7 +600,7 @@ def video_item(entry):
     if not finite_number(fps) or fps<=0:raise ValueError(MESSAGES['fps'])
     if not duration or duration<=0:raise ValueError(MESSAGES['duration'])
     keep=check_keep_ranges(entry.get('keepRanges') or [[0,frame_at(duration,fps)]])
-    return {'id':entry['id'],'title':entry['title'],'label':entry['label'],'path':str(media.resolve()),'fps':fps,'durationMs':duration,'fingerprint':entry.get('fingerprint') or fingerprint(media),'fileSize':media.stat().st_size,'keepRanges':keep}
+    return {'id':entry['id'],'title':entry['title'],'label':entry['label'],'path':str(media.resolve()),'fps':fps,'durationMs':duration,'fingerprint':entry.get('fingerprint') or fingerprint(media),'fileStamp':file_version(media),'keepRanges':keep}
 
 def add_to_manifest(directory,item,reuse_same_file=False):
     """Append item under the manifest's lock. With reuse_same_file, a video already listed for the same file is

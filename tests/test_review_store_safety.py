@@ -115,20 +115,19 @@ class CommentsDuringARecut(DataFolder):
     def test_a_comment_added_while_a_recut_is_saved_follows_the_new_mapping(self):
         # Second look (GPT): with the comments re-mapped but the new keep ranges not yet saved, a new comment got its
         # place in the original recording from the old mapping. The comments stay locked until the video is saved.
-        real_write = store.write
+        real_write = store.file_store.write_json_together
         rebased, added = threading.Event(), []
 
-        def slow_manifest_save(path, data):
-            if Path(path).name == 'manifest.json' and not rebased.is_set():
-                rebased.set()
-                time.sleep(0.5)  # a comment that can get in now would be mapped with the old keep ranges
-            return real_write(path, data)
+        def slow_save(changes):
+            rebased.set()
+            time.sleep(0.5)  # a comment that can get in now would be mapped with the old keep ranges
+            return real_write(changes)
 
         def add_comment():
             added.append(store.apply(self.data, {'action': 'add', 'videoId': 'cut-v1', 'startMs': 500,
                                                  'text': 'Here'})[1])
 
-        with mock.patch.object(store, 'write', side_effect=slow_manifest_save):
+        with mock.patch.object(store.file_store, 'write_json_together', side_effect=slow_save):
             recut = threading.Thread(target=store.update_render, args=(self.data, 'cut-v1', None, [[30, 90]]))
             recut.start()
             self.assertTrue(rebased.wait(5))

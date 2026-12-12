@@ -31,7 +31,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         route=self.path.split('?',1)[0]
         if route=='/api/videos':
-            return self.send_json([{**{k:v for k,v in x.items() if k!='path'},'fileVersion':store.file_version(x['path'])} for x in store.videos(DATA)])
+            return self.send_json([{**{k:v for k,v in x.items() if k!='path'},'fileVersion':store.file_version(store.available_file(x)),'wordsVersion':store.words_version(DATA,x['id'])} for x in store.videos(DATA)])
         if route=='/api/comments':return self.send_json({'comments':store.comments(DATA)})
         if route=='/api/local':return self.send_json({'local':True})
         if route=='/api/agent':return self.send_json({'connected':store.agent_connected(DATA)})
@@ -45,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
         if route.startswith('/media/'):
             key=route[7:];item=next((x for x in store.videos(DATA) if x['id']==key),None)
             if not item:return self.send_error(404)
-            path=Path(item['path'])
+            path=Path(store.available_file(item))
         elif route in ['/','/index.html','/app.js','/backend.js','/review-core.js','/transcript-core.js','/transcript-panel.js','/transcript-editing.js','/edit-bar-core.js','/cut-core.js','/cut-boundary.js','/cut-playback.js','/join-fade.js','/waveform-core.js','/waveform-panel.js','/mp4-audio.js','/library-panel.js','/time-format.js','/player-settings.js','/cut-preferences.json','/review-rules.json','/panel-layout.js','/panels.js','/style.css']:
             path=WEB/('index.html' if route=='/' else route[1:])
         else:return self.send_error(404)
@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_loudness(self,key):
         """The video's loudness every 5 ms, one byte each (loudness.py), measured once per file version."""
         item=next((x for x in store.videos(DATA) if x['id']==unquote(key)),None)
-        version=store.file_version(item['path']) if item else None
+        version=store.file_version(store.available_file(item)) if item else None
         if version is None:return self.send_json({'error':'Unknown video'},404)
         try:payload=loudness.cached(DATA,item['path'],version)
         except media_tools.MediaToolError as error:return self.send_json({'error':str(error)},503)
