@@ -109,7 +109,7 @@ export function arrange(layout,w,h) {
     for(const [at,{child,i}] of drawn.entries()){
       end+=sizes[at];
       const to=start+Math.round(end),size=to-from;
-      parts.push({i,size});
+      parts.push({i,size,held:sizes[at]<=leasts[at]});
       const part=row?{...box,x:from,w:size}:{...box,y:from,h:size},inside=place(child,part,[...path,i]);
       if(before)seams.push({path,parts,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
         leastBefore:leasts[at-1],leastAfter:leasts[at],
@@ -127,11 +127,14 @@ export function resize(layout,seam,delta) {
   const room=seam.before+seam.after;
   const low=Math.min(seam.before,seam.leastBefore),high=room-Math.min(seam.after,seam.leastAfter);
   const size=clamp(seam.before+delta,low,high);
+  if(size===seam.before)return layout;
   const change=(node,path)=>{
     if(path.length)return {...node,children:node.children.map((child,i)=>i===path[0]?change(child,path.slice(1)):child)};
-    // From the sizes on screen: a panel held at its least size is drawn larger than its share.
-    const sizes=[...node.sizes],scale=sum(seam.parts.map(({i})=>node.sizes[i]))/sum(seam.parts.map(part=>part.size));
-    for(const part of seam.parts)sizes[part.i]=scale*part.size;
+    // From the sizes on screen: a panel held at its least size is drawn larger than its share. One that is not at this
+    // seam keeps that share, so it gets its own size back with more room, or once the question in it is answered.
+    const keeps=({i,held})=>held&&i!==seam.i&&i!==seam.j,free=seam.parts.filter(part=>!keeps(part));
+    const sizes=[...node.sizes],scale=sum(free.map(({i})=>node.sizes[i]))/sum(free.map(part=>part.size));
+    for(const part of seam.parts)sizes[part.i]=keeps(part)?Math.min(sizes[part.i],scale*part.size):scale*part.size;
     sizes[seam.i]=scale*size;sizes[seam.j]=scale*(room-size);
     return {...node,sizes};
   };
