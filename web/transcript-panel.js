@@ -274,12 +274,17 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     let transcript;
     try{const data=await backend.transcript(v);if(token!==loadToken)return;transcript=data?normalizeTranscript(data,v.durationMs):null;}
     catch(error){if(token===loadToken)showError(error.message);return;}
+    showKept(transcript,v,transcript?REFUSED_TEXT:REMOVED_TEXT);
+  }
+  /** Shows these words with the selection and the typed note kept, and `text` beside them. A note whose words are gone
+   *  waits for the next selection. */
+  function showKept(transcript,v,text=''){
     // Read once the words are in, so a word picked or letters typed while they loaded are kept.
     const chosen=editing.selection,draft=editing.noteId?'':noteBox.value,scroll=body.scrollTop;
     const active=document.activeElement,focus=!active||active===document.body||bar.contains(active)||body.contains(active);
     show(transcript,v);body.scrollTop=scroll;
-    if(transcript&&chosen&&reselect(chosen,{focus})){keepDraft(draft);barStatus(REFUSED_TEXT);}
-    else{carriedNote=draft||carriedNote;notice(transcript?REFUSED_TEXT:REMOVED_TEXT);}
+    if(transcript&&chosen&&reselect(chosen,{focus})){keepDraft(draft);barStatus(text);}
+    else{carriedNote=draft||carriedNote;notice(text);}
   }
   /** Selects the same thing on the newer words: words by id (else at their time), the same pause, the same join, and a
    *  span set with the waveform handles exactly. False when it is gone, or is not something an edit is made on. */
@@ -434,6 +439,13 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       if(backend.loudness)editing.setLoudness(v.id,backend.loudness(v));
       try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);if(pendingFocus){const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
+    },
+    /** The open video got another length (an agent's new cut): its words and waveform follow, a half-typed note stays. */
+    async resize(v){
+      const token=++loadToken,backend=backendRef;videoRef=v;waveform.load(v);
+      if(backend.loudness)editing.setLoudness(v.id,backend.loudness(v));
+      try{const data=await backend.transcript(v);if(token===loadToken)showKept(data?normalizeTranscript(data,v.durationMs):null,v);}
+      catch(error){if(token===loadToken){showKept(null,v);$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },
     async import(v,backend,file){
       if(!v)throw Error('Open a video first.');if(file.size>8*1024*1024)throw Error('Transcript files must be under 8 MB.');

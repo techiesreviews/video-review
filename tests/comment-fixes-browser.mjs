@@ -231,6 +231,23 @@ for(const where of ['the tab the agent uses','another tab'])await check(`a promp
   assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')).keepRanges,[[0,90],[117,150]]);
 },tenSecondReview);
 
+for(const [what,at,endMs] of [['comes back with its words',1,3900],['waits for the next words when its own are gone',3,9000]])await check(`a half-typed note in the transcript ${what} when the agent makes the video shorter`,[mine],async(page,context,width)=>{
+  const agent=await watched(page,context),{tab}=agent,note=tab.locator('#transcriptNote'),word=i=>tab.locator('.transcript-word').nth(i);
+  if(width===390)await tab.locator('.panel[data-on] [data-tab=text]').tap();
+  await word(at).click();await note.fill('Half typed');
+  assert.equal((await agent.send('op1',{action:'open-video',videoId:'v',render:{durationMs:5000,keepRanges:[[0,150]]}})).ok,true);
+  await tab.waitForFunction(()=>document.querySelector('#seek').max==='5');
+  if(endMs>5000){
+    // The old words run past the new end, so they go until the agent sends the new ones.
+    await tab.locator('.transcript-empty').waitFor();
+    assert.equal((await agent.send('op2',{action:'set-transcript',videoId:'v',transcript:{words:words.slice(0,2),cuts:[]}})).ok,true);
+    await word(1).waitFor();await word(0).click();
+  }else await tab.waitForTimeout(300);
+  assert.equal(await note.isVisible(),true,'The note is still open');
+  assert.equal(await note.inputValue(),'Half typed');
+  assert.deepEqual(await tab.locator('.transcript-word.selected').allTextContents(),[endMs>5000?'word0':'word1']);
+},{...tenSecondReview,transcripts:{v:{words:words.map((w,i)=>i===3?{...w,startMs:endMs-850,endMs}:w),cuts:[],revision:'synthetic'}}});
+
 await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
   const agent=await watched(page,context),tab=agent.tab,box=card(tab,'agents');
   await box.waitFor();await tab.waitForTimeout(400);
