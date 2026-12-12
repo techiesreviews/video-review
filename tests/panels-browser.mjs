@@ -31,6 +31,12 @@ try{
     return page;
   };
   const ready=async page=>{await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
+  /** Answer the question of an empty library in its own dialog, without a reload. */
+  const answer=async page=>{
+    await page.unroute('**/api/videos');await page.locator('#gateBtn').click();
+    await page.locator('#localVideoPath').fill(media);await page.locator('#localVideoConfirm').click();
+    await ready(page);assert.equal(await page.locator('#gate').isVisible(),false);
+  };
   const panel=key=>`.panel[data-panel=${key}]`,tab=key=>`.panel[data-on] .panel-tab[data-tab=${key}]`;
   /** Where a panel is once it has stopped moving. */
   const settled=async(page,selector)=>{
@@ -361,6 +367,8 @@ try{
     await low.evaluate(four=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:four,narrow:four})),four);
     await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
     assert.deepEqual(await onScreen(low),four.root.children.map(({active})=>active));
+    const focused=()=>low.evaluate(()=>document.activeElement.id||document.activeElement.dataset.tab);
+    await low.locator('#noteText').focus();
     await low.setViewportSize({width:568,height:320});
     const whole=async message=>{
       assert.deepEqual(await onScreen(low),['video'],message);await reachable(low,['#gateTitle','#gateText','#gateBtn'],message);
@@ -369,16 +377,20 @@ try{
     };
     const choose=async name=>{await low.locator('#panelsBtn').tap();await low.locator('#panelsMenu button',{hasText:name}).tap();await low.keyboard.press('Escape');};
     await whole('The question has the whole dock.');
+    assert.equal(await focused(),'video','Comments went away while it had the focus: the question has it now.');
     await choose('Comments');assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'Another panel can be opened.');
     await low.locator(tab('video')).tap();await whole('A tap on its name gives the question the whole dock again.');
     await low.setViewportSize({width:390,height:844});
     assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'Upright there is room for all four.');
     await reachable(low,['#gateBtn'],'is whole among four panels on an upright phone.');
+    await low.locator('#panelsBtn').focus();
     await low.setViewportSize({width:568,height:320});await whole('On its side again.');
-    await low.locator('#gateBtn').tap();assert.equal(await low.locator('#localVideoDialog').isVisible(),true);
+    assert.equal(await focused(),'panelsBtn','A focus outside the panels stays where it is.');
+    await answer(low);
+    const asBefore=async message=>assert.deepEqual(await onScreen(low),['video','timeline','text','comments'].filter(key=>!hidden.includes(key)),message);
+    await asBefore('Every panel is as it was at once when there is a video.');
     assert.deepEqual(await low.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')).narrow),four,'The saved layout is the same.');
-    await low.unroute('**/api/videos');await low.reload();await ready(low);
-    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'].filter(key=>!hidden.includes(key)),'Every panel is as it was once there is a video.');
+    await low.reload();await ready(low);await asBefore('And after a reload.');
     await low.context().close();
   }
 
@@ -447,9 +459,10 @@ try{
       await asks.setViewportSize({width,height:790});
       assert.deepEqual(await heights(),{...before,timeline:92,text:before.text-20},`A window of ${width} px changes no height.`);
     }
-    await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
+    await answer(asks);
     const after=await heights();assert.deepEqual([after.video,after.timeline],[88,92],'Answered: Video is low again, and the line stays moved.');
     assert.ok(Math.abs(after.comments-after.text-20)<=1,JSON.stringify(after));
+    await asks.reload();await ready(asks);assert.deepEqual(await heights(),after,'And after a reload.');
     await asks.context().close();}
 
   // The questions about an updated cut: the whole name of the recording can be read, and the button keeps its short text whole.

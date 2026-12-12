@@ -84,11 +84,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   }
   /** A line has stopped: save it, and look again whether the question still has room. Not on the way, for then the line
       would go from under the finger. */
-  function endLine(line) {
-    const held=document.activeElement===line;
-    saveLayouts(storage,layouts);giveRoom();draw({still:!alone});
-    if(alone&&held)focusTab(asking);
-  }
+  function endLine() {saveLayouts(storage,layouts);giveRoom();draw({still:!alone});}
   function leaveFocus() {
     if(fullScreen()){leaving=true;document.exitFullscreen().catch(()=>{leaving=false;draw();});}
     if(theater&&!narrow.matches)leaveTheater();
@@ -136,7 +132,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     });
   }
   function draw({still=false}={}) {
-    const w=dock.clientWidth,h=dock.clientHeight,focus=focused(),own=layout(),showing=onScreen();
+    const w=dock.clientWidth,h=dock.clientHeight,focus=focused(),own=layout(),showing=onScreen(),held=dock.contains(document.activeElement)&&document.activeElement;
     dock.classList.toggle('still',still||focus||dock.classList.contains('focus'));
     dock.classList.toggle('focus',focus);
     dock.classList.toggle('sliding',!still);
@@ -155,6 +151,8 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       element.classList.toggle('tight',taken>0&&box.w<taken+52+90*stack.tabs.length);
     }
     drawSeams(focus?[]:drawn.seams);
+    // Room for the question took away what had the focus: a panel, its name or a line. The question gets it.
+    if(held&&!focus&&showing.includes(asking)&&!(held.isConnected&&held.closest('.panel[data-on],.seam')))focusTab(asking);
     drawMenu();
     reset.disabled=!focus&&same(saved(),FIRST[mode()]);
     onChange();
@@ -239,7 +237,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     follow(event,move,done=>{
       seam.classList.remove('held');delete document.body.dataset.resizing;
       if(!done){layouts[began]=own;lent=began===mode()?before:null;}
-      endLine(seam);
+      endLine();
     });
   }
   dock.addEventListener('pointerdown',event=>{
@@ -278,7 +276,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       if(row!==(line.dir==='row'))return;
       event.preventDefault();
       const step=(event.shiftKey?.1:.02)*(line.before+line.after);
-      moveLine(line,Math.round(back?-step:step));endLine(seam);
+      moveLine(line,Math.round(back?-step:step));endLine();
     }
   });
 
