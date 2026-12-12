@@ -5,7 +5,7 @@ import {chromium} from 'playwright';
 const video={id:'v',title:'Review',label:'Cut',durationMs:10000,fps:30};
 const old={id:'old',videoId:'v',startMs:1500,endMs:null,category:'edit',status:'open',text:'Old note',createdAt:'2026-01-01T00:00:00Z'};
 const ai={...old,id:'ai',author:'ai',text:'Mix',startMs:5000,endMs:7000,labels:['Music']};
-const backup=JSON.stringify({videos:[video],comments:[old,ai,{...old,id:'same',startMs:5000,text:'Same frame'}]});
+const backup=JSON.stringify({videos:[video],comments:[old,ai,{...old,id:'same',startMs:5000,endMs:8000,text:'Same frame'}]});
 const browser=await chromium.launch();
 try{
   for(const width of [1440,390]){
@@ -35,6 +35,10 @@ try{
     assert.deepEqual(await page.locator('.pin-author').allTextContents(),['L','AI','L']);
     const [agent,reviewer]=await page.locator('.pin-author').evaluateAll(nodes=>nodes.slice(1).map(n=>n.getBoundingClientRect()));
     assert.ok(agent.left>=reviewer.right||reviewer.left>=agent.right,'Two authors on one frame remain visible');
+    assert.ok(await page.locator('.pin-author').nth(1).evaluate(marker=>{
+      const b=marker.getBoundingClientRect();
+      return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===marker;
+    }),'The other author’s range does not intercept clicks on AI');
     assert.match(await page.locator('.pin').first().getAttribute('aria-label'),/Lex/);
     const draft=page.locator('#composer'),note=page.locator('.comment',{hasText:'New note'});
     assert.equal(await draft.locator('#stamp').isVisible(),true);
@@ -59,7 +63,7 @@ try{
     await note.waitFor({state:'detached'});
     assert.equal(await page.locator('#count').innerText(),'1');
     await page.locator('[data-id=ai] .resolve').click();
-    await page.locator('.pin[aria-label*="AI"]').click();
+    await page.locator('.pin[aria-label*="AI"] .pin-author').click();
     assert.equal(await filter.inputValue(),'Music');
     assert.equal(await page.locator('[data-filter=done]').evaluate(n=>n.classList.contains('active')),true);
     await page.locator('.pin[aria-label*="Lex"]').first().click();
@@ -70,6 +74,10 @@ try{
     assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · SFX');
     for(const enabled of [true,false]){
       if(!enabled)await page.locator('#waveformToggle').click();
+      assert.ok(await page.locator('.pin[aria-label*="AI"]').evaluate(pin=>{
+        const track=pin.parentNode.getBoundingClientRect();
+        return Math.abs(pin.getBoundingClientRect().right-track.left-track.width*.7)<1;
+      }),'The 5–7 second range ends at 70%');
       assert.ok(await page.locator('.pin-author').evaluateAll(markers=>markers.every(marker=>{
         const area=marker.closest('#pins').getBoundingClientRect(),box=marker.getBoundingClientRect();
         return box.left>=area.left&&box.right<=area.right;

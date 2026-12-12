@@ -103,12 +103,12 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .pin.range{inset-inline-start:min(var(--at),100% - 17px);inline-size:auto;min-inline-size:17px;block-size:5px;margin-block-start:5px;background:var(--accent)}
 .pin.range .pin-author{position:absolute;inset-block-start:-5px;block-size:15px}
 .pin.done{--accent:var(--muted)}
-.pin-author{display:grid;place-items:center;inline-size:17px;block-size:100%;border-radius:4px;font:700 10px/1 var(--mono);background:var(--accent)}
+.pin-author{position:relative;z-index:1;display:grid;place-items:center;inline-size:17px;block-size:100%;border-radius:4px;font:700 10px/1 var(--mono);background:var(--accent)}
 .pin.first{inset-inline-start:clamp(0px,var(--at) - 17px,100% - 34px)}
 .pin.second{inset-inline-start:clamp(17px,var(--at),100% - 17px)}
-.pin:focus-visible,.pin:active{z-index:2}
-@media(hover:hover) and (pointer:fine){.pin:hover{z-index:2}.pin:hover .pin-tip{display:block}}
-.pin-tip{display:none;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:260px;padding:7px 10px;border-radius:8px;background:#fff;color:var(--text);font-size:12px;line-height:1.4;text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:normal}
+.pin:focus-visible .pin-author,.pin:active .pin-author{z-index:2}
+@media(hover:hover) and (pointer:fine){.pin:hover .pin-author{z-index:2}.pin:hover .pin-tip{display:block}}
+.pin-tip{display:none;z-index:3;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:260px;padding:7px 10px;border-radius:8px;background:#fff;color:var(--text);font-size:12px;line-height:1.4;text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:normal}
 .pin-tip b{color:var(--accent);font-weight:600;margin-right:3px}
 .pin:focus-visible .pin-tip{display:block}.pin.range .pin-tip{left:0;transform:none}
 .control-row{display:flex;align-items:center;gap:4px;flex:none}
@@ -160,7 +160,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 @media(hover:hover) and (pointer:fine){
  .stamp:hover,.label-options button[aria-pressed=false]:hover,#labelFilter:hover{background:var(--accent-soft);color:var(--accent-hover)}
 }
-:is(.label-options button,#labelFilter,.stamp,#saveNote,.pin):active{opacity:.75}
+:is(.label-options button,#labelFilter,.stamp,#saveNote,.pin-author):active{opacity:.75}
 @media(pointer:coarse){
  .label-options button,.stamp,#labelFilter,#saveNote,.comment-actions button{min-block-size:44px;min-inline-size:44px}
  .sidebar .comment-actions{opacity:1}
