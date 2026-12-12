@@ -88,6 +88,13 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     const free=touches.indexOf(false);
     return {...box,x:box.x+[box.w,-box.w,0,0][free],y:box.y+[0,0,box.h,-box.h][free]};
   }
+  /** The lines that have their place for a finger in this panel's name bar: an upright one where it starts, between two
+      name bars; a flat one in the widest name bar under it. */
+  function fingerPlaces({x,y,w}) {
+    const lines=dir=>drawn.seams.filter(line=>line.dir===dir&&line.y===y);
+    const widest=line=>drawn.stacks.filter(box=>box.y===y&&box.x>=line.x&&box.x<line.x+line.w).reduce((a,b)=>b.w>a.w?b:a);
+    return {start:lines('row').some(line=>line.x===x),end:lines('row').some(line=>line.x===x+w),above:lines('col').some(line=>line.x<=x&&x<line.x+line.w&&widest(line).x===x)};
+  }
   function drawSeams(list) {
     while(seams.length<list.length){const seam=make('div','seam',{tabIndex:0});seam.setAttribute('role','separator');seams.push(seam);}
     seams.forEach((seam,i)=>{
@@ -115,9 +122,9 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       body.style.setProperty('--w',`${box.w}px`);body.style.setProperty('--h',`${box.h}px`);
       drawTabs(key,stack?.tabs||[key]);
       close.hidden=isLast(key);
-      // Under a flat line the name bar also has the place where a finger takes that line (see the CSS).
-      const lined=!!stack&&drawn.seams.some(({dir,x,y,w:wide})=>dir==='col'&&y===box.y&&x<=box.x&&box.x<x+wide);
-      element.classList.toggle('lined',lined);element.classList.toggle('tight',lined&&box.w<100+90*stack.tabs.length);
+      const line=stack&&!focus?fingerPlaces(stack):{},taken=18*!!line.start+18*!!line.end+44*!!line.above;
+      for(const side of ['start','end','above'])element.classList.toggle(`line-${side}`,!!line[side]);
+      element.classList.toggle('tight',taken>0&&box.w<taken+52+90*stack.tabs.length);
     }
     drawSeams(focus?[]:drawn.seams);
     drawMenu();

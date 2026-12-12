@@ -218,7 +218,7 @@ try{
       }
       for(const control of document.querySelectorAll('.panel[data-on] :is(button,input,select,label,[tabindex="0"]):not(.transcript-text)')){
         const b=control.getBoundingClientRect(),p=control.closest('.panel').getBoundingClientRect();
-        const left=Math.max(b.left,p.left),right=Math.min(b.right,p.right),top=Math.max(b.top,p.top),end=Math.min(b.bottom,p.bottom);
+        const left=Math.max(b.left,p.left),right=Math.min(b.right,p.right),top=Math.max(b.top,p.top),end=b.bottom>p.bottom?p.bottom-4:b.bottom; // Scrolled half out of sight: the line has the last 4 px.
         if(right-left<4||end-top<4||getComputedStyle(control).visibility==='hidden')continue;
         const x=(left+right)/2,y=(top+end)/2;
         if([[x,y],[left+2,y],[right-2,y],[x,top+2],[x,end-2]].some(place=>at(...place)?.matches('.seam')))lost.push(control.id||control.className);
@@ -239,15 +239,23 @@ try{
     await point('touchStart',line.x-18,y);await point('touchMove',line.x-30,y);await point('touchMove',line.x-48,y);await point('touchEnd');
     assert.notEqual((await box(phone,'text')).width,before.width,'A finger 18 px beside a line takes it.');}
   await phone.setViewportSize({width:1024,height:768});await touchLines(phone,'Tablet');
-  // A column of panels at their least width: the line between them keeps its place next to the name.
-  for(const [width,narrow] of [[1024,120],[390,120],[390,195]]){
-    const thin=await open({viewport:{width,height:844},hasTouch:true,isMobile:true});
-    const share=narrow===120?.01:.5,column=['timeline','comments'].map(key=>({tabs:[key],active:key}));
-    await thin.evaluate(root=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root,hidden:[]},narrow:{root,hidden:[]}})),{dir:'row',sizes:[1-share,share],children:[{tabs:['video','text'],active:'text'},{dir:'col',sizes:[.5,.5],children:column}]});
-    await thin.reload();await ready(thin);assert.equal((await box(thin,'comments')).width,narrow);
-    await touchLines(thin,`A column of ${narrow} px on ${width}`);
-    await thin.context().close();
-  }
+  // Panels at their least width and height: every line keeps its own place, also where an upright and a flat one meet.
+  {const one=(...tabs)=>({tabs,active:tabs[0]}),split=(dir,share,...children)=>({dir,sizes:[1-share,share],children});
+    const pair=dir=>split(dir,.5,one('timeline'),one('comments')),least=.0001;
+    for(const [name,root] of Object.entries({
+      'A thin column on the right':split('row',least,one('text','video'),pair('col')),
+      'A thin column on the left':split('row',1-least,pair('col'),one('text','video')),
+      'Half a column':split('row',.5,one('text','video'),pair('col')),
+      'A low row at the end':split('col',least,one('text','video'),pair('row')),
+      'A low row at the start':split('col',1-least,pair('row'),one('text','video')),
+      'Two by two':split('col',.5,split('row',.5,one('video'),one('text')),pair('row')),
+      'Low rows of two':split('col',least,split('row',.5,one('text'),one('timeline')),split('row',.5,one('video'),one('comments'))),
+      'Three in a low row':split('col',least,one('text'),{dir:'row',sizes:[.33,.33,.33],children:[one('video'),one('timeline'),one('comments')]}),
+    }))for(const [width,height] of [[390,844],[1024,768]]){
+      const tight=await open({viewport:{width,height},hasTouch:true,isMobile:true});
+      await tight.evaluate(root=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root,hidden:[]},narrow:{root,hidden:[]}})),root);
+      await tight.reload();await ready(tight);await touchLines(tight,`${name} at ${width}`);await tight.context().close();
+    }}
   // A tap while the panels slide reaches the name under the finger, not a line that passes over it.
   {const quick=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
     await settled(quick,'#dock');
