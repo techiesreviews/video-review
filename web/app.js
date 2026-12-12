@@ -141,13 +141,18 @@ function drawPins(all){
   const pins=$('#pins'),scale=active.durationMs;
   pins.replaceChildren();
   if(!(scale>0))return;
+  // Leave room for both authors when their comments start on the same frame.
+  const agentFrames=new Set(),reviewerFrames=new Set();
+  for(const n of all)(n.author===RULES.agentAuthor?agentFrames:reviewerFrames).add(frameOf(n.startMs));
   for(const n of all){
     const pin=el('button','pin'),author=n.author===RULES.agentAuthor?'AI':'Lex';
+    const frame=frameOf(n.startMs);
+    if(agentFrames.has(frame)&&reviewerFrames.has(frame))pin.classList.add(author==='AI'?'second':'first');
     pin.classList.toggle('done',n.status==='done');
     pin.style.setProperty('--at',`${n.startMs/scale*100}%`);
     if(n.endMs!=null){
       pin.classList.add('range');
-      pin.style.inlineSize=`${(n.endMs-n.startMs)/scale*100}%`;
+      pin.style.insetInlineEnd=`${(scale-n.endMs)/scale*100}%`;
     }
     pin.setAttribute('aria-label','Jump to '+author+' comment at '+short(n.startMs));
     const tip=el('span','pin-tip');
@@ -180,14 +185,16 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
     const cancel=el('button','link','Cancel'),save=el('button','primary small','Save');
     labelOptions(options,n.labels??[]);
     cancel.onclick=()=>{editing=null;drawNotes();};
+    options.onkeydown=row.onkeydown=e=>{
+      if(e.key==='Escape'){e.preventDefault();cancel.click();}
+    };
     save.onclick=()=>{editing=null;update(n,{labels:chosenLabels(options)});};
     row.append(cancel,save);main.append(options,row);
-    requestAnimationFrame(()=>options.firstChild.focus());
   }else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
   for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);main.append(reply);}
   if(editing?.id===n.id&&editing.mode==='reply'){const wrap=el('div','reply-box');wrap.append(...inlineBox('','Reply…','Reply',text=>reply(n,text)));main.append(wrap);}
   else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);const labels=el('button','link','Labels');
-    labels.onclick=()=>{editing={id:n.id,mode:'labels'};drawNotes();};
+    labels.onclick=()=>{editing={id:n.id,mode:'labels'};drawNotes();$('.comment .label-options button')?.focus();};
     actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
   c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
@@ -382,7 +389,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}" and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer,.pin'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});

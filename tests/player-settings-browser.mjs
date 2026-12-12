@@ -38,6 +38,13 @@ const panel=key=>`.panel[data-panel=${key}]`;
  };
  const inView=async selector=>{const box=await page.locator(selector).boundingBox();return box&&box.x>=0&&box.y>=0&&box.x+box.width<=1440&&box.y+box.height<=900;};
 
+ // The seek bar stays in place after a marker click. Space should play from there.
+ await page.locator('#waveformToggle').click();
+ await page.locator('.pin').click();await page.keyboard.press('Space');
+ assert.equal(await page.locator('video').evaluate(v=>v.paused),false,'Space plays after clicking a marker');
+ await page.keyboard.press('Space');await page.locator('#waveformToggle').click();
+ await page.reload();await ready();
+
  // Speed: a menu with exactly 0.5×, 1× and 2×; the button shows the speed the video really plays at.
  assert.equal(await page.locator('#speed').innerText(),'1×');
  await page.locator('#speed').click();
