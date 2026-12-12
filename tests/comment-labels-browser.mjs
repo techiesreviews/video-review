@@ -5,7 +5,7 @@ import {chromium} from 'playwright';
 const video={id:'v',title:'Review',label:'Cut',durationMs:10000,fps:30};
 const old={id:'old',videoId:'v',startMs:1500,endMs:null,category:'edit',status:'open',text:'Old note',createdAt:'2026-01-01T00:00:00Z'};
 const ai={...old,id:'ai',author:'ai',text:'Mix',startMs:5000,endMs:7000,labels:['Music']};
-const backup=JSON.stringify({videos:[video],comments:[old,ai]});
+const backup=JSON.stringify({videos:[video],comments:[old,ai,{...old,id:'same',startMs:5000,text:'Same frame'}]});
 const browser=await chromium.launch();
 try{
   for(const width of [1440,390]){
@@ -32,7 +32,9 @@ try{
     await comments();
     await page.locator('[data-id=old]').waitFor();
     assert.equal(await page.locator('[data-id=old] .comment-labels').count(),0);
-    assert.deepEqual(await page.locator('.pin-author').allTextContents(),['L','AI']);
+    assert.deepEqual(await page.locator('.pin-author').allTextContents(),['L','AI','L']);
+    const [agent,reviewer]=await page.locator('.pin-author').evaluateAll(nodes=>nodes.slice(1).map(n=>n.getBoundingClientRect()));
+    assert.ok(agent.left>=reviewer.right||reviewer.left>=agent.right,'Two authors on one frame remain visible');
     assert.match(await page.locator('.pin').first().getAttribute('aria-label'),/Lex/);
     const draft=page.locator('#composer'),note=page.locator('.comment',{hasText:'New note'});
     assert.equal(await draft.locator('#stamp').isVisible(),true);
@@ -41,19 +43,30 @@ try{
     assert.equal(await draft.locator('#askAgentNote').isVisible(),false);
     assert.deepEqual(await draft.locator('[aria-pressed]').allTextContents(),['Edit','Graphics','Important','Music','SFX']);
     const press=async(box,name)=>box.getByRole('button',{name,exact:true}).click();
-    await press(draft,'Music');await press(draft,'Graphics');await press(draft,'Send');
+    const last=draft.getByRole('button',{name:'SFX'}),before=await last.boundingBox();
+    await press(draft,'Music');await press(draft,'Graphics');
+    assert.deepEqual(await last.boundingBox(),before,'Label choices do not move');
+    await press(draft,'Send');
     await note.waitFor();
     assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · Music');
     assert.equal(await draft.locator('[aria-pressed=true]').count(),0);
     const filter=page.getByLabel('Filter by label');
     await filter.selectOption('Edit');assert.equal(await page.locator('.comment').count(),0);
     await filter.selectOption('Music');assert.equal(await page.locator('.comment').count(),2);
+    await note.hover();await press(note,'Labels');await page.keyboard.press('Escape');
+    assert.equal(await note.locator('.label-options').count(),0);
     await note.hover();await press(note,'Labels');await press(note,'Music');await press(note,'SFX');await press(note,'Save');
     await note.waitFor({state:'detached'});
     assert.equal(await page.locator('#count').innerText(),'1');
-    await page.locator('.pin[aria-label*="Lex"]').last().click();
+    await page.locator('[data-id=ai] .resolve').click();
+    await page.locator('.pin[aria-label*="AI"]').click();
+    assert.equal(await filter.inputValue(),'Music');
+    assert.equal(await page.locator('[data-filter=done]').evaluate(n=>n.classList.contains('active')),true);
+    await page.locator('.pin[aria-label*="Lex"]').first().click();
     assert.equal(await filter.inputValue(),'');
     await page.reload();await comments();
+    assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · SFX');
+    await note.hover();await press(note,'Delete');await page.locator('#toastAction').click();
     assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · SFX');
     for(const enabled of [true,false]){
       if(!enabled)await page.locator('#waveformToggle').click();
