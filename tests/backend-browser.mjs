@@ -84,6 +84,7 @@ try{
       recovered=true;await page.getByRole('button',{name:'Retry',exact:true}).click();
       await page.waitForFunction(()=>document.body.dataset.mode==='local'&&document.querySelector('#videoTitle').textContent==='Local fixture');
       await page.getByText('Local words retained',{exact:true}).waitFor();
+      if(width===390)await page.locator('.panel[data-on] [data-tab=comments]').click(); // On a phone the comments are a tab beside the text.
       await page.getByText('Local note retained',{exact:true}).waitFor();
       assert.equal(await page.locator('#gate').isVisible(),false);
       assert.deepEqual(await browserState(),originalBrowser,'browser library unchanged through Retry');

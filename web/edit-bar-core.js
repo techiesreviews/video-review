@@ -112,12 +112,17 @@ export function barSpot({first,last,w,h,top,vw,vh,line=0}){
   else y=vh-last.bottom>=first.top-top?high:low;
   return {x:Math.max(EDGE,Math.min(from.left-4,vw-w-EDGE)),y:clamp(y,low,high)};
 }
-/** barSpot inside the words area (which ends at end); when that would put the bar on the selected words, as in a short
- *  transcript on a phone, the bar may reach down to the end of what is seen (seenEnd) instead. */
-export function barSpotOffWords({end,seenEnd,...place}){
-  const spot=barSpot({...place,vh:end});
-  if(seenEnd<=end||spot.y>=place.last.bottom||spot.y+place.h<=place.first.top)return spot;
-  return barSpot({...place,vh:seenEnd});
+/** barSpot inside the words area (which ends at end). In a low Text panel that can put the bar on the selected words: then it
+ *  goes right above them, over the search row, as long as it stays in the panel (which starts at panelTop); else it may reach
+ *  down to the end of what is seen (seenEnd). Up comes first, because Undo cut is below the words. With the selected words
+ *  scrolled out of a panel that has room for few lines, it waits over the search row, so the words in view can be used. */
+export function barSpotOffWords({end,seenEnd,panelTop=Infinity,...place}){
+  const spot=barSpot({...place,vh:end}),above=place.first.top-GAP-place.h;
+  const {first,last,top,h,line=0}=place,away=last.bottom<=top||first.top>=end,overTools=top-GAP-h;
+  if(away&&end-top<h+3*line&&overTools>=panelTop)return {...spot,y:overTools};
+  if(spot.y>=place.last.bottom||spot.y+place.h<=place.first.top)return spot;
+  if(above>=panelTop)return {...barSpot({...place,last:place.first,vh:end}),y:above};
+  return seenEnd>end?barSpot({...place,vh:seenEnd}):spot;
 }
 
 /* Deleted words stay in the transcript, marked, so the original text is always there to read. */

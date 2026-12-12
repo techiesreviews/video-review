@@ -12,7 +12,7 @@ function label(sha) {
 }
 
 export function previewPage(html, sha) {
-  const slot = '<div class="title-block">';
+  const slot = '<div class="menu-wrap library-wrap">';
   if (!html.includes(slot)) throw Error('Missing preview label position in the header');
   return html.replace(slot, slot + label(sha));
 }

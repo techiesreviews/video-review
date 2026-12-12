@@ -7,6 +7,7 @@ import { createJoinFade } from './join-fade.js';
 import { createCutPlayback } from './cut-playback.js';
 import { clock, frame, timecode } from './time-format.js';
 import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from './player-settings.js';
+import { createPanels } from './panels.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
 let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false, pendingEditRequest=null;
@@ -14,7 +15,7 @@ const PLAY='M8 5v14l11-7z', PAUSE='M7 5h4v14H7zM13 5h4v14h-4z', FPS=[23.976,24,2
 
 // Time formats (web/time-format.js): full for exports, precise while composing, short in the list.
 const short=ms=>clock(ms), precise=ms=>clock(ms,{places:3}), frameOf=ms=>frame(ms,active.fps);
-// Player settings (web/player-settings.js): arrow step, time format, theater and the side panel, kept in this browser.
+// Player settings (web/player-settings.js): arrow step, time format, and theater, kept in this browser.
 let settingsStore=null;try{settingsStore=localStorage;}catch{} // blocked storage: the defaults apply and nothing is kept
 const settings=readSettings(settingsStore);
 function parse(s){s=s.trim();if(!s)return null;if(/^\d+(\.\d+)?$/.test(s))return Math.round(Number(s)*1000);const m=s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);if(!m||Number(m[3])>59||(m[1]&&Number(m[2])>59))throw Error('Use h:mm:ss.mmm, m:ss.mmm or seconds.');return (Number(m[1]||0)*3600+Number(m[2])*60+Number(m[3]))*1000+Number((m[4]||'0').padEnd(3,'0'));}
@@ -44,7 +45,7 @@ function setCuts(on){cutsOn=on;try{localStorage.setItem('techies-review-cuts',on
 // Playback
 const joinFade=createJoinFade(video,available=>{fadeAvailable=available;renderCuts();}),cutPlayback=createCutPlayback({video,removals:()=>transcriptPanel.removals(),fps:()=>active?.fps||30,fade:joinFade});
 function clamp(ms){return Math.max(0,Math.min(active.durationMs,ms));}
-function currentMs(){return explicitTime??Math.round((video.paused||document.body.classList.contains('transcript-only')?video.currentTime:presented)*1000);}
+function currentMs(){return explicitTime??Math.round((video.paused||!panels.isOnScreen('video')?video.currentTime:presented)*1000);}
 function shownTime(ms){return playerTime(ms,{format:settings.time,fps:active.fps,durationMs:active.durationMs});}
 function renderTime(){if(!active)return;const ms=currentMs(),shown=shownTime(ms);$('#currentTime').textContent=shown.current;$('#frameInfo').textContent=shown.info;$('#seek').value=ms/1000;$('#playIcon').setAttribute('d',video.paused?PLAY:PAUSE);$('#play').setAttribute('aria-label',video.paused?'Play':'Pause');renderStamp();highlightActive(ms);transcriptPanel.tick(ms,!video.paused);}
 function enforcePreview(){if(video.paused)return;cutPlayback.tick();if(previewStop!==null&&video.currentTime*1000>=previewStop){video.pause();previewStop=null;}}
@@ -54,13 +55,13 @@ video.addEventListener('timeupdate',()=>{enforcePreview();if(!video.requestVideo
 video.addEventListener('play',()=>{joinFade.prepare();explicitTime=null;$('#bigPlay').hidden=true;renderTime();});video.addEventListener('pause',renderTime);
 // A hidden video may stop delivering video-frame callbacks while its audio keeps playing.
 let readingClock=null;
-function startReadingClock(){if(readingClock!==null||video.paused)return;const tick=()=>{readingClock=null;if(video.paused)return;if(document.body.classList.contains('transcript-only')){enforcePreview();renderTime();}readingClock=requestAnimationFrame(tick);};readingClock=requestAnimationFrame(tick);}
+function startReadingClock(){if(readingClock!==null||video.paused)return;const tick=()=>{readingClock=null;if(video.paused)return;if(!panels.isOnScreen('video')){enforcePreview();renderTime();}readingClock=requestAnimationFrame(tick);};readingClock=requestAnimationFrame(tick);}
 video.addEventListener('play',startReadingClock);
 video.addEventListener('pause',()=>{if(readingClock!==null)cancelAnimationFrame(readingClock);readingClock=null;});
-function setTranscriptView(on){document.body.classList.toggle('transcript-only',on);$('#toggleTranscriptView').textContent=on?'Show video':'Hide video';$('#toggleTranscriptView').setAttribute('aria-pressed',String(on));try{localStorage.setItem('techies-review-transcript-only',String(on));}catch{/* blocked storage: the view still changes, it is just not kept */}renderTheaterTick();requestAnimationFrame(()=>transcriptPanel.reflow());startReadingClock();}
-let initialTranscriptView=true;try{initialTranscriptView=localStorage.getItem('techies-review-transcript-only')!=='false';}catch{}
-setTranscriptView(initialTranscriptView);
-$('#toggleTranscriptView').onclick=()=>setTranscriptView(!document.body.classList.contains('transcript-only'));
+// The panels (web/panels.js). While the Video panel is off screen, the reading clock above keeps the words with the sound.
+const panels=createPanels({dock:$('#dock'),menu:$('#panelsMenu'),menuButton:$('#panelsBtn'),reset:$('#resetLayout'),storage:settingsStore,
+  leaveTheater:()=>{settings.theater=false;applySettings();},
+  onChange:()=>{startReadingClock();transcriptPanel.reflow();requestAnimationFrame(placeOpenMenus);}});
 video.addEventListener('loadedmetadata',()=>{$('#loading').style.display='none';if(!syncDuration())return;renderTime();if(announceReload){announceReload=false;toast(`Loaded the new render of ${active.title}.`);}if(pendingSeek!==null){const ms=pendingSeek;pendingSeek=null;seek(ms);}});
 video.addEventListener('pause',()=>reportView());video.addEventListener('seeked',()=>reportView());
 // A file replaced on disk stops playing; reloadIfChanged then picks up the new render.
@@ -79,7 +80,7 @@ async function playWholeCut(){if(!active||!video.getAttribute('src'))return;if(c
 // Composer: the comment is pinned to the playhead unless a start or range has been set.
 const startMs=()=>pinnedStart??currentMs();
 function renderStamp(){if(!active)return;const start=startMs(),label=pinnedEnd!==null?`${short(start)} – ${short(pinnedEnd)}`:short(start);$('#stamp').textContent=pinnedEnd!==null?`${precise(start)} – ${precise(pinnedEnd)}`:precise(start);$('#saveNote').textContent='Comment at '+label;$('#clearRange').hidden=pinnedStart===null&&pinnedEnd===null;if(!$('#rangeEditor').hidden&&!$('#rangeEditor').contains(document.activeElement)){$('#noteStart').value=precise(start);$('#noteEnd').value=pinnedEnd===null?'':precise(pinnedEnd);}}
-function openComposer(){if(!active)return;if(!settings.panel){settings.panel=true;applySettings();}video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
+function openComposer(){if(!active)return;panels.show('comments');video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
 function resetComposer(){$('#noteText').value='';pinnedStart=pinnedEnd=null;pendingEditRequest=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
 function autosize(){const t=$('#noteText');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';}
 function updateSend(){const off=saving||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
@@ -113,7 +114,7 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
   else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);actions.append(answer);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
   c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
-async function focusNote(n){if(!settings.panel){settings.panel=true;applySettings();}if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
 function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));drawNotes();}
 async function update(n,changes){try{setNotes(await backend.apply({action:'update',id:n.id,...changes}));setSaveState(savedLabel());if(changes.status)toast(changes.status==='done'?'Comment resolved':'Comment reopened');}catch(e){showToastError(e.message);}}
 async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'add',videoId:n.videoId,startMs:n.startMs,endMs:n.endMs,text:n.text,category:n.category,editRequest:n.editRequest,createdAt:n.createdAt})));}catch(e){showToastError(e.message);}}
@@ -157,10 +158,10 @@ function showToastError(text){toast(text);$('#toast').classList.add('error');}
 function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=list.find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...videos.map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo(videos[0].id):showEmpty();else{select.value=active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration.
 function rebindActive(){const v=active&&videos.find(x=>x.id===active.id);if(!v||v===active)return;const resized=v.durationMs!==active.durationMs;active=v;if(resized){renderDuration();drawNotes();}}
-function gate(title,text,button,action){$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#loading').style.display='none';$('#bigPlay').hidden=true;}
+function gate(title,text,button,action){panels.need('video');$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#loading').style.display='none';$('#bigPlay').hidden=true;}
 function showEmpty(){active=null;libraryPanel.setActive(null);transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend);}
-async function selectVideo(id){video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.id;renderDuration();$('#gate').hidden=true;resetComposer();localStorage.setItem('techies-review-video',id);drawNotes();renderTime();
+async function selectVideo(id){video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.id;renderDuration();$('#gate').hidden=true;panels.need(null);resetComposer();localStorage.setItem('techies-review-video',id);drawNotes();renderTime();
   libraryPanel.setActive(active);
   transcriptPanel.load(active,backend);
   video.removeAttribute('src');$('#loading').textContent='Loading your video…';$('#loading').style.display='grid';pendingSeek=null;reportView();
@@ -178,14 +179,14 @@ async function openFromAgent({videoId,atMs=null,commentId=null}){
   if(active?.id!==videoId)await selectVideo(videoId);else{renderDuration();drawNotes();await reloadIfChanged();}
   if(atMs!==null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}
   const n=commentId&&notes.find(x=>x.id===commentId);
-  if(n){if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+  if(n){panels.show('comments');if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
   toast(`The AI opened ${v.title}${atMs!==null?' at '+short(atMs):''}.`);
 }
 // The agent replaced the open video's file under the same name: play the new render from the same moment.
 async function reloadIfChanged(){if(!active)return;const id=active.id,media=await backend.media(active);if(active.id!==id)return;
   if(!media.url){if(media.newRender&&video.getAttribute('src')){video.pause();video.removeAttribute('src');video.load();offerMedia(active,media);}return;}if(media.url===video.getAttribute('src'))return;
   pendingSeek=currentMs();$('#loading').textContent='Loading the new render…';$('#loading').style.display='grid';announceReload=true;transcriptPanel.load(active,backend);play(media.url);}
-function play(url){$('#gate').hidden=true;video.src=url;video.load();$('#bigPlay').hidden=false;}
+function play(url){$('#gate').hidden=true;panels.need(null);video.src=url;video.load();$('#bigPlay').hidden=false;}
 async function attachFile(v){try{const {file,handle}=await pickVideoFile();if(v.fileName&&file.name!==v.fileName&&!confirm(`You picked ${file.name}, but this version is ${v.fileName}. Use it anyway?`))return;const media=await backend.attach(v,file,handle);if(active?.id===v.id)play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}catch(e){if(e.name!=='AbortError')showToastError(e.message);}}
 
 // Adding a video: read its duration and estimate its frame rate from the frames the browser presents.
@@ -228,11 +229,13 @@ function renderAgent(status){agentStatus=status;const btn=$('#agentBtn'),names=[
   $('#agentInfo').textContent=names.length?`${names.join(', ')} can read your comments in this browser and reply. Keep this tab open while it works.`:'Paste the copied prompt into Claude Code or Codex. This button changes once the agent connects.';}
 async function connectAgent(){try{const token=await backend.agent.connect();await copy(connectionPrompt(token));toast('Copied a prompt to connect your agent. Paste it into Claude Code or Codex.');}catch(e){showToastError(e.message);}}
 function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu'))if(m!==menu)m.hidden=true;if(menu)menu.hidden=show===undefined?!menu.hidden:!show;$('#libraryBtn').setAttribute('aria-expanded',String(!$('#libraryMenu').hidden));
-  for(const m of document.querySelectorAll('.player-menu'))$(`[aria-controls="${m.id}"]`).setAttribute('aria-expanded',String(!m.hidden));}
+  for(const m of document.querySelectorAll('.player-menu,#panelsMenu'))$(`[aria-controls="${m.id}"]`).setAttribute('aria-expanded',String(!m.hidden));}
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};
 $('#agentCopy').onclick=()=>{toggleMenu($('#agentMenu'),false);connectAgent();};
 $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{await backend.agent.disconnect();toast('Disconnected. Agents can no longer read your comments.');}catch(error){showToastError(error.message);}};
 $('#moreBtn').onclick=e=>{e.stopPropagation();toggleMenu($('#moreMenu'));};
+// The Panels menu stays open while panels are ticked on and off; opened from the keyboard, it takes the focus.
+$('#panelsBtn').onclick=e=>{e.stopPropagation();const menu=$('#panelsMenu');toggleMenu(menu);if(!menu.hidden&&e.detail===0)menu.querySelector('button').focus();};
 document.addEventListener('click',e=>{if(!e.target.closest('.menu'))toggleMenu(null,false);});
 
 // Wiring
@@ -248,19 +251,19 @@ $('#playCut').onclick=playWholeCut;$('#cutsSwitch').onclick=()=>setCuts(!cutsOn)
 $('#play').onclick=togglePlay;$('#bigPlay').onclick=togglePlay;video.onclick=togglePlay;
 $('#prevFrame').onclick=()=>active&&step(-1);$('#nextFrame').onclick=()=>active&&step(1);$('#seek').oninput=e=>{const ms=Number(e.target.value)*1000;seek(ms);};
 $('#mute').onclick=()=>{video.muted=!video.muted;$('#mute').textContent=video.muted?'Muted':'Sound';};
-function toggleFullscreen(){document.fullscreenElement?document.exitFullscreen():$('#player').requestFullscreen();}
+function toggleFullscreen(){document.fullscreenElement?document.exitFullscreen():$('#dock').requestFullscreen();}
 $('#fullscreen').onclick=toggleFullscreen;
 
-// Player menus: speed and settings. Fixed to the screen above their button, so the listening view and full screen
+// Player menus: speed and settings. Fixed to the screen above their button, so the Timeline panel and full screen
 // do not clip them; each shows its state on its own buttons.
 function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8,edge=document.documentElement.clientWidth;menu.style.right=`${Math.max(8,Math.min(edge-r.right,edge-w-8))}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
 const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);};
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
-// Escape closes an open player menu from anywhere (Safari does not focus a clicked button). It is caught first and
+// Escape closes an open player menu or the Panels menu from anywhere (Safari does not focus a clicked button). It is caught first and
 // goes no further, so that one Escape never also leaves the transcript's edit bar or reaches the player shortcuts.
-document.addEventListener('keydown',e=>{const menu=e.key==='Escape'&&document.querySelector('.player-menu:not([hidden])');if(!menu)return;
+document.addEventListener('keydown',e=>{const menu=e.key==='Escape'&&document.querySelector(':is(.player-menu,#panelsMenu):not([hidden])');if(!menu)return;
   e.preventDefault();e.stopPropagation();const inside=menu.parentElement.contains(document.activeElement);toggleMenu(null,false);if(inside)$(`[aria-controls="${menu.id}"]`).focus();},true);
 document.addEventListener('scroll',placeOpenMenus,{capture:true,passive:true});
 addEventListener('resize',placeOpenMenus);document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));
@@ -274,20 +277,15 @@ for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{const fo
 
 function applySettings(){saveSettings(settingsStore,settings);
   for(const b of document.querySelectorAll('[data-setting]'))b.setAttribute('aria-pressed',String(settings[b.dataset.setting]===b.dataset.value));
-  document.body.classList.toggle('theater',settings.theater);renderTheaterTick();
-  document.body.classList.toggle('panel-hidden',!settings.panel);$('#togglePanel').textContent=settings.panel?'Hide panel':'Show panel';$('#togglePanel').setAttribute('aria-pressed',String(!settings.panel));
+  document.body.classList.toggle('theater',settings.theater);$('#theaterItem').setAttribute('aria-pressed',String(settings.theater));panels.setTheater(settings.theater);
   const keys=settings.arrows==='frame'?['←','→']:[',','.'];$('#prevFrame').title=`Previous frame (${keys[0]})`;$('#nextFrame').title=`Next frame (${keys[1]})`;
   if(active){renderDuration();renderTime();}
-  // Theater and the side panel move the gear a long way; the open menu follows it once the new layout is drawn.
+  // Theater moves the gear a long way; the open menu follows it once the new layout is drawn.
   requestAnimationFrame(placeOpenMenus);}
 for(const b of document.querySelectorAll('[data-setting]'))b.onclick=()=>{settings[b.dataset.setting]=b.dataset.value;applySettings();};
-// Theater makes the picture as big as the stage allows, so it brings the picture back from the listening view;
-// it is only ticked while the picture is really on screen.
-function renderTheaterTick(){const b=document.body.classList;$('#theaterItem').setAttribute('aria-pressed',String(b.contains('theater')&&!b.contains('transcript-only')));}
-$('#theaterItem').onclick=()=>{if(document.body.classList.contains('transcript-only')){settings.theater=true;setTranscriptView(false);}else settings.theater=!settings.theater;applySettings();};
+$('#theaterItem').onclick=()=>{settings.theater=!settings.theater;applySettings();};
 $('#fullscreenItem').onclick=()=>{toggleMenu(null,false);toggleFullscreen();};
-$('#togglePanel').onclick=()=>{settings.panel=!settings.panel;applySettings();};
-applySettings();
+applySettings();panels.start();
 $('#videoSelect').onchange=e=>selectVideo(e.target.value);
 document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>setFilter(b.dataset.filter));
 $('#exportBtn').onclick=()=>{toggleMenu(null,false);if(!active)return;const items=mine().map(n=>({...n,timecode:timecode(n.startMs),startFrame:frameOf(n.startMs),endFrame:n.endMs===null?null:frameOf(n.endMs),sourceSpans:sourceSpans(active,n.startMs,n.endMs)}));download(active.id+'-review-comments.json',{schemaVersion:1,exportedAt:new Date().toISOString(),video:{id:active.id,title:active.title,label:active.label,fps:active.fps,fingerprint:active.fingerprint,durationMs:active.durationMs},comments:items});};
@@ -296,7 +294,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}" and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],#togglePanel'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],.panel-bar,#resetLayout'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});

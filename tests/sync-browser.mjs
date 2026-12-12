@@ -55,8 +55,10 @@ try{
       }
       return route.continue();
     });
+    // On a phone the comments are a tab beside the text, so only one of the two is in sight.
+    const see=async key=>{if(width===390)await page.locator(`.panel[data-on] [data-tab=${key}]`).click();};
     const visibility=()=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-    await page.goto(base);await page.getByText(original.text,{exact:true}).waitFor();await page.locator('.transcript-word').waitFor();
+    await page.goto(base);await page.locator('.transcript-word').waitFor({state:'attached'});await see('comments');await page.getByText(original.text,{exact:true}).waitFor();await see('text');await page.locator('.transcript-word').waitFor();
     if(reviewCase){
       if(reviewCase==='save'){
         failed='/api/comments';await page.locator('.transcript-word').click();await page.locator('#transcriptNote').fill('Refused request');await page.locator('#transcriptNote').press('Enter');
@@ -65,11 +67,12 @@ try{
         agent='connected';await page.locator('.transcript-word').click();await page.locator('#transcriptNote').fill('Saved request');await page.locator('#transcriptNote').press('Enter');
         await page.waitForFunction(()=>document.querySelector('#barStatus').textContent.includes('Sent to your agent'));
         const held=new Promise(resolve=>{agentHeld=resolve;});holdAgent=true;await visibility();await held;
-        newNote=true;
+        newNote=true;await see('comments');
         await page.getByText('Fresh agent reply',{exact:true}).waitFor({timeout:6500});
         holdAgent=false;releaseAgent();
       }else if(reviewCase==='poll-held'){
         // The open-video poll stalls; comment sync must go on and show its own state without waiting for it.
+        await see('comments');
         const held=new Promise(resolve=>{requestHeld=resolve;}),aborted=new Promise(resolve=>{requestAborted=resolve;});
         holdRequest=true;await visibility();await held;
         failed='/api/comments';await visibility();
@@ -132,7 +135,7 @@ try{
     await visibility();await page.waitForTimeout(700);
     if(shots)await page.screenshot({path:join(shots,`${before?'before':'after'}-${colorScheme}-${width}.png`),fullPage:true});
     if(before){await context.close();continue;}
-    await page.getByText('Review updates stale',{exact:true}).waitFor();await page.getByText('Agent view not synced',{exact:true}).waitFor();
+    await page.getByText('Agent view not synced',{exact:true}).waitFor();await see('comments');await page.getByText('Review updates stale',{exact:true}).waitFor();
     assert.equal(await page.getByText(original.text,{exact:true}).isVisible(),true);
     // Failed view writes leave playback and ordinary note saving available.
     failed=null;
@@ -142,14 +145,14 @@ try{
     failed=null;failView=false;await visibility();
     await page.waitForFunction(()=>!document.querySelector('#reviewSyncState').textContent&&!document.querySelector('#viewSyncState').textContent);
     // Status recovers on the saved bar without resending its request.
-    agent='unknown';await page.locator('.transcript-word').click();await page.locator('#transcriptNote').fill('Keep this passage');await page.locator('#transcriptNote').press('Enter');
+    agent='unknown';await see('text');await page.locator('.transcript-word').click();await page.locator('#transcriptNote').fill('Keep this passage');await page.locator('#transcriptNote').press('Enter');
     await page.waitForFunction(()=>document.querySelector('#barStatus').textContent.includes('Agent status unavailable'));
     const savedWrites=writes;agent='connected';await visibility();
     await page.waitForFunction(()=>document.querySelector('#barStatus').textContent.includes('Sent to your agent'));
     assert.equal(writes,savedWrites,'status recovery must not duplicate the request');
     agent='absent';await visibility();await page.waitForFunction(()=>document.querySelector('#barStatus').textContent.includes('No agent connected'));
     // Each endpoint fails via both visibility refresh and the real four-second timer.
-    await page.locator('#transcriptNote').press('Escape');
+    await page.locator('#transcriptNote').press('Escape');await see('comments');
     for(const endpoint of ['/api/videos','/api/comments','/api/view-request'])for(const trigger of ['visibility','timer']){
       newNote=false;await visibility();
       await page.waitForFunction(()=>!document.querySelector('#comments').textContent.includes('Fresh agent reply'));

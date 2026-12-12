@@ -1,5 +1,5 @@
-// The player's settings: the speed list, what the arrow keys step, how the player writes the time, theater and the
-// side panel (Lex's answers on TOOLS-580; docs/adr/0006 for the speeds). Kept in this browser only.
+// The player's settings: the speed list, what the arrow keys step, how the player writes the time, and theater
+// (Lex's answers on TOOLS-580; docs/adr/0006 for the speeds). Kept in this browser only.
 import { clock, frame } from './time-format.js';
 
 export const SPEEDS=[0.5,1,2];
@@ -19,7 +19,7 @@ export function playerTime(ms,{format,fps,durationMs}){
 }
 
 export const SETTINGS_KEY='techies-review-player';
-const CHOICES={arrows:['frame','seconds'],time:['clock','frames'],theater:[false,true],panel:[true,false]};
+const CHOICES={arrows:['frame','seconds'],time:['clock','frames'],theater:[false,true]};
 /** The saved settings; anything missing, unknown or unreadable takes its start value (the first choice). */
 export function readSettings(storage){
   let saved={};

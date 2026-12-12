@@ -3,38 +3,32 @@
 <body>
 <header>
   <a class="brandmark" href="/" aria-label="Video Review home">tr</a>
-  <div class="title-block"><h1 id="videoTitle">Video Review</h1><div class="subtitle"><div class="menu-wrap library-wrap"><button id="libraryBtn" type="button" aria-haspopup="dialog" aria-expanded="false"><span id="libraryLabel">Choose a video</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div id="libraryMenu" class="menu library-menu" role="dialog" aria-label="Video library" hidden><input id="librarySearch" type="search" aria-label="Search videos and transcripts" placeholder="Search titles, transcripts…"><div id="libraryResults" class="library-results"></div><div class="library-footer"><button id="libraryAdd" type="button">＋ Add video</button><button id="libraryRemoved" type="button" class="link">Removed videos</button></div></div></div><select id="videoSelect" class="internal-video-select" aria-label="Video version" aria-hidden="true" tabindex="-1"></select><span id="saveState" role="status"></span></div></div>
+  <div class="menu-wrap library-wrap"><h1><button id="libraryBtn" type="button" aria-haspopup="dialog" aria-expanded="false"><span id="videoTitle">Video Review</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></h1><div id="libraryMenu" class="menu library-menu" role="dialog" aria-label="Video library" hidden><input id="librarySearch" type="search" aria-label="Search videos and transcripts" placeholder="Search titles, transcripts…"><div id="libraryResults" class="library-results"></div><div class="library-footer"><button id="libraryAdd" type="button">＋ Add video</button><button id="libraryRemoved" type="button" class="link">Removed videos</button></div></div></div>
+  <select id="videoSelect" class="internal-video-select" aria-label="Video version" aria-hidden="true" tabindex="-1"></select><span id="saveState" role="status"></span>
   <div class="header-actions">
+    <div class="menu-wrap"><button id="panelsBtn" class="ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="panelsMenu">Panels<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div id="panelsMenu" class="menu panels-menu" role="menu" aria-label="Panels" hidden></div></div>
+    <button id="resetLayout" class="ghost" type="button" aria-label="Reset layout" title="Reset layout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4.2h4.2"/></svg><span>Reset layout</span></button>
+    <span id="libraryLabel" class="version" hidden></span>
     <button id="addVideo" class="ghost" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add video</button>
-    <div class="menu-wrap"><button id="agentBtn" class="primary" hidden aria-haspopup="true"><span class="dot" aria-hidden="true"></span><span id="agentLabel">Connect agent</span></button>
+    <div class="menu-wrap"><button id="agentBtn" class="primary" hidden aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg><span class="dot" aria-hidden="true"></span><span id="agentLabel">Connect agent</span></button>
       <div id="agentMenu" class="menu" hidden><p id="agentInfo"></p><button id="agentCopy" type="button">Copy connection prompt</button><button id="agentDisconnect" type="button" class="danger">Disconnect agents</button></div></div>
     <div class="menu-wrap"><button id="moreBtn" class="ghost icon-only" aria-label="More" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
       <div id="moreMenu" class="menu" hidden><button id="exportBtn" type="button">Export comments for this version</button><button id="backupBtn" type="button" data-browser>Download backup of all reviews</button><button id="importBtn" type="button" data-browser>Import backup…</button><button id="removeVideo" type="button" class="danger" data-browser>Remove this video from the list</button></div></div>
   </div>
 </header>
-<main>
-  <section class="stage">
-    <div class="player" id="player">
+<main id="dock">
+  <section class="panel dark" data-panel="video"><div class="panel-body">
       <div class="screen"><video id="video" preload="metadata" playsinline></video><div id="loading" class="loading">Loading your video…</div><div id="gate" class="gate" hidden><strong id="gateTitle"></strong><p id="gateText"></p><button id="gateBtn" class="primary" type="button"></button></div><button id="bigPlay" class="big-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
-      <div class="controls">
-      <section id="waveformPanel" class="waveform-panel" aria-label="Audio waveform editor">
-        <div class="waveform-toolbar"><span id="waveformStatus" role="status"></span><button id="buildWaveform" type="button">Build waveform</button><label title="Ctrl + scroll zooms around the playhead">View <select id="waveformZoom" aria-label="Waveform visible time"><option value="fit" selected>Fit video</option><option value="4">4 s</option><option value="8">8 s</option><option value="16">16 s</option><option value="32">32 s</option><option value="custom" disabled>Custom</option></select></label></div>
-        <div id="waveformOverviewWrap" class="waveform-overview" hidden><canvas id="waveformOverview" role="slider" tabindex="0" aria-label="Seek across the full video"></canvas></div>
-        <div id="waveformWrap" class="waveform-wrap"><canvas id="waveformCanvas" role="slider" tabindex="0" aria-label="Seek using the audio waveform"></canvas><button id="waveformStart" class="waveform-handle" type="button" role="slider" aria-label="Cut start" hidden></button><button id="waveformEnd" class="waveform-handle end" type="button" role="slider" aria-label="Cut end" hidden></button></div>
-        <div id="waveformRange" class="waveform-range" hidden><label>Cut from <input id="waveformIn" type="number" min="0" step="0.001" aria-label="Cut start in seconds"></label><label>to <input id="waveformOut" type="number" min="0" step="0.001" aria-label="Cut end in seconds"></label><span id="waveformCutLength"></span><button id="auditionWaveformCut" type="button">Hear cut</button></div>
-      </section>
-        <div class="track"><div id="pins" class="pins"></div><input id="seek" type="range" min="0" max="100" value="0" step="0.001" aria-label="Seek video"></div>
+  </div></section>
+  <section class="panel dark" data-panel="timeline"><div class="panel-body"><div class="controls">
         <div class="control-row">
           <button id="play" class="ctl" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
           <button id="prevFrame" class="ctl" title="Previous frame (←)" aria-label="Previous frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
           <button id="nextFrame" class="ctl" title="Next frame (→)" aria-label="Next frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
           <button id="playCut" class="ctl text" type="button" title="Play from the start of the cut, skipping every removal">Play whole cut</button>
           <span class="time"><span id="currentTime">0:00.000</span><span class="dim"> / <span id="duration">0:00</span></span><small id="frameInfo"></small></span>
-          <span class="spacer"></span>
           <button id="cutsSwitch" class="ctl text cuts-switch" type="button" role="switch" aria-checked="true" aria-label="Cuts" aria-describedby="cutsFade"><span class="switch-track" aria-hidden="true"></span><span><span id="cutsState">Cuts on</span><span id="cutsFade" aria-live="polite"></span></span></button>
-          <button id="toggleTranscriptView" class="ctl text" type="button" aria-pressed="true">Show video</button>
           <button id="waveformToggle" class="ctl text" type="button" aria-pressed="true">Waveform</button>
-          <button id="togglePanel" class="ctl text" type="button" aria-pressed="false" aria-controls="sidePanel">Hide panel</button>
           <span class="menu-wrap"><button id="speed" class="ctl text" type="button" title="Playback speed" aria-label="Playback speed, 1×" aria-expanded="false" aria-controls="speedMenu">1×</button>
             <span id="speedMenu" class="menu player-menu" hidden><button type="button" data-speed="0.5" aria-pressed="false">0.5×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="2" aria-pressed="false">2×</button></span></span>
           <button id="mute" class="ctl text" aria-label="Mute">Sound</button>
@@ -47,9 +41,16 @@
             </span></span>
           <button id="fullscreen" class="ctl" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
-      </div>
-    </div>
-    <div class="below-player" id="transcriptPanel" aria-label="Transcript">
+        <div class="track"><div id="pins" class="pins"></div><input id="seek" type="range" min="0" max="100" value="0" step="0.001" aria-label="Seek video"></div>
+      <section id="waveformPanel" class="waveform-panel" aria-label="Audio waveform editor">
+        <div class="waveform-toolbar"><span id="waveformStatus" role="status"></span><button id="buildWaveform" type="button">Build waveform</button><label title="Ctrl + scroll zooms around the playhead">View <select id="waveformZoom" aria-label="Waveform visible time"><option value="fit" selected>Fit video</option><option value="4">4 s</option><option value="8">8 s</option><option value="16">16 s</option><option value="32">32 s</option><option value="custom" disabled>Custom</option></select></label></div>
+        <div id="waveformOverviewWrap" class="waveform-overview" hidden><canvas id="waveformOverview" role="slider" tabindex="0" aria-label="Seek across the full video"></canvas></div>
+        <div id="waveformWrap" class="waveform-wrap"><canvas id="waveformCanvas" role="slider" tabindex="0" aria-label="Seek using the audio waveform"></canvas><button id="waveformStart" class="waveform-handle" type="button" role="slider" aria-label="Cut start" hidden></button><button id="waveformEnd" class="waveform-handle end" type="button" role="slider" aria-label="Cut end" hidden></button></div>
+        <div id="waveformRange" class="waveform-range" hidden><label>Cut from <input id="waveformIn" type="number" min="0" step="0.001" aria-label="Cut start in seconds"></label><label>to <input id="waveformOut" type="number" min="0" step="0.001" aria-label="Cut end in seconds"></label><span id="waveformCutLength"></span><button id="auditionWaveformCut" type="button">Hear cut</button></div>
+      </section>
+  </div></div></section>
+  <section class="panel" data-panel="text"><div class="panel-body">
+    <div id="transcriptPanel" aria-label="Transcript">
       <span id="transcriptSummary" class="sr-only" role="status"></span>
       <div class="transcript-tools"><label class="transcript-search"><input id="transcriptSearch" type="search" aria-label="Find in transcript" placeholder="Find a word or phrase…"></label><label class="follow-words"><input id="followTranscript" type="checkbox" checked>Follow playback</label><label class="pause-threshold">Pauses ≥ <select id="pauseThreshold" aria-label="Show pauses longer than"><option value="250">0.25 s</option><option value="450" selected>0.45 s</option><option value="650">0.65 s</option><option value="1000">1 s</option></select></label><button id="importTranscript" class="ghost small" type="button">Import transcript</button></div>
       <div id="transcriptText" class="transcript-text" aria-label="Timed transcript" tabindex="0"><p class="transcript-empty">Your transcript will appear here. Import the existing word-timed JSON; no new transcription is needed.</p></div>
@@ -71,7 +72,8 @@
         <span id="barHint" class="sr-only">Enter sends it for your agent. Tab takes the grey suggestion. Esc clears.</span>
       </div>
     </div>
-  </section>
+  </div></section>
+  <section class="panel" data-panel="comments"><div class="panel-body">
   <aside class="sidebar" id="sidePanel" aria-label="Comments">
     <form id="composer" class="composer" autocomplete="off">
       <div class="composer-input"><span class="avatar">Y</span><textarea id="noteText" rows="1" placeholder="Leave a comment…" aria-label="Comment"></textarea></div>
@@ -93,6 +95,7 @@
     <p id="reviewSyncState" class="transcript-notice" role="status"></p>
     <div id="comments" class="comments"></div>
   </aside>
+  </div></section>
 </main>
 <div id="toast" class="toast" role="status"><span id="toastText"></span><button id="toastAction" type="button" hidden>Undo</button></div>
 <dialog id="addDialog" class="dialog"><form method="dialog" id="addForm">

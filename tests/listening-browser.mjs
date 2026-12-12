@@ -21,13 +21,13 @@ try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:8893/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1040}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8893');await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
- assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')),true);
- assert.equal(await page.locator('video').isVisible(),false);
- assert.equal(await page.locator('#seek').isVisible(),false,'Waveform replaces the old seek bar.');
+ // Listening: with the Video panel hidden, the sound and everything else go on.
+ await page.locator('.panel[data-panel=video] .panel-close').click();
+ await page.locator('video').waitFor({state:'hidden'});
+ assert.equal(await page.locator('#seek').isVisible(),false,'Waveform replaces the seek bar.');
  assert.equal(await page.locator('#waveformPanel').evaluate(n=>Boolean(n.closest('.controls'))),true);
  await page.locator('#waveformToggle').click();assert.equal(await page.locator('#seek').isVisible(),true);
  await page.locator('#waveformToggle').click();
- assert.ok(await page.locator('#transcriptText').evaluate(n=>parseFloat(getComputedStyle(n).fontSize))>=28);
  async function centred(index){
   await page.locator('.transcript-word').nth(index).click();
   await page.waitForFunction(i=>document.querySelector('.transcript-word.spoken')?.dataset.index===String(i),index);
@@ -37,7 +37,6 @@ try{
  await centred(20);const before=await page.locator('video').evaluate(v=>v.currentTime);await page.locator('#play').click();
  await page.waitForFunction(t=>document.querySelector('video').currentTime>t+.5,before);await page.locator('#play').click();
  assert.notEqual(await page.locator('#currentTime').innerText(),'0:00.000','Hidden-video audio playback advances the visible clock.');
- const transport=await page.locator('.player').boundingBox(),stage=await page.locator('.stage').boundingBox();assert.ok(Math.abs(transport.y+transport.height-stage.y-stage.height)<3,'Transport sits at the bottom of the stage.');
  await page.locator('#buildWaveform').click();await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden,{timeout:20000});
  assert.equal(await page.locator('#waveformStatus').textContent(),'','No persistent waveform help text.');
  // Ctrl + wheel zooms about the playhead, rather than the cursor or browser page.
@@ -104,11 +103,13 @@ try{
  const notes=JSON.parse(await readFile(join(temp,'comments.json'),'utf8')).comments,restore=notes.find(c=>c.editRequest?.type==='restore');
  assert.equal(restore.editRequest.firstWordId,'raw-after');assert.equal(restore.sourceSpans[0].sourceStartMs,35100);assert.equal(restore.startMs,24000,'Restore request is pinned to the review join, with separate original-clock anchors.');
  await page.locator('#clearTranscriptSelection').click();await page.locator('#undoTranscriptCut').click();
- await page.locator('#toggleTranscriptView').click();assert.equal(await page.locator('video').isVisible(),true);
- await page.reload();await page.waitForSelector('.transcript-word');assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')),false);
+ // The Panels menu brings the picture back, also after a reload.
+ const videoItem=page.locator('#panelsMenu [role=menuitemcheckbox]').filter({hasText:'Video'});
+ await page.locator('#panelsBtn').click();await videoItem.click();await page.locator('video').waitFor();await page.keyboard.press('Escape');
+ await page.reload();await page.waitForSelector('.transcript-word');assert.equal(await page.locator('video').isVisible(),true,'The picture is still shown after a reload.');
  assert.equal(await page.locator('.source-word').count(),2,'Full original transcript survives reload.');
- await page.locator('#toggleTranscriptView').click();await page.setViewportSize({width:390,height:844});await centred(30);
- assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Listening mode has no horizontal overflow on mobile.');
+ await page.setViewportSize({width:390,height:844});await centred(30);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'The page has no sideways scrolling on a phone.');
  await mkdir('data/test-artifacts',{recursive:true});await page.screenshot({path:'data/test-artifacts/listening-mobile.png',fullPage:true});
  await page.setViewportSize({width:1440,height:1040});await page.locator('#clearTranscriptSelection').click();await centred(24);await page.locator('#buildWaveform').click();await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden);await page.screenshot({path:'data/test-artifacts/listening-desktop.png'});
  const note=await page.locator('#transcriptNote').boundingBox(),panel=await page.locator('#transcriptPanel').boundingBox();assert.ok(note.y+note.height<=panel.y+panel.height+1,'Inline note remains inside the transcript panel.');

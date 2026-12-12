@@ -42,9 +42,8 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function reflow(){const follow=$('#followTranscript').checked;body.classList.toggle('follow-centred',follow);const line=parseFloat(getComputedStyle(body).lineHeight)||32;const panel=$('#transcriptPanel'),siblings=[...panel.children].filter(n=>n!==body&&!n.hidden&&!['absolute','fixed'].includes(getComputedStyle(n).position));const available=Math.max(0,panel.clientHeight-siblings.reduce((sum,n)=>sum+n.getBoundingClientRect().height,0)-2);const pad=Math.max(0,(available-line)/2);body.style.setProperty('--reading-pad',pad+'px');if(follow)centre(currentNode);waveform.reflow();placeBar();}
   new ResizeObserver(reflow).observe(body);
   const readingLayout=new ResizeObserver(reflow);for(const node of [$('#transcriptPanel'),$('#waveformPanel'),$('.transcript-tools'),$('#cutPreviewBar')])readingLayout.observe(node);
-  new ResizeObserver(()=>{document.documentElement.style.setProperty('--transport-height',$('.controls').offsetHeight+'px');reflow();}).observe($('.controls'));
   $('#followTranscript').onchange=reflow;
-  // The bar floats next to the selected words (TOOLS-129), placed as the script editor places its bar, never above the transcript.
+  // The bar floats next to the selected words (TOOLS-129), placed as the script editor places its bar, never above the Text panel.
   const bar=$('#transcriptSelection');let placeFrame=null;
   function placeBar(){
     if(bar.hidden)return;
@@ -53,7 +52,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const rects=anchors.map(n=>n.getBoundingClientRect()),first=rects[0]||{top:end,bottom:end,left:area.left,right:area.left},last=rects.at(-1)||first,w=bar.offsetWidth;
     // Lined up within the transcript; on a phone the bar is as wide as the screen, so the screen is its room.
     const inArea=w<=area.width-16,left=inArea?area.left:0,shift=r=>({top:r.top,bottom:r.bottom,left:r.left-left,right:r.right-left});
-    const {x,y}=barSpotOffWords({first:shift(first),last:shift(last),w,h:bar.offsetHeight,top,vw:inArea?area.width:document.documentElement.clientWidth,end,seenEnd,line:parseFloat(getComputedStyle(body).lineHeight)||first.bottom-first.top});
+    const {x,y}=barSpotOffWords({first:shift(first),last:shift(last),w,h:bar.offsetHeight,top,panelTop:Math.max(bar.closest('.panel').getBoundingClientRect().top,v?.offsetTop||0),vw:inArea?area.width:document.documentElement.clientWidth,end,seenEnd,line:parseFloat(getComputedStyle(body).lineHeight)||first.bottom-first.top});
     bar.style.setProperty('--bar-x',left+x+'px');bar.style.setProperty('--bar-y',y+'px');
   }
   function placeSoon(){if(placeFrame==null)placeFrame=requestAnimationFrame(()=>{placeFrame=null;placeBar();});}
@@ -363,9 +362,10 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   $('#undoTranscriptCut').onclick=undoCut;
   $('#exportTranscriptCut').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(exportCut(editing.transcript,videoRef),null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download=videoId+'-cut.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   document.addEventListener('keydown',event=>{const typing=event.target.closest('input,textarea,[contenteditable="true"]');if(typing||event.altKey)return;
+    const onScreen=$('#transcriptPanel').closest('.panel').hasAttribute('data-on');
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&editing.edits().length){event.preventDefault();undoCut();}
-    else if(['Delete','Backspace'].includes(event.key)&&editing.selection&&!event.repeat){event.preventDefault();removeSelection();}
-    else if(event.key==='Escape'&&editing.selection){event.preventDefault();leaveBar();}});
+    else if(['Delete','Backspace'].includes(event.key)&&onScreen&&editing.selection&&!event.repeat){event.preventDefault();removeSelection();}
+    else if(event.key==='Escape'&&onScreen&&editing.selection){event.preventDefault();leaveBar();}});
   $('.bar-delete').onclick=async()=>{
     if(!editing.selection)return;const back=editing.toRestore();
     if(back.length)await restoreSelection();else await removeSelection();

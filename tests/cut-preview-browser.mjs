@@ -164,16 +164,16 @@ try{
   assert.equal(await page.locator('.switch-track').evaluate(n=>getComputedStyle(n,'::after').transitionDuration),'0s','Reduced motion: the switch jumps rather than slides.');
   await page.emulateMedia({reducedMotion:'no-preference'});
 
-  // The bar opens next to the selected words: just below or above them, never on them, and inside the transcript.
+  // The bar opens next to the selected words: just below or above them, never on them, and inside the Text panel.
   async function nextToWords(label,anchor=null){
     await page.waitForTimeout(50);
-    const bar=await page.locator('#transcriptSelection').boundingBox(),area=await page.locator('#transcriptText').boundingBox();
+    const bar=await page.locator('#transcriptSelection').boundingBox(),area=await page.locator('.panel[data-panel=text]').boundingBox();
     const words=await page.locator(anchor??'#transcriptText .selected').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};}));
     assert.ok(words.length,`${label}: words are selected`);
     const top=Math.min(...words.map(r=>r.top)),bottom=Math.max(...words.map(r=>r.bottom));
     const below=bar.y-bottom,above=top-(bar.y+bar.height);
     assert.ok((below>=0&&below<=80)||(above>=0&&above<=80),`${label}: the bar is right next to the words (gap below ${below}, above ${above}).`);
-    assert.ok(bar.y>=area.y-1&&bar.y+bar.height<=await page.evaluate(()=>innerHeight)+1,`${label}: the bar never goes above the transcript or off screen.`);
+    assert.ok(bar.y>=area.y-1&&bar.y+bar.height<=await page.evaluate(()=>innerHeight)+1,`${label}: the bar never goes above the Text panel or off screen.`);
     assert.ok(bar.x>=0&&bar.x+bar.width<=await page.evaluate(()=>innerWidth)+1,`${label}: the bar stays on screen.`);
   }
 
@@ -382,7 +382,8 @@ try{
   async function switchShots(size){
     for(const [state,label] of [['true','on'],['false','off']]){
       if(await cuts.getAttribute('aria-checked')!==state)await cuts.click();
-      await page.waitForTimeout(300);await page.locator('#player').screenshot({path:`data/test-artifacts/cuts-switch-${size}-${label}.png`});
+      await page.waitForTimeout(300); // Fixed wait: the picture is evidence only, and the switch slides for a moment.
+      await page.locator('.panel[data-panel=timeline]').screenshot({path:`data/test-artifacts/cuts-switch-${size}-${label}.png`});
     }
     if(await cuts.getAttribute('aria-checked')!=='true')await cuts.click();
   }

@@ -35,7 +35,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   }
   function draw(){
     if(!visible)return;const w=wrap.clientWidth;if(!w)return;
-    const h=82,dpr=Math.min(2,devicePixelRatio||1);if(canvas.width!==Math.round(w*dpr)||canvas.height!==h*dpr){canvas.width=Math.round(w*dpr);canvas.height=h*dpr;}
+    const h=Math.max(82,wrap.clientHeight),band=h-32,middle=band/2+15,tallest=h-38,dpr=Math.min(2,devicePixelRatio||1);if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
     if(!drag)view=zoomView??(range?waveformWindow(duration||1,at,range,spanMs):{startMs:0,endMs:duration||1});
     canvas.dataset.startMs=String(view.startMs);canvas.dataset.endMs=String(view.endMs);
@@ -43,10 +43,10 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
     const preset=[4,8,16,32].find(n=>Math.abs(size-n*1000)<1);
     custom.textContent=size<1000?(size/1000).toFixed(2)+' s':(size/1000).toFixed(1)+' s';
     zoom.value=!zoomed()?'fit':preset?String(preset):'custom';
-    ctx.fillStyle='#353340';ctx.fillRect(0,40,w,1);
+    ctx.fillStyle='#353340';ctx.fillRect(0,middle,w,1);
     // Cut stretches sit on a darker band with dimmed bars; the selection is one band with bright edges and bright bars.
-    for(const [a,b] of removed){ctx.fillStyle='#121118';ctx.fillRect(x(a,w),17,x(b,w)-x(a,w),50);}
-    if(range){const a=x(range.startMs,w),b=x(range.endMs,w);ctx.fillStyle='rgba(98,93,245,0.32)';ctx.fillRect(a,17,b-a,50);ctx.fillStyle='#8f8bff';ctx.fillRect(a,17,1,50);ctx.fillRect(b-1,17,1,50);}
+    for(const [a,b] of removed){ctx.fillStyle='#121118';ctx.fillRect(x(a,w),17,x(b,w)-x(a,w),band);}
+    if(range){const a=x(range.startMs,w),b=x(range.endMs,w);ctx.fillStyle='rgba(98,93,245,0.32)';ctx.fillRect(a,17,b-a,band);ctx.fillStyle='#8f8bff';ctx.fillRect(a,17,1,band);ctx.fillRect(b-1,17,1,band);}
     if(peaks){
       let cut=0;
       for(let px=0;px<w;px+=2){
@@ -56,12 +56,12 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
         let peak=0;for(let j=a;j<b;j++)peak=Math.max(peak,peaks[j]);
         while(cut<removed.length&&removed[cut][1]<=ms)cut++;
         ctx.fillStyle=range&&ms>=range.startMs&&ms<range.endMs?'#ecebff':cut<removed.length&&ms>=removed[cut][0]?'#4a4756':'#b3adc9';
-        const height=Math.max(1,Math.min(44,peak/peakMax*44));ctx.fillRect(px,41-height/2,1.5,height);
+        const height=Math.max(1,Math.min(tallest,peak/peakMax*tallest));ctx.fillRect(px,middle+1-height/2,1.5,height);
       }
     }
     ctx.fillStyle='#b1a9c6';ctx.font='10px monospace';
     for(let i=0;i<=4;i++){const p=i*w/4;ctx.textAlign=i===0?'left':i===4?'right':'center';ctx.fillText(stamp(view.startMs+(view.endMs-view.startMs)*i/4),p,12);}
-    if(at>=view.startMs&&at<=view.endMs){ctx.fillStyle='#fff';ctx.fillRect(x(at,w),17,1.5,50);}
+    if(at>=view.startMs&&at<=view.endMs){ctx.fillStyle='#fff';ctx.fillRect(x(at,w),17,1.5,band);}
     for(const node of [canvas,overview]){node.setAttribute('aria-valuemin','0');node.setAttribute('aria-valuemax',String(duration/1000));node.setAttribute('aria-valuenow',String(at/1000));node.setAttribute('aria-valuetext',stamp(at));}
     overviewWrap.hidden=!range&&!zoomed();
     positionPins();
