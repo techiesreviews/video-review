@@ -5,7 +5,7 @@
 //   stack   {tabs:[key], active:key}
 export const PANELS=['video','timeline','text','comments'];
 
-const MIN={row:120,col:72}; // px: the smallest a panel gets when a seam is dragged
+const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
 const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
 const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
 const OUTER_SHARE=.3;
@@ -73,6 +73,21 @@ function least(node,dir,hidden) {
   return node.dir===dir?sum(parts):Math.max(...parts);
 }
 
+/** Whether every panel gets its least size in a dock of w by h pixels. */
+const fits=({root,hidden},w,h)=>least(root,'row',hidden)<=w&&least(root,'col',hidden)<=h;
+
+/** `room` pixels divided by share, each part at least its own least; without room for that, divided by those leasts. */
+function divide(room,shares,leasts) {
+  if(sum(leasts)>room)return leasts.map(size=>room*size/sum(leasts));
+  const held=shares.map(()=>false);
+  for(;;){
+    const free=room-sum(leasts.filter((_,i)=>held[i])),total=sum(shares.filter((_,i)=>!held[i]));
+    const sizes=shares.map((share,i)=>held[i]?leasts[i]:free*share/total),short=sizes.map((size,i)=>!held[i]&&size<leasts[i]);
+    if(!short.includes(true))return sizes;
+    short.forEach((is,i)=>{held[i]||=is;});
+  }
+}
+
 /** Every panel's, stack's and seam's place in a dock of w by h pixels, on whole pixels and without gaps. */
 export function arrange({root,hidden},w,h) {
   const panels={},stacks=[],seams=[];
@@ -84,15 +99,16 @@ export function arrange({root,hidden},w,h) {
     }
     const row=node.dir==='row',start=row?box.x:box.y,room=row?box.w:box.h;
     const drawn=node.children.map((child,i)=>({child,i})).filter(({child})=>stacksOf(child).some(part=>front(part,hidden)));
-    const total=sum(drawn.map(({i})=>node.sizes[i]));
-    let share=0,from=start,before=null;
-    const keys=[];
-    for(const {child,i} of drawn){
-      share+=node.sizes[i];
-      const to=start+Math.round(room*share/total),size=to-from;
+    const leasts=drawn.map(({child})=>least(child,node.dir,hidden)),sizes=divide(room,drawn.map(({i})=>node.sizes[i]),leasts);
+    let end=0,from=start,before=null;
+    const keys=[],parts=[];
+    for(const [at,{child,i}] of drawn.entries()){
+      end+=sizes[at];
+      const to=start+Math.round(end),size=to-from;
+      parts.push({i,size});
       const part=row?{...box,x:from,w:size}:{...box,y:from,h:size},inside=place(child,part,[...path,i]);
-      if(before)seams.push({path,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
-        leastBefore:least(node.children[before.i],node.dir,hidden),leastAfter:least(child,node.dir,hidden),
+      if(before)seams.push({path,parts,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
+        leastBefore:leasts[at-1],leastAfter:leasts[at],
         ...(row?{x:from,y:box.y,w:0,h:box.h}:{x:box.x,y:from,w:box.w,h:0})});
       before={i,size,keys:inside};from=to;keys.push(...inside);
     }
@@ -109,8 +125,10 @@ export function resize(layout,seam,delta) {
   const size=clamp(seam.before+delta,low,high);
   const change=(node,path)=>{
     if(path.length)return {...node,children:node.children.map((child,i)=>i===path[0]?change(child,path.slice(1)):child)};
-    const both=node.sizes[seam.i]+node.sizes[seam.j],sizes=[...node.sizes];
-    sizes[seam.i]=both*size/room;sizes[seam.j]=both-sizes[seam.i];
+    // From the sizes on screen: a panel held at its least size is drawn larger than its share.
+    const sizes=[...node.sizes],scale=sum(seam.parts.map(({i})=>node.sizes[i]))/sum(seam.parts.map(part=>part.size));
+    for(const part of seam.parts)sizes[part.i]=scale*part.size;
+    sizes[seam.i]=scale*size;sizes[seam.j]=scale*(room-size);
     return {...node,sizes};
   };
   return {...layout,root:change(layout.root,seam.path)};
@@ -121,7 +139,8 @@ const shape=({root,hidden})=>{
   const name=node=>node.tabs?node.tabs.join('+'):`${node.dir}(${node.children.map(name).join()})`;
   return name(tidy(without(root,hidden)));
 };
-const useful=(layout,key,target)=>shape(drop(layout,key,target))===shape(layout)?null:target;
+/** The target, or null when the panel is there already or the dock has no room for it there. */
+const useful=(layout,key,target,w,h)=>{const next=drop(layout,key,target);return shape(next)===shape(layout)||!fits(next,w,h)?null:target;};
 
 /** Where a panel lands when it is let go at x,y: {key,side}, {root:true,side}, or null for "back where it was". */
 export function pointerTarget(layout,key,x,y,w,h) {
@@ -129,12 +148,13 @@ export function pointerTarget(layout,key,x,y,w,h) {
   const nearest=(box)=>Object.entries({left:x-box.x,right:box.x+box.w-x,top:y-box.y,bottom:box.y+box.h-y});
   const closest=list=>list.reduce((best,item)=>item[1]<best[1]?item:best);
   const [outer,distance]=closest(nearest({x:0,y:0,w,h}));
-  if(distance<OUTER)return visible(layout).length>1?useful(layout,key,{root:true,side:outer}):null;
+  if(distance<OUTER)return visible(layout).length>1?useful(layout,key,{root:true,side:outer},w,h):null;
   const under=arrange(layout,w,h).stacks.find(box=>x>=box.x&&x<=box.x+box.w&&y>=box.y&&y<=box.y+box.h);
   const other=under.tabs.find(tab=>tab!==key);
   if(!other)return null;
   const [side,near]=closest(nearest(under).map(([name,px])=>[name,px/(dirOf(name)==='row'?under.w:under.h)]));
-  if(near<NEAR)return useful(layout,key,{key:other,side});
+  const beside={key:other,side};
+  if(near<NEAR&&fits(drop(layout,key,beside),w,h))return useful(layout,key,beside,w,h);
   return under.tabs.includes(key)?null:{key:other,side:'tab'};
 }
 
@@ -142,14 +162,14 @@ export function pointerTarget(layout,key,x,y,w,h) {
 export function keyTarget(layout,key,side,w,h) {
   const {stacks}=arrange(layout,w,h),own=stacks.find(({tabs})=>tabs.includes(key));
   const mate=own.tabs.find(tab=>tab!==key);
-  if(mate)return {key:mate,side};
+  if(mate)return useful(layout,key,{key:mate,side},w,h);
   const row=dirOf(side)==='row',away=box=>isBefore(side)
     ?(row?own.x-box.x-box.w:own.y-box.y-box.h)
     :(row?box.x-own.x-own.w:box.y-own.y-own.h);
   const shared=box=>row?Math.min(own.y+own.h,box.y+box.h)-Math.max(own.y,box.y):Math.min(own.x+own.w,box.x+box.w)-Math.max(own.x,box.x);
   const [neighbour]=stacks.filter(box=>box!==own&&away(box)>=0&&shared(box)>0).sort((a,b)=>away(a)-away(b)||shared(b)-shared(a));
   if(neighbour)return {key:neighbour.active,side:'tab'};
-  return visible(layout).length>1?useful(layout,key,{root:true,side}):null;
+  return visible(layout).length>1?useful(layout,key,{root:true,side},w,h):null;
 }
 
 /** Whether two layouts are the same arrangement: places, hidden panels, and sizes to the percent. Which tab is in front does not count. */

@@ -152,8 +152,17 @@ try{
   assert.equal(await page.locator('.transcript-word.removed-word').count(),0,'Delete does not cut words nobody can see.');
   assert.equal(await page.locator('#transcriptSelection').isVisible(),false,'The edit bar leaves with the text.');
 
+  // Ctrl+Z does not bring back a cut nobody can see either; with the text on screen it does.
+  await page.locator('#resetLayout').click();await settled(page,'#dock');
+  await page.locator('.transcript-word').nth(8).click();await page.keyboard.press('Delete');await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===1);
+  await page.locator('#panelsBtn').click();await page.locator('#panelsMenu button',{hasText:'Text'}).click();await page.keyboard.press('Escape');
+  await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300); // Fixed wait: nothing may happen here, so there is nothing to wait for.
+  assert.equal(await page.locator('.transcript-word.removed-word').count(),1,'Ctrl+Z leaves a cut in hidden text alone.');
+  await page.locator('#resetLayout').click();await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('Control+z');await page.waitForFunction(()=>!document.querySelector('.transcript-word.removed-word'));
+
   // C brings the comments on screen, from hidden and from behind another tab.
-  await page.locator('#resetLayout').click();await page.locator(panel('comments')).hover();await page.locator(panel('comments')+' .panel-close').click();await settled(page,'#dock');
+  await page.locator(panel('comments')).hover();await page.locator(panel('comments')+' .panel-close').click();await settled(page,'#dock');
   await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('c');
   assert.ok((await onScreen(page)).includes('comments'));assert.equal(await page.evaluate(()=>document.activeElement.id),'noteText');
   await page.locator('#noteText').fill('Written after the panel came back');await page.locator('#saveNote').click();await page.waitForFunction(()=>document.querySelector('#sidePanel').textContent.includes('Written after the panel came back'));
@@ -212,8 +221,21 @@ try{
   {const text=await small.locator('#transcriptText').boundingBox();assert.ok(text.height>=40,`The words keep ${Math.round(text.height)} px.`);}
   await reachable(small,['.transcript-word[data-index="7"]','#undoTranscriptCut'],'can be reached on a small phone.');
   await small.locator('#undoTranscriptCut').tap();await small.waitForFunction(()=>!document.querySelector('.transcript-word.removed-word'));
+  // With the keyboard open the edit bar moves up into what is left of the screen.
+  await small.locator('.transcript-word').nth(2).tap();await settled(small,'#dock');
+  await small.evaluate(()=>{const view=window.visualViewport;Object.defineProperty(view,'height',{configurable:true,get:()=>300});Object.defineProperty(view,'offsetTop',{configurable:true,get:()=>0});view.dispatchEvent(new Event('resize'));});
+  await settled(small,'#dock');
+  {const bar=await small.locator('#transcriptSelection').boundingBox();assert.ok(bar.y>=0&&bar.y+bar.height<=300,`The edit bar is above the keyboard (${Math.round(bar.y)} to ${Math.round(bar.y+bar.height)}).`);}
+  await small.evaluate(()=>{delete window.visualViewport.height;delete window.visualViewport.offsetTop;window.visualViewport.dispatchEvent(new Event('resize'));});await small.keyboard.press('Escape');
   // The Panels menu stays on this narrow screen next to a long version name and the agent button.
-  await small.evaluate(()=>{const label=document.querySelector('#libraryLabel');label.textContent='最終版のとても長いバージョン名';document.querySelector('#agentBtn').hidden=false;document.querySelector('#agentBtn').className='ghost live';document.querySelector('#agentLabel').textContent='Claude connected';});
+  await small.evaluate(()=>{const label=document.querySelector('#libraryLabel');label.textContent='最終版のとても長いバージョン名';document.querySelector('#videoTitle').textContent='A walkthrough of the settings';document.querySelector('#agentBtn').hidden=false;document.querySelector('#agentBtn').className='ghost live';document.querySelector('#agentLabel').textContent='Claude connected';});
+  for(const [width,least] of [[320,70],[360,100],[390,60]]){
+    await small.setViewportSize({width,height:568});
+    const name=await small.locator('#videoTitle').boundingBox(),more=await small.locator('#moreBtn').boundingBox();
+    assert.ok(name.width>=least,`The video's name has ${Math.round(name.width)} px at ${width}.`);
+    assert.ok(more.x+more.width<=width,`The whole bar fits at ${width}.`);
+  }
+  await small.setViewportSize({width:320,height:568});
   await small.locator('#panelsBtn').tap();
   await reachable(small,[1,2,3,4].map(n=>`#panelsMenu button:nth-child(${n})`),'is on the screen.');
 
@@ -241,8 +263,43 @@ try{
     assert.ok(gap>=-1&&gap<60,`The edit bar stays beside its word (${Math.round(gap)} px).`);}
   await middle.keyboard.press('Escape');await middle.locator('#resetLayout').click();
 
-  // A window that crosses the phone width while a line is held: each layout stays what it was.
   const saved=()=>middle.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')));
+  const menu=async name=>{await middle.locator('#panelsBtn').click();await middle.locator('#panelsMenu button',{hasText:name}).click();await middle.keyboard.press('Escape');};
+  // Listening without the video: a question in its panel brings it up for a moment, and changes meanwhile do not save it as shown.
+  await menu('Video');await middle.route('**/api/videos',route=>route.fulfill({json:[]}));await middle.reload();await middle.waitForFunction(()=>!document.querySelector('#gate').hidden);
+  assert.deepEqual(await onScreen(middle),['video','timeline','text','comments'],'The question is on screen.');
+  await menu('Comments');assert.deepEqual(await onScreen(middle),['video','timeline','text'],'The question stays while another panel goes.');
+  assert.deepEqual((await saved()).wide.hidden.sort(),['comments','video']);
+  await middle.unroute('**/api/videos');await middle.reload();await ready(middle);
+  assert.deepEqual(await onScreen(middle),['timeline','text'],'The video is still hidden afterwards.');
+  await middle.locator('#resetLayout').click();
+
+  // Theater belongs to the wide window: another tab on a phone-sized window leaves it on.
+  await middle.evaluate(()=>document.activeElement.blur());await middle.locator('#settingsBtn').click();await middle.locator('#theaterItem').click();await middle.keyboard.press('Escape');
+  assert.deepEqual(await onScreen(middle),['video','timeline']);
+  await middle.setViewportSize({width:390,height:860});await middle.locator(tab('comments')).click();assert.deepEqual(await onScreen(middle),['video','timeline','comments']);await middle.locator(tab('text')).click();
+  await middle.setViewportSize({width:1280,height:860});assert.deepEqual(await onScreen(middle),['video','timeline'],'Theater is still on.');
+  await middle.locator('#resetLayout').click();assert.deepEqual(await onScreen(middle),['video','timeline','text','comments']);
+
+  // A timeline of a two-hour video, from its narrowest up: the times above the waveform never touch each other.
+  const long=await (await browser.newContext({viewport:{width:1280,height:860}})).newPage();long.on('pageerror',error=>errors.push(error.message));
+  await long.route('**/api/videos',route=>route.fulfill({json:[{id:'panels',title:'Panels test',label:'cut v2',path:media,fps:30,durationMs:7200000}]}));
+  await long.addInitScript(()=>{
+    const {fillText,clearRect}=CanvasRenderingContext2D.prototype,times=window.times={};
+    CanvasRenderingContext2D.prototype.clearRect=function(...args){times[this.canvas.id]=[];return clearRect.apply(this,args);};
+    CanvasRenderingContext2D.prototype.fillText=function(text,x,y){const w=this.measureText(text).width,start=x-(this.textAlign==='right'?w:this.textAlign==='center'?w/2:0);(times[this.canvas.id]||=[]).push({text,start,end:start+w});return fillText.call(this,text,x,y);};
+  });
+  await long.goto(base);await long.waitForSelector('.transcript-word');
+  for(const [share,count] of [[.01,1],[.16,2],[.28,3],[.6,5]]){
+    await long.evaluate(part=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root:{dir:'row',sizes:[1-part,part],children:[{tabs:['video','text','comments'],active:'text'},{tabs:['timeline'],active:'timeline'}]},hidden:[]}})),share);
+    await long.reload();await long.waitForSelector('.transcript-word');await settled(long,'#dock');
+    const {times,wide}=await long.evaluate(()=>({times:window.times.waveformCanvas,wide:document.querySelector('#waveformWrap').clientWidth}));
+    assert.equal(times.length,count,`${count} times on ${wide} px: ${times.map(time=>time.text)}`);
+    times.forEach((time,at)=>assert.ok(time.start>=-1&&time.end<=wide+1&&(!at||time.start>=times[at-1].end+4),`"${time.text}" is whole and apart on ${wide} px.`));
+  }
+  await long.close();
+
+  // A window that crosses the phone width while a line is held: each layout stays what it was.
   await middle.locator(line).focus();await middle.keyboard.press('ArrowLeft');
   const kept=await saved();
   {const seam=await settled(middle,line);await middle.mouse.move(seam.x,seam.y+300);await middle.mouse.down();await middle.mouse.move(seam.x-120,seam.y+300,{steps:4});

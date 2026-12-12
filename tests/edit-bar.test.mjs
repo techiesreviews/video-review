@@ -124,6 +124,16 @@ test('with the selected words scrolled away, the bar leaves the few lines of a l
   const tall={...gone,end:1100,seenEnd:1200};
   assert.equal(barSpotOffWords(tall).y,barSpot({...tall,vh:1100}).y,'a taller panel keeps the bar in the words area');
 });
+test('a phone keyboard over the Text panel pushes the whole bar up into what is seen',()=>{
+  // A 390 by 844 phone: the words area is 589 to 767, and with the keyboard open the screen ends at 544.
+  const word=box(600,120,20,25),phone={first:word,last:word,w:374,h:81,top:589,vw:390,line:32,end:544,panelTop:540,seenTop:0};
+  const {y}=barSpotOffWords({...phone,seenEnd:544});
+  assert.ok(y>=0&&y+81<=544,`the whole bar is in sight (${y})`);
+  // Scrolled down by the browser: what is seen then starts lower.
+  const moved=barSpotOffWords({...phone,end:700,seenTop:300,seenEnd:700}).y;
+  assert.ok(moved>=300&&moved+81<=700,`also in a scrolled screen (${moved})`);
+  assert.equal(barSpotOffWords({...phone,seenTop:500,seenEnd:544}).y,500,'with less room than the bar is high, its top stays in sight');
+});
 // Deleted words stay in the transcript, marked; a selection of only deleted words can be brought back.
 const edits=[{id:'e1',wordIds:['b','c'],kind:'words'},{id:'e2',wordIds:[],kind:'pause'},{id:'e3',wordIds:['e'],kind:'words'}];
 test('deletedIds lists every deleted word once',()=>{
