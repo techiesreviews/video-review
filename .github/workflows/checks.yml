@@ -1,6 +1,6 @@
 # The unit tests on every pull request and on every push to dev
 # (`bash scripts/agents/run-tests.sh` runs the same files locally).
-# Python and Node tests only: no npm install, no secrets, no deploy, nothing published.
+# Only a tested push to dev can update the preview. Pull requests get no secrets.
 # Python is the one on the ubuntu-latest image on purpose; Node is pinned to 24.
 name: checks
 on:
@@ -22,3 +22,44 @@ jobs:
         with:
           node-version: 24
       - run: bash scripts/agents/run-tests.sh
+
+  preview:
+    needs: unit
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require preview credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=()
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then missing+=(CLOUDFLARE_API_TOKEN); fi
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then missing+=(CLOUDFLARE_ACCOUNT_ID); fi
+          if (( ${#missing[@]} )); then
+            echo "::error::Preview unchanged. Missing GitHub Actions secrets: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --prefix "$RUNNER_TEMP/cli" wrangler@4.173.1
+      - name: Refuse to replace a newer preview on a rerun
+        run: |
+          tip=$(git ls-remote --exit-code origin refs/heads/dev | cut -f1)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "::error::Preview unchanged. This commit is no longer the tip of dev."
+            exit 1
+          fi
+      - name: Deploy Video Review preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: '"$RUNNER_TEMP/cli/node_modules/.bin/wrangler" deploy --env preview --message "$GITHUB_SHA"'
+      - name: Check the published page
+        run: node scripts/preview.mjs check "$GITHUB_SHA"
