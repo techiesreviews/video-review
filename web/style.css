@@ -12,6 +12,7 @@ kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 
 header{height:72px;flex:none;display:flex;align-items:center;gap:16px;padding:0 28px;background:var(--surface);border-bottom:1px solid var(--line)}
 .brandmark{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:var(--brand);color:#2b1d14;font-weight:700;font-size:21px;letter-spacing:-2px;padding-right:2px;text-decoration:none;flex:none}
 .title-block{min-width:0;flex:1}h1{margin:0;font-size:19px;font-weight:600;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.preview-version{display:block;color:var(--muted);font:500 11px/1.2 var(--mono);white-space:nowrap}
 .subtitle{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
 .subtitle select{border:0;background:none;padding:0 2px;color:var(--muted);max-width:340px;cursor:pointer}.subtitle select:hover{color:var(--text)}
 #saveState:not(:empty)::before{content:'·';margin-right:8px}
