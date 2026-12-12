@@ -197,6 +197,5 @@ _Avoid_: DaVinci, NLE, the editor
 ## Flagged ambiguities
 
 - **Version** and a render of review fixes: docs/words.md says "a new render is a new version", while the app and the README keep a replacement render as the same version, so its comments stay with it. Lex's TOOLS-580 answer settles that a new version takes the open comments with it, but not whether a render of review fixes is a new version; until he says, follow the app and the README.
-- **Marker** and **pin**: Lex calls the mark of a comment on the timeline a marker; the screens and docs/words.md still say pin. Change them together when the marker starts showing who wrote it.
 - **Timeline**: Lex uses it for Video Review's seek bar, and the word also names the Resolve timeline. Say "the Resolve timeline" for Resolve's.
-- The Versions list, labels, annotations, the filmstrip and markers that show who wrote them are Lex's words for things TOOLS-580 plans; they are not on screen yet. Moving open comments to a new version is planned the same way; the app does not do it yet.
+- The Versions list, annotations and the filmstrip are Lex's words for things TOOLS-580 plans; they are not on screen yet. Moving open comments to a new version is planned the same way; the app does not do it yet.

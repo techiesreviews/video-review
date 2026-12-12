@@ -90,7 +90,7 @@ not touched. These controls let you hear and feel the result first.
   It works from the keyboard (Space or Enter) and takes effect while playing. **Play whole cut** switches it on.
   **Hear cut** always skips the range you are trying. The words you removed stay struck through in the transcript
   either way.
-- The timecodes, seek bar, comment times and pins all use the review file's own clock, which is not the
+- The timecodes, seek bar, comment times and markers all use the review file's own clock, which is not the
   original recording's. Comments are always saved in that time.
 - With Web Audio available, every join is faded for 15 ms out and back in, like the native audio fades in the
   Resolve cut. It applies to
@@ -107,7 +107,7 @@ a lot. The measurements are in [`docs/agents/evidence/browser-cut-preview.md`](a
 ## Ask the agent to change something
 
 Select words or a pause, choose **Ask agent**, write what should change, and choose **Send to agent**. For a single
-moment or a range with no words selected, write in the comment box and choose **Ask agent** instead of Comment.
+moment or a range with no words selected, write in the comment box, open the time chip and choose **Ask agent**.
 The request appears in the comment list marked **For agent**, with its quote and frames. You can edit, reply to or
 delete it like any comment. Nothing changes until your connected agent acts on it.
 
