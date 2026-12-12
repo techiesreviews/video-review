@@ -56,11 +56,12 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     if(needed===key)needed=null;
     change(hide(saved(),key));
   }
-  function showPanel(key) {
-    const next=show(saved(),key);
-    if(needed&&!shown(show(next,needed)).includes(key))needed=null; // asked for from behind the needed panel
+  /** Change the layout with `key` in front, also where the needed panel would cover it. */
+  function bringUp(key,next) {
+    if(needed&&!shown(show(next,needed)).includes(key))needed=null;
     change(next);
   }
+  const showPanel=key=>bringUp(key,show(saved(),key));
   function leaveFocus() {
     if(fullScreen()){leaving=true;document.exitFullscreen().catch(()=>{leaving=false;draw();});}
     if(theater&&!narrow.matches)leaveTheater();
@@ -187,7 +188,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     follow(event,move,done=>{
       hint.hidden=ghost.hidden=true;
       document.body.classList.remove('moving-panel');event.target.classList.remove('lifted');
-      if(done&&target)change(drop(saved(),key,target));
+      if(done&&target)bringUp(key,drop(saved(),key,target));
     });
   }
   function dragSeam(event,seam) {
@@ -222,7 +223,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     if(tab&&event.shiftKey){
       event.preventDefault();
       const target=keyTarget(layout(),tab,side,dock.clientWidth,dock.clientHeight);
-      if(target){change(drop(saved(),tab,target));focusTab(tab);}
+      if(target){bringUp(tab,drop(saved(),tab,target));focusTab(tab);}
     }else if(tab){
       const list=drawn.stacks.find(({tabs})=>tabs.includes(tab)).tabs;
       if(!row||list.length===1)return;

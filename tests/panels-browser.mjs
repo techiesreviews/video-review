@@ -196,11 +196,11 @@ try{
   await phone.setViewportSize({width:1200,height:800});assert.deepEqual(await onScreen(phone),['video','timeline','text','comments']);
 
   /** Every given control lies on the screen and a press in its middle lands on it. */
-  const reachable=async(page,selectors,message)=>{
+  const reachable=async(page,selectors,message,end=Infinity)=>{
     for(const selector of selectors){
       await page.locator(selector).scrollIntoViewIfNeeded();
-      const seen=await page.locator(selector).evaluate(node=>{const b=node.getBoundingClientRect(),at=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return {whole:b.width>0&&b.height>0&&b.x>=0&&b.y>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,hit:node===at||node.contains(at),height:b.height};});
-      assert.ok(seen.whole&&seen.hit,`${selector} ${message} ${JSON.stringify(seen)}`);
+      const seen=await page.locator(selector).evaluate(node=>{const b=node.getBoundingClientRect(),at=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return {whole:b.width>0&&b.height>0&&b.x>=0&&b.y>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,hit:node===at||node.contains(at),height:b.height,bottom:b.bottom};});
+      assert.ok(seen.whole&&seen.hit&&seen.bottom<=end,`${selector} ${message} ${JSON.stringify(seen)}`);
     }
   };
   const selectedWord=page=>page.locator('.transcript-word.selected').first().boundingBox();
@@ -226,6 +226,7 @@ try{
   await small.evaluate(()=>{const view=window.visualViewport;Object.defineProperty(view,'height',{configurable:true,get:()=>300});Object.defineProperty(view,'offsetTop',{configurable:true,get:()=>0});view.dispatchEvent(new Event('resize'));});
   await settled(small,'#dock');
   {const bar=await small.locator('#transcriptSelection').boundingBox();assert.ok(bar.y>=0&&bar.y+bar.height<=300,`The edit bar is above the keyboard (${Math.round(bar.y)} to ${Math.round(bar.y+bar.height)}).`);}
+  await reachable(small,['.bar-delete','#transcriptNote','#clearTranscriptSelection'],'can be pressed above the keyboard.',300);
   await small.evaluate(()=>{delete window.visualViewport.height;delete window.visualViewport.offsetTop;window.visualViewport.dispatchEvent(new Event('resize'));});await small.keyboard.press('Escape');
   // The Panels menu stays on this narrow screen next to a long version name and the agent button.
   await small.evaluate(()=>{const label=document.querySelector('#libraryLabel');label.textContent='最終版のとても長いバージョン名';document.querySelector('#videoTitle').textContent='A walkthrough of the settings';document.querySelector('#agentBtn').hidden=false;document.querySelector('#agentBtn').className='ghost live';document.querySelector('#agentLabel').textContent='Claude connected';});
@@ -273,6 +274,31 @@ try{
   await middle.unroute('**/api/videos');await middle.reload();await ready(middle);
   assert.deepEqual(await onScreen(middle),['timeline','text'],'The video is still hidden afterwards.');
   await middle.locator('#resetLayout').click();
+  // A panel moved onto the question comes in front of it, with the mouse and with the keyboard.
+  for(const move of [()=>drag(middle,'comments','video',.5,.5),async()=>{await middle.locator(tab('comments')).focus();await middle.keyboard.press('Shift+ArrowLeft');}]){
+    await menu('Video');await middle.route('**/api/videos',route=>route.fulfill({json:[]}));await middle.reload();await middle.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    assert.deepEqual(await onScreen(middle),['video','timeline','text','comments']);await move();
+    assert.deepEqual(await onScreen(middle),['timeline','text','comments'],'The moved panel is in front of the question.');
+    assert.equal(await middle.locator(tab('comments')).getAttribute('aria-selected'),'true');
+    await middle.unroute('**/api/videos');await middle.reload();await ready(middle);
+    assert.deepEqual(await onScreen(middle),['timeline','text','comments'],'The video is still hidden after the move.');
+    assert.deepEqual((await saved()).wide.hidden,['video']);await middle.locator('#resetLayout').click();
+  }
+  // Two versions with one title: the library marks the open one, also where the top bar has no room for its name.
+  {const twins=await (await browser.newContext({viewport:{width:320,height:568}})).newPage();twins.on('pageerror',error=>errors.push(error.message));
+    const version=(id,label)=>({id,title:'Panels test',label,path:media,fps:30,durationMs});
+    await twins.route('**/api/videos',route=>route.fulfill({json:[version('panels','cut v2'),version('panels-3','cut v3')]}));
+    await twins.route('**/api/library/search*',route=>route.fulfill({json:[version('panels','cut v2'),version('panels-3','cut v3')]}));
+    await twins.goto(base);await ready(twins);
+    const marked=twins.locator('.library-open[aria-current=true] small');
+    for(const label of ['cut v3','cut v2']){
+      await twins.locator('#libraryBtn').click();await twins.locator('.library-open',{hasText:label}).click();
+      await twins.locator('#libraryBtn').click();await twins.locator('.library-open').nth(1).waitFor();
+      // In one step: the list is drawn again when it opens.
+      assert.deepEqual(await marked.evaluateAll(list=>list.map(node=>[getComputedStyle(node,'::before').content.includes('✓'),node.innerText])),[[true,label]]);
+      await twins.keyboard.press('Escape');
+    }
+    await twins.close();}
 
   // Theater belongs to the wide window: another tab on a phone-sized window leaves it on.
   await middle.evaluate(()=>document.activeElement.blur());await middle.locator('#settingsBtn').click();await middle.locator('#theaterItem').click();await middle.keyboard.press('Escape');
@@ -289,10 +315,12 @@ try{
     CanvasRenderingContext2D.prototype.clearRect=function(...args){times[this.canvas.id]=[];return clearRect.apply(this,args);};
     CanvasRenderingContext2D.prototype.fillText=function(text,x,y){const w=this.measureText(text).width,start=x-(this.textAlign==='right'?w:this.textAlign==='center'?w/2:0);(times[this.canvas.id]||=[]).push({text,start,end:start+w});return fillText.call(this,text,x,y);};
   });
-  await long.goto(base);await long.waitForSelector('.transcript-word');
+  // The recording is shorter than two hours, so the Video panel may ask for another and cover the words: wait for the timeline itself.
+  const twoHours=()=>long.waitForFunction(()=>document.querySelector('#waveformCanvas').dataset.endMs==='7200000');
+  await long.goto(base);await twoHours();
   for(const [share,count] of [[.01,1],[.16,2],[.28,3],[.6,5]]){
     await long.evaluate(part=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root:{dir:'row',sizes:[1-part,part],children:[{tabs:['video','text','comments'],active:'text'},{tabs:['timeline'],active:'timeline'}]},hidden:[]}})),share);
-    await long.reload();await long.waitForSelector('.transcript-word');await settled(long,'#dock');
+    await long.reload();await twoHours();await settled(long,'#dock');
     const {times,wide}=await long.evaluate(()=>({times:window.times.waveformCanvas,wide:document.querySelector('#waveformWrap').clientWidth}));
     assert.equal(times.length,count,`${count} times on ${wide} px: ${times.map(time=>time.text)}`);
     times.forEach((time,at)=>assert.ok(time.start>=-1&&time.end<=wide+1&&(!at||time.start>=times[at-1].end+4),`"${time.text}" is whole and apart on ${wide} px.`));
