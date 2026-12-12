@@ -6,6 +6,7 @@
 export const PANELS=['video','timeline','text','comments'];
 
 const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
+const PLAYABLE=88;          // px: the same for Video's height: its name bar and a Play button, 44 each under a finger
 const ASKING=264;           // px: the height a panel with a question in it gets, so the words and the button fit
 const READABLE={height:120,narrow:360,tall:200}; // px: a question can still be read and answered from this height; a narrow one, with its button below the words, from `tall`
 const NAME=44,LINE=52;      // px: the width of one name under a finger, and the rest of a name bar with the place of a line in it
@@ -75,14 +76,14 @@ function least(node,dir,layout,asking=ASKING) {
     const key=front(node,layout.hidden);
     if(!key)return 0;
     if(dir==='row')return Math.max(MIN.row,LINE+NAME*node.tabs.filter(tab=>!layout.hidden.includes(tab)).length);
-    return key===layout.asking?asking:MIN.col;
+    return Math.max(key==='video'?PLAYABLE:MIN.col,key===layout.asking?asking:0);
   }
   const parts=node.children.map(child=>least(child,dir,layout,asking));
   return node.dir===dir?sum(parts):Math.max(...parts);
 }
 
 /** Whether every panel gets its least size in a dock of w by h pixels, and a question in one can still be answered. */
-const fits=(layout,w,h)=>least(layout.root,'row',layout)<=w&&least(layout.root,'col',layout,MIN.col)<=h&&!crowded(layout,w,h);
+const fits=(layout,w,h)=>least(layout.root,'row',layout)<=w&&least(layout.root,'col',layout,0)<=h&&!crowded(layout,w,h);
 
 /** `room` pixels divided by share, each part at least its own least; without room for that, divided by those leasts. */
 function divide(room,shares,leasts) {
@@ -100,7 +101,7 @@ function divide(room,shares,leasts) {
 export function arrange(layout,w,h) {
   const {root,hidden}=layout,panels={},stacks=[],seams=[];
   // In a low dock the question gives up height first, so the other panels keep their least; its words scroll.
-  const asking=Math.max(MIN.col,ASKING-Math.max(0,least(root,'col',layout)-h));
+  const asking=ASKING-Math.max(0,least(root,'col',layout)-h);
   const place=(node,box,path)=>{
     if(node.tabs){
       const active=front(node,hidden);

@@ -307,7 +307,7 @@ try{
     const asks=await open({viewport:{width,height:844},hasTouch:true,isMobile:true});
     const line=asks.locator('.seam[aria-label="Resize Video and Timeline"]');await line.focus();
     for(let press=0;press<40;press++)await asks.keyboard.press('ArrowUp');
-    assert.equal((await box(asks,'video')).height,72);
+    assert.equal((await box(asks,'video')).height,88);
     await asks.route('**/api/videos',route=>route.fulfill({json:[]}));await asks.reload();await asks.waitForFunction(()=>!document.querySelector('#gate').hidden);
     await settled(asks,'#dock');await reachable(asks,['#gateTitle','#gateText','#gateBtn'],`is in sight with Video at its least height, ${width} px wide.`);
     const text=await asks.locator('.gate-text').evaluate(node=>({all:node.scrollHeight,seen:node.clientHeight}));assert.ok(text.seen>=text.all,`The whole question is in sight at ${width}.`);
@@ -329,7 +329,16 @@ try{
     assert.ok((await box(asks,'timeline')).height>timeline.height);assert.ok((await box(asks,'video')).height>=260);
     await asks.locator('#gateBtn').tap();assert.equal(await asks.locator('#localVideoDialog').isVisible(),true);
     await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
-    assert.equal((await box(asks,'video')).height,72,'Video gets its own height back.');
+    assert.equal((await box(asks,'video')).height,88,'Video gets its own height back.');
+    // There a finger still gets 44 by 44 px of the big Play button, and a tap plays the recording.
+    const play=await asks.locator('#bigPlay').evaluate(button=>{
+      const b=button.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2,hit=(x,y)=>button.contains(document.elementFromPoint(x,y));
+      let wide=0,high=0;
+      for(let d=-60;d<60;d++){if(hit(x+d+.5,y))wide++;if(hit(x,y+d+.5))high++;}
+      return {wide,high};
+    });
+    assert.ok(play.wide>=44&&play.high>=44,`Play is large enough for a finger at Video's least height ${JSON.stringify(play)}.`);
+    await asks.locator('#bigPlay').tap();await asks.waitForFunction(()=>document.querySelector('video').currentTime>.1);
     await asks.close();
   }
 
@@ -345,7 +354,9 @@ try{
 
   // A phone on its side with all four panels above each other: the question gets the whole dock, the user can still open
   // another panel and come back, and every panel is where it was once the question is answered.
-  {const four={root:{dir:'col',sizes:[1,1,1,1],children:['video','timeline','text','comments'].map(key=>({tabs:[key],active:key}))},hidden:[]};
+  // With Video hidden the question brings it up, and it is hidden again after that.
+  for(const hidden of [[],['video']]){
+    const four={root:{dir:'col',sizes:[1,1,1,1],children:['video','timeline','text','comments'].map(key=>({tabs:[key],active:key}))},hidden};
     const low=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
     await low.evaluate(four=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:four,narrow:four})),four);
     await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
@@ -367,8 +378,9 @@ try{
     await low.locator('#gateBtn').tap();assert.equal(await low.locator('#localVideoDialog').isVisible(),true);
     assert.deepEqual(await low.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')).narrow),four,'The saved layout is the same.');
     await low.unroute('**/api/videos');await low.reload();await ready(low);
-    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'All four are back once there is a video.');
-    await low.context().close();}
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'].filter(key=>!hidden.includes(key)),'Every panel is as it was once there is a video.');
+    await low.context().close();
+  }
 
   // On that phone Comments can go beside Text while the question is open, with a finger and with the keyboard.
   for(const by of ['finger','keyboard']){
@@ -389,6 +401,32 @@ try{
     await low.context().close();
   }
 
+  // Comments along the whole side, and then Video is made too narrow for the question: it gets the whole dock once the line
+  // is let go, and the line has moved once the question is answered.
+  for(const by of ['finger','keyboard']){
+    const side={root:{dir:'row',sizes:[398,170],children:[
+      {dir:'col',sizes:[1,1,1],children:['video','timeline','text'].map(key=>({tabs:[key],active:key}))},{tabs:['comments'],active:'comments'}]},hidden:[]};
+    const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
+    await low.evaluate(side=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:side,narrow:side})),side);
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    assert.equal((await box(low,'video')).width,398);await reachable(low,['#gateBtn'],'is whole beside Comments.');
+    const seam=low.locator('.seam[data-dir=row]');
+    if(by==='keyboard'){await seam.focus();await low.keyboard.press('Shift+ArrowLeft');}
+    else{
+      const touch=await low.context().newCDPSession(low),line=await settled(low,'.seam[data-dir=row]'),y=line.y+line.height/2;
+      const point=(type,x)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+      await point('touchStart',line.x);await point('touchMove',line.x-30);await point('touchMove',line.x-66);
+      assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'The line stays under the finger.');await point('touchEnd');
+    }
+    assert.deepEqual(await onScreen(low),['video'],`A narrow question gets the whole dock, with the ${by}.`);
+    await reachable(low,['#gateTitle','#gateText','#gateBtn'],`can be reached after the ${by}.`);
+    assert.ok(await low.locator('.gate-text').evaluate(node=>node.scrollHeight<=node.clientHeight),'Every word is in sight.');
+    if(by==='keyboard')assert.equal(await low.evaluate(()=>document.activeElement.dataset.tab),'video','The focus goes to the panel that stays.');
+    await low.unroute('**/api/videos');await low.reload();await ready(low);
+    assert.equal((await box(low,'video')).width,by==='finger'?332:341,'Answered: the line is where it was let go.');
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments']);await low.context().close();
+  }
+
   // Four above each other and a question that takes its height from the others: a line moves its own two panels only.
   {const order=['video','comments','timeline','text'],layout={root:{dir:'col',sizes:[72,300,72,300],children:order.map(key=>({tabs:[key],active:key}))},hidden:[]};
     const asks=await open({viewport:{width:390,height:790}});
@@ -405,8 +443,12 @@ try{
     await asks.keyboard.press('Escape');assert.deepEqual(await heights(),before,'Escape puts the line back.');await asks.mouse.up();
     await asks.mouse.move(x,y);await asks.mouse.down();await asks.mouse.move(x,y+20);await asks.mouse.up();
     assert.deepEqual(await heights(),{...before,timeline:92,text:before.text-20});
+    for(const width of [391,600,390]){
+      await asks.setViewportSize({width,height:790});
+      assert.deepEqual(await heights(),{...before,timeline:92,text:before.text-20},`A window of ${width} px changes no height.`);
+    }
     await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
-    const after=await heights();assert.deepEqual([after.video,after.timeline],[72,92],'Answered: Video is low again, and the line stays moved.');
+    const after=await heights();assert.deepEqual([after.video,after.timeline],[88,92],'Answered: Video is low again, and the line stays moved.');
     assert.ok(Math.abs(after.comments-after.text-20)<=1,JSON.stringify(after));
     await asks.context().close();}
 
