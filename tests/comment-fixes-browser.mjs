@@ -208,6 +208,8 @@ for(const where of ['the tab the agent uses','another tab'])await check(`a promp
   const show=(page,name)=>width===390?page.locator(`.panel[data-on] [data-tab=${name}]`).tap():null;
   const choose=async file=>{const [chooser]=await Promise.all([tab.waitForEvent('filechooser'),tab.locator('#gateBtn').click()]);await chooser.setFiles(file);};
   const plays=page=>page.waitForFunction(()=>{const v=document.querySelector('#video');return v.readyState>=1&&Math.round(v.duration)===5;});
+  const cut=length=>tab.locator('#cutPreviewStatus',{hasText:`Preview cut · ${length} · 0.9 s removed`}).waitFor();
+  await show(tab,'text');await tab.locator('.transcript-word').last().click();await tab.locator('.bar-delete').click();await cut('0:09.100');
   await show(tab,'video');await tab.locator('#gateBtn').waitFor();
   assert.equal((await agent.send('op1',{action:'open-video',videoId:'v',render:{durationMs:5000,keepRanges:[[0,150]]}})).ok,true);
   await tab.waitForFunction(()=>document.querySelector('#seek').max==='5');
@@ -217,11 +219,14 @@ for(const where of ['the tab the agent uses','another tab'])await check(`a promp
   await choose(fiveSeconds);await plays(tab);
   assert.equal(await tab.locator('#gate').isVisible(),false);
   await plays(follower);
-  await tab.locator('#bigPlay').click();await tab.waitForFunction(()=>document.querySelector('#video').currentTime>.2);
-  // The transcript knows the new cut too: without the last word it is 4.1 of five seconds, and the export ends with it.
-  await show(tab,'text');
-  const last=tab.locator('.transcript-word').last();await last.waitFor();await last.click();await tab.locator('.bar-delete').click();
-  await tab.locator('#cutPreviewStatus',{hasText:'Preview cut · 0:04.100 · 0.9 s removed'}).waitFor();
+  await tab.locator('#play').click();await tab.waitForFunction(()=>document.querySelector('#video').played.length);
+  // The transcript and the waveform know the new cut too, with the word that was removed before it came.
+  await show(tab,'text');await cut('0:04.100');
+  const waveform=tab.locator('#waveformCanvas');
+  if(!await waveform.isVisible())await tab.locator('#waveformToggle').click();
+  assert.equal(await waveform.getAttribute('aria-valuemax'),'5');
+  await waveform.click();
+  await tab.waitForFunction(()=>Math.abs(document.querySelector('#video').currentTime-2.5)<.1);
   const [download]=await Promise.all([tab.waitForEvent('download'),tab.locator('#exportTranscriptCut').click()]);
   assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')).keepRanges,[[0,90],[117,150]]);
 },tenSecondReview);
