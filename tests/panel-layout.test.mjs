@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  PANELS,NARROW,WIDE,arrange,drop,hide,isValid,keyTarget,pointerTarget,readLayouts,resize,same,saveLayouts,show,shown,visible,
+  PANELS,NARROW,WIDE,arrange,crowded,drop,hide,isValid,keyTarget,pointerTarget,readLayouts,resize,resizeBehind,same,saveLayouts,show,shown,visible,
 } from '../web/panel-layout.js';
 
 const W=1440,H=854;
@@ -164,27 +164,70 @@ test('a panel with a question in it is high enough to answer it, and gets its ow
   assert.deepEqual(on({...covered,asking:'video'}),on(covered));
 });
 
-test('moving another line leaves a panel that is held at its least size its own share',()=>{
-  const lineOf=(layout,a,h=H)=>arrange(layout,W,h).seams.find(seam=>seam.a===a);
-  const low=resize(WIDE,lineOf(WIDE,'video'),-5000),asking={...low,asking:'video'};
+// A line moved while Video holds a question: the layout on screen, and the one that comes back once it is answered.
+const moveBoth=({open,own},index,by,w,h)=>{
+  const line=arrange(open,w,h).seams[index];
+  return {open:resize(open,line,by),own:resizeBehind(own,line,by,w,h)};
+};
+const heights=(layout,w,h)=>Object.fromEntries(Object.entries(on(layout,w,h)).map(([key,box])=>[key,box.h]));
+const stacked=(sizes,keys=PANELS)=>({root:{dir:'col',sizes,children:keys.map(key=>({tabs:[key],active:key}))},hidden:[]});
+const withQuestion=own=>({own,open:{...own,asking:'video'}});
+
+test('a line moved with the question open moves that line only, and the same way once it is answered',()=>{
+  const lineAt=(layout,a)=>arrange(layout,W,H).seams.findIndex(seam=>seam.a===a);
+  const low=resize(WIDE,arrange(WIDE,W,H).seams[lineAt(WIDE,'video')],-5000),start=withQuestion(low);
   // The question lends Video its height: the other line moves, and Video is as low as before once it is answered.
-  const moved=resize(low,lineOf(asking,'timeline'),-40);
-  assert.equal(on({...moved,asking:'video'}).video.h,264);
-  assert.equal(on({...moved,asking:'video'}).timeline.h,on(asking).timeline.h-40);
-  assert.equal(on(moved).video.h,72);
-  // Video beside another panel, in a row above the rest: the row gets its own height back too.
-  const beside=drop(low,'comments',{key:'video',side:'right'}),own=on(beside).video.h;
-  assert.ok(own<264);
-  assert.equal(on(resize(beside,lineOf({...beside,asking:'video'},'timeline'),-40)).video.h,own);
-  // Pressing Video's own line, or pulling it where it cannot go, saves nothing; making Video higher does.
-  for(const delta of [0,-50])assert.deepEqual(resize(low,lineOf(asking,'video'),delta),low);
-  assert.equal(on(resize(low,lineOf(asking,'video'),30)).video.h,294);
-  // Four above each other: a panel that is squeezed while the question is open gets its height back as well.
-  const four={root:{dir:'col',sizes:[72,80,200,502],children:PANELS.map(key=>({tabs:[key],active:key}))},hidden:[]},squeezed={...four,asking:'video'};
-  assert.equal(on(squeezed,W,500).timeline.h,72);
-  const after=resize(four,lineOf(squeezed,'text',500),20);
-  assert.equal(on({...after,asking:'video'},W,500).timeline.h,72);
-  assert.deepEqual([on(after).video.h,on(after).timeline.h],[72,80]);
+  const moved=moveBoth(start,lineAt(start.open,'timeline'),-40,W,H);
+  assert.deepEqual([on(moved.open).video.h,on(moved.open).timeline.h],[264,on(start.open).timeline.h-40]);
+  assert.deepEqual([on(moved.own).video.h,on(moved.own).timeline.h],[72,on(low).timeline.h-40]);
+  // Pressing Video's own line, or pulling it where it cannot go, changes nothing; making Video higher does, in both.
+  for(const by of [0,-50])assert.deepEqual(moveBoth(start,lineAt(start.open,'video'),by,W,H),start);
+  const higher=moveBoth(start,lineAt(start.open,'video'),30,W,H);
+  assert.deepEqual([on(higher.open).video.h,on(higher.own).video.h],[294,102]);
+  // A line that is only there because the question brought a hidden Video up keeps nothing.
+  const without=hide(low,'video'),shows={own:without,open:{...show(without,'video'),asking:'video'}};
+  const beside=moveBoth(shows,lineAt(shows.open,'video'),30,W,H);
+  assert.equal(on(beside.open).video.h,294);assert.equal(beside.own,without);
+});
+
+test('moving another line while the question is open keeps the height of every panel that is not at that line',()=>{
+  const tabs={root:{dir:'col',sizes:[7,1,7],children:[['video'],['timeline'],['text','comments']].map(tabs=>({tabs,active:tabs[0]}))},hidden:[]};
+  let both=withQuestion(tabs);
+  assert.deepEqual(heights(tabs,390,522),{video:225,timeline:72,text:225});assert.deepEqual(heights(both.open,390,522),{video:264,timeline:72,text:186});
+  let timeline=72;
+  for(const by of [20,30,-25]){
+    both=moveBoth(both,1,by,390,522);timeline+=by;
+    assert.deepEqual(heights(both.open,390,522),{video:264,timeline,text:258-timeline});
+    assert.deepEqual(heights(both.own,390,522),{video:225,timeline,text:297-timeline});
+  }
+  // Four above each other, where the question takes its height from all three others.
+  const order=['video','comments','timeline','text'];
+  both=moveBoth(withQuestion(stacked([1,20,1,30],order)),2,20,390,600);
+  assert.deepEqual(heights(both.open,390,600),{video:264,comments:106,timeline:92,text:138});
+  const four=stacked([72,300,72,300],order);
+  assert.equal(heights(withQuestion(four).open,390,744).comments,204);
+  both=moveBoth(withQuestion(four),2,1,390,744);
+  assert.deepEqual(heights(both.open,390,744),{video:264,comments:204,timeline:73,text:203});
+  assert.deepEqual(heights(both.own,390,744),{video:72,comments:300,timeline:73,text:299});
+});
+
+test('a question that is too small among the other panels is found, so it can have the whole dock',()=>{
+  const four=stacked([1,1,1,1]),asking=layout=>({...layout,asking:'video'});
+  assert.equal(on(asking(four),568,275).video.h,69);assert.ok(crowded(asking(four),568,275));
+  assert.ok(!crowded(four,568,275));                                    // no question
+  assert.ok(!crowded(asking(NARROW),568,275));                          // three above each other: 131 px
+  assert.ok(crowded(asking(NARROW),320,275));                           // the same height, but the button is below the words
+  assert.ok(!crowded(asking(hide(hide(hide(four,'timeline'),'text'),'comments')),320,100)); // alone already
+});
+
+test('with the question open a panel can go wherever the question can still be answered',()=>{
+  const asking={...NARROW,asking:'video'},{text}=on(asking,568,275);
+  const beside={key:'text',side:'right'};
+  assert.deepEqual(pointerTarget(asking,'comments',text.x+text.w-30,text.y+text.h/2,568,275),beside);
+  assert.deepEqual(keyTarget(asking,'comments','right',568,275),beside);
+  assert.equal(on({...drop(NARROW,'comments',beside),asking:'video'},568,275).video.h,131);
+  // Above each other there is no room left to answer it.
+  assert.notEqual(pointerTarget(asking,'comments',text.x+text.w/2,text.y+text.h-14,568,275)?.side,'bottom');
 });
 
 test('the question gives up height in a low dock before the other panels lose their least height',()=>{
@@ -198,18 +241,6 @@ test('the question gives up height in a low dock before the other panels lose th
   // Beside the others it can have the whole height of the dock.
   const beside=drop(NARROW,'video',{root:true,side:'left'});
   assert.equal(on({...beside,asking:'video'},568,200).video.h,200);
-});
-
-test('moving another line while the question is open keeps the height of every panel that is not at that line',()=>{
-  const layout={root:{dir:'col',sizes:[7,1,7],children:[['video'],['timeline'],['text','comments']].map(tabs=>({tabs,active:tabs[0]}))},hidden:[]};
-  const h=522,high=shape=>Object.fromEntries(Object.entries(on(shape,390,h)).map(([key,box])=>[key,box.h])),asking=shape=>({...shape,asking:'video'});
-  assert.deepEqual(high(layout),{video:225,timeline:72,text:225});assert.deepEqual(high(asking(layout)),{video:264,timeline:72,text:186});
-  let moved=layout;
-  for(const by of [20,30,-25]){
-    const before=high(asking(moved));
-    moved=resize(moved,arrange(asking(moved),390,h).seams[1],by);
-    assert.equal(high(moved).video,225);assert.deepEqual(high(asking(moved)),{video:264,timeline:before.timeline+by,text:before.text-by});
-  }
 });
 
 test('a panel with more names is wide enough for a finger on each, beside the place of a line',()=>{

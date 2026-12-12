@@ -7,6 +7,7 @@ export const PANELS=['video','timeline','text','comments'];
 
 const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
 const ASKING=264;           // px: the height a panel with a question in it gets, so the words and the button fit
+const READABLE={height:120,narrow:360,tall:200}; // px: a question can still be read and answered from this height; a narrow one, with its button below the words, from `tall`
 const NAME=44,LINE=52;      // px: the width of one name under a finger, and the rest of a name bar with the place of a line in it
 const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
 const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
@@ -80,8 +81,8 @@ function least(node,dir,layout,asking=ASKING) {
   return node.dir===dir?sum(parts):Math.max(...parts);
 }
 
-/** Whether every panel gets its least size in a dock of w by h pixels. */
-const fits=(layout,w,h)=>least(layout.root,'row',layout)<=w&&least(layout.root,'col',layout)<=h;
+/** Whether every panel gets its least size in a dock of w by h pixels, and a question in one can still be answered. */
+const fits=(layout,w,h)=>least(layout.root,'row',layout)<=w&&least(layout.root,'col',layout,MIN.col)<=h&&!crowded(layout,w,h);
 
 /** `room` pixels divided by share, each part at least its own least; without room for that, divided by those leasts. */
 function divide(room,shares,leasts) {
@@ -108,24 +109,19 @@ export function arrange(layout,w,h) {
     }
     const row=node.dir==='row',start=row?box.x:box.y,room=row?box.w:box.h;
     const drawn=node.children.map((child,i)=>({child,i})).filter(({child})=>stacksOf(child).some(part=>front(part,hidden)));
-    const shares=drawn.map(({i})=>node.sizes[i]),measure=asking=>{
-      const leasts=drawn.map(({child})=>least(child,node.dir,layout,asking));
-      let end=0,from=0;
-      return divide(room,shares,leasts).map((size,at)=>{
-        end+=size;
-        const to=Math.round(end),px=to-from;from=to;
-        return {i:drawn[at].i,size:px,held:size<=leasts[at],least:leasts[at]};
-      });
-    };
-    const parts=measure(asking),own=measure(MIN.col); // own: the sizes without the question
+    const leasts=drawn.map(({child})=>least(child,node.dir,layout,asking));
+    let end=0,last=0;
+    const parts=divide(room,drawn.map(({i})=>node.sizes[i]),leasts).map((size,at)=>{
+      end+=size;
+      const to=Math.round(end),px=to-last;last=to;
+      return {i:drawn[at].i,size:px,held:size<=leasts[at],least:leasts[at]};
+    });
     let from=start,before=null;
     const keys=[];
     for(const [at,{child,i}] of drawn.entries()){
       const {size}=parts[at],to=from+size;
       const part=row?{...box,x:from,w:size}:{...box,y:from,h:size},inside=place(child,part,[...path,i]);
-      // A line beside the question moves what is on screen; any other line trades the room its panels have without it.
-      const beside=before&&[at-1,at].some(side=>parts[side].least!==own[side].least);
-      if(before)seams.push({path,parts:beside?parts:own,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
+      if(before)seams.push({path,parts,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
         leastBefore:parts[at-1].least,leastAfter:parts[at].least,
         ...(row?{x:from,y:box.y,w:0,h:box.h}:{x:box.x,y:from,w:box.w,h:0})});
       before={i,size,keys:inside};from=to;keys.push(...inside);
@@ -137,11 +133,18 @@ export function arrange(layout,w,h) {
   return {panels,stacks,seams:seams.sort((a,b)=>a.path.length-b.path.length)};
 }
 
-/** Move a seam by `delta` pixels: the two sides trade room, the rest of the layout stays. */
+/** Whether the panel with a question in it is on screen among others, and too small there to read and answer it. */
+export function crowded(layout,w,h) {
+  const box=visible(layout).length>1&&arrange(layout,w,h).panels[layout.asking];
+  return !!box&&box.h<(box.w<READABLE.narrow?READABLE.tall:READABLE.height);
+}
+
+/** How far a seam goes when it is pulled by `delta` pixels: until one side has its least size. */
+const travel=({before,after,leastBefore,leastAfter},delta)=>clamp(delta,Math.min(0,leastBefore-before),Math.max(0,after-leastAfter));
+
+/** Move a seam by `delta` pixels: the two sides trade room, the rest of the layout stays. The seam is one of `layout`. */
 export function resize(layout,seam,delta) {
-  const room=seam.before+seam.after;
-  const low=Math.min(seam.before,seam.leastBefore),high=room-Math.min(seam.after,seam.leastAfter);
-  const size=clamp(seam.before+delta,low,high);
+  const room=seam.before+seam.after,size=seam.before+travel(seam,delta);
   if(size===seam.before)return layout;
   const change=(node,path)=>{
     if(path.length)return {...node,children:node.children.map((child,i)=>i===path[0]?change(child,path.slice(1)):child)};
@@ -150,11 +153,17 @@ export function resize(layout,seam,delta) {
     const keeps=({i,held})=>held&&i!==seam.i&&i!==seam.j,free=seam.parts.filter(part=>!keeps(part));
     const sizes=[...node.sizes],scale=sum(free.map(({i})=>node.sizes[i]))/sum(free.map(part=>part.size));
     for(const part of seam.parts)sizes[part.i]=keeps(part)?Math.min(sizes[part.i],scale*part.size):scale*part.size;
-    const pair=sum(seam.parts.filter(({i})=>i===seam.i||i===seam.j).map(part=>part.size));
-    sizes[seam.i]=scale*pair*size/room;sizes[seam.j]=scale*pair*(room-size)/room;
+    sizes[seam.i]=scale*size;sizes[seam.j]=scale*(room-size);
     return {...node,sizes};
   };
   return {...layout,root:change(layout.root,seam.path)};
+}
+
+/** The same move in `layout`, the one that comes back once the question is answered. `seam` is the line on screen: here it
+    goes no further than there, and a line that is only there for the question changes nothing. */
+export function resizeBehind(layout,seam,delta,w,h) {
+  const own=arrange(layout,w,h).seams.find(({path,i,j})=>i===seam.i&&j===seam.j&&path.join()===seam.path.join());
+  return own?resize(layout,own,travel(seam,delta)):layout;
 }
 
 /** What a layout looks like without its sizes, to see whether a move changes anything. */
