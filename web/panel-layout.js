@@ -6,7 +6,8 @@
 export const PANELS=['video','timeline','text','comments'];
 
 const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
-const ASKING=264;           // px: the least height of a panel with a question in it, so the words and the button fit
+const ASKING=264;           // px: the height a panel with a question in it gets, so the words and the button fit
+const NAME=44,LINE=52;      // px: the width of one name under a finger, and the rest of a name bar with the place of a line in it
 const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
 const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
 const OUTER_SHARE=.3;
@@ -67,13 +68,15 @@ export function drop(layout,key,target) {
   return {...layout,root:tidy(root)};
 }
 
-/** The least room a part of the layout needs along `dir`. */
-function least(node,dir,layout) {
+/** The least room a part of the layout needs along `dir`; a panel with a question in it needs `asking` px of height. */
+function least(node,dir,layout,asking=ASKING) {
   if(node.tabs){
     const key=front(node,layout.hidden);
-    return !key?0:dir==='col'&&key===layout.asking?ASKING:MIN[dir];
+    if(!key)return 0;
+    if(dir==='row')return Math.max(MIN.row,LINE+NAME*node.tabs.filter(tab=>!layout.hidden.includes(tab)).length);
+    return key===layout.asking?asking:MIN.col;
   }
-  const parts=node.children.map(child=>least(child,dir,layout));
+  const parts=node.children.map(child=>least(child,dir,layout,asking));
   return node.dir===dir?sum(parts):Math.max(...parts);
 }
 
@@ -95,6 +98,8 @@ function divide(room,shares,leasts) {
 /** Every panel's, stack's and seam's place in a dock of w by h pixels, on whole pixels and without gaps. */
 export function arrange(layout,w,h) {
   const {root,hidden}=layout,panels={},stacks=[],seams=[];
+  // In a low dock the question gives up height first, so the other panels keep their least; its words scroll.
+  const asking=Math.max(MIN.col,ASKING-Math.max(0,least(root,'col',layout)-h));
   const place=(node,box,path)=>{
     if(node.tabs){
       const active=front(node,hidden);
@@ -103,16 +108,25 @@ export function arrange(layout,w,h) {
     }
     const row=node.dir==='row',start=row?box.x:box.y,room=row?box.w:box.h;
     const drawn=node.children.map((child,i)=>({child,i})).filter(({child})=>stacksOf(child).some(part=>front(part,hidden)));
-    const leasts=drawn.map(({child})=>least(child,node.dir,layout)),sizes=divide(room,drawn.map(({i})=>node.sizes[i]),leasts);
-    let end=0,from=start,before=null;
-    const keys=[],parts=[];
+    const shares=drawn.map(({i})=>node.sizes[i]),measure=asking=>{
+      const leasts=drawn.map(({child})=>least(child,node.dir,layout,asking));
+      let end=0,from=0;
+      return divide(room,shares,leasts).map((size,at)=>{
+        end+=size;
+        const to=Math.round(end),px=to-from;from=to;
+        return {i:drawn[at].i,size:px,held:size<=leasts[at],least:leasts[at]};
+      });
+    };
+    const parts=measure(asking),own=measure(MIN.col); // own: the sizes without the question
+    let from=start,before=null;
+    const keys=[];
     for(const [at,{child,i}] of drawn.entries()){
-      end+=sizes[at];
-      const to=start+Math.round(end),size=to-from;
-      parts.push({i,size,held:sizes[at]<=leasts[at]});
+      const {size}=parts[at],to=from+size;
       const part=row?{...box,x:from,w:size}:{...box,y:from,h:size},inside=place(child,part,[...path,i]);
-      if(before)seams.push({path,parts,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
-        leastBefore:leasts[at-1],leastAfter:leasts[at],
+      // A line beside the question moves what is on screen; any other line trades the room its panels have without it.
+      const beside=before&&[at-1,at].some(side=>parts[side].least!==own[side].least);
+      if(before)seams.push({path,parts:beside?parts:own,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
+        leastBefore:parts[at-1].least,leastAfter:parts[at].least,
         ...(row?{x:from,y:box.y,w:0,h:box.h}:{x:box.x,y:from,w:box.w,h:0})});
       before={i,size,keys:inside};from=to;keys.push(...inside);
     }
@@ -131,12 +145,13 @@ export function resize(layout,seam,delta) {
   if(size===seam.before)return layout;
   const change=(node,path)=>{
     if(path.length)return {...node,children:node.children.map((child,i)=>i===path[0]?change(child,path.slice(1)):child)};
-    // From the sizes on screen: a panel held at its least size is drawn larger than its share. One that is not at this
-    // seam keeps that share, so it gets its own size back with more room, or once the question in it is answered.
+    // From the sizes in pixels: a panel held at its least size is drawn larger than its share. One that is not at this
+    // seam keeps that share, so it gets its own size back with more room.
     const keeps=({i,held})=>held&&i!==seam.i&&i!==seam.j,free=seam.parts.filter(part=>!keeps(part));
     const sizes=[...node.sizes],scale=sum(free.map(({i})=>node.sizes[i]))/sum(free.map(part=>part.size));
     for(const part of seam.parts)sizes[part.i]=keeps(part)?Math.min(sizes[part.i],scale*part.size):scale*part.size;
-    sizes[seam.i]=scale*size;sizes[seam.j]=scale*(room-size);
+    const pair=sum(seam.parts.filter(({i})=>i===seam.i||i===seam.j).map(part=>part.size));
+    sizes[seam.i]=scale*pair*size/room;sizes[seam.j]=scale*pair*(room-size)/room;
     return {...node,sizes};
   };
   return {...layout,root:change(layout.root,seam.path)};

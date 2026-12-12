@@ -250,6 +250,8 @@ try{
       'A low row at the start':split('col',1-least,pair('row'),one('text','video')),
       'Two by two':split('col',.5,split('row',.5,one('video'),one('text')),pair('row')),
       'Low rows of two':split('col',least,split('row',.5,one('text'),one('timeline')),split('row',.5,one('video'),one('comments'))),
+      'Two names under a line in a thin column':split('row',least,one('video'),split('col',.5,one('timeline'),one('text','comments'))),
+      'Two names under a line in a thin column on the left':split('row',1-least,split('col',.5,one('timeline'),one('text','comments')),one('video')),
       'Three in a low row':split('col',least,one('text'),{dir:'row',sizes:[126,129,120],children:[one('video'),one('timeline'),one('comments')]}),
     }))for(const [width,height] of [[375,812],[390,844],[1024,768]]){
       const tight=await open({viewport:{width,height},hasTouch:true,isMobile:true});
@@ -329,6 +331,34 @@ try{
     await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
     assert.equal((await box(asks,'video')).height,72,'Video gets its own height back.');
     await asks.close();
+  }
+
+  // A phone on its side with a question open: Timeline and Text stay usable, and the question scrolls.
+  {const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    await settled(low,'#dock');
+    for(const name of ['timeline','text']){const {height}=await box(low,name);assert.ok(height>=72,`${name} keeps ${height} px beside a question on a low screen.`);}
+    await reachable(low,['#gateBtn'],'is whole on a low screen.');
+    const room=await low.locator('.gate-text').evaluate(node=>{node.scrollTop=node.scrollHeight;const seen=node.getBoundingClientRect(),end=document.querySelector('#gateText').getBoundingClientRect();return {high:seen.height,last:end.bottom<=seen.bottom+1};});
+    assert.ok(room.high>=40&&room.last,`The question can be read to its end on a low screen ${JSON.stringify(room)}.`);
+    await low.locator('#gateBtn').tap();assert.equal(await low.locator('#localVideoDialog').isVisible(),true);await low.context().close();}
+
+  // The questions about an updated cut: the whole name of the recording can be read, and the button keeps its short text whole.
+  for(const [width,height] of [[320,844],[568,320]]){
+    const cut=await open({viewport:{width,height},hasTouch:true,isMobile:true}),end='_the_last_words_of_the_name.mp4';
+    await cut.route('**/api/videos',async route=>{const list=await (await route.fetch()).json();await route.fulfill({json:list.map(video=>({...video,durationMs:video.durationMs*2,fileName:'final_render_of_the_settings_walkthrough_'.repeat(4)+end}))});});
+    await cut.reload();await cut.waitForFunction(()=>!document.querySelector('#gate').hidden&&document.querySelector('#gateTitle').textContent==='Choose the updated video');
+    await settled(cut,'#dock');await reachable(cut,['#gateBtn'],`is whole when an updated cut is needed, ${width} px wide.`);
+    const read=await cut.evaluate(end=>{
+      const room=document.querySelector('.gate-text'),button=document.querySelector('#gateBtn'),words=document.querySelector('#gateText').firstChild,at=words.data.indexOf(end),range=document.createRange();
+      if(at<0)return {named:false};
+      range.setStart(words,at);range.setEnd(words,at+end.length);
+      room.scrollTop=0;room.scrollTop=range.getBoundingClientRect().bottom-room.getBoundingClientRect().bottom;
+      const seen=room.getBoundingClientRect(),last=[...range.getClientRects()].at(-1);
+      return {named:true,inside:last.top>=seen.top-1&&last.bottom<=seen.bottom+1&&last.right<=seen.right+1,button:button.scrollWidth<=button.clientWidth};
+    },end);
+    assert.deepEqual(read,{named:true,inside:true,button:true},`The end of a long name can be read when an updated cut is needed, ${width} px wide.`);
+    await cut.context().close();
   }
 
   // A small phone: the empty library keeps its button whole, and the words stay in sight once there is a cut.

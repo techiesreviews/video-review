@@ -187,6 +187,42 @@ test('moving another line leaves a panel that is held at its least size its own 
   assert.deepEqual([on(after).video.h,on(after).timeline.h],[72,80]);
 });
 
+test('the question gives up height in a low dock before the other panels lose their least height',()=>{
+  // A phone on its side, 568 by 320, has a dock of 275 px.
+  assert.deepEqual(Object.values(on({...NARROW,asking:'video'},568,275)).map(box=>box.h),[131,72,72]);
+  assertRoomy({...NARROW,asking:'video'},568,275);
+  for(let h=216;h<700;h++){
+    assertRoomy({...NARROW,asking:'video'},390,h);
+    const {video}=on({...NARROW,asking:'video'},390,h);assert.ok(video.h>=Math.min(264,h-144),`${h}: ${video.h}`);
+  }
+  // Beside the others it can have the whole height of the dock.
+  const beside=drop(NARROW,'video',{root:true,side:'left'});
+  assert.equal(on({...beside,asking:'video'},568,200).video.h,200);
+});
+
+test('moving another line while the question is open keeps the height of every panel that is not at that line',()=>{
+  const layout={root:{dir:'col',sizes:[7,1,7],children:[['video'],['timeline'],['text','comments']].map(tabs=>({tabs,active:tabs[0]}))},hidden:[]};
+  const h=522,high=shape=>Object.fromEntries(Object.entries(on(shape,390,h)).map(([key,box])=>[key,box.h])),asking=shape=>({...shape,asking:'video'});
+  assert.deepEqual(high(layout),{video:225,timeline:72,text:225});assert.deepEqual(high(asking(layout)),{video:264,timeline:72,text:186});
+  let moved=layout;
+  for(const by of [20,30,-25]){
+    const before=high(asking(moved));
+    moved=resize(moved,arrange(asking(moved),390,h).seams[1],by);
+    assert.equal(high(moved).video,225);assert.deepEqual(high(asking(moved)),{video:264,timeline:before.timeline+by,text:before.text-by});
+  }
+});
+
+test('a panel with more names is wide enough for a finger on each, beside the place of a line',()=>{
+  const one=(...tabs)=>({tabs,active:tabs[0]}),split=(dir,...children)=>({dir,sizes:children.map((_,i)=>i?.0001:1),children});
+  assert.equal(on({root:split('row',one('video','comments'),split('col',one('timeline'),one('text'))),hidden:[]}).timeline.w,120);
+  assert.equal(on({root:split('row',one('video'),split('col',one('timeline'),one('text','comments'))),hidden:[]}).timeline.w,140);
+  // Hidden names take no room.
+  const tabs=drop(WIDE,'comments',{key:'text',side:'tab'}),side=drop(tabs,'video',{root:true,side:'left'});
+  const line=layout=>arrange(layout,W,H).seams.find(({dir})=>dir==='row');
+  assert.equal(on(resize(side,line(side),5000)).comments.w,140);
+  const fewer=hide(side,'comments');assert.equal(on(resize(fewer,line(fewer),5000)).text.w,120);
+});
+
 test('a dock too small for every least size is still filled',()=>{
   assertFlush(WIDE,200,150);for(const box of Object.values(on(WIDE,200,150)))assert.ok(box.w>0&&box.h>0);
 });
