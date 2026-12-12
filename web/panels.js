@@ -82,6 +82,13 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     if(asking)lent=resize(open,line,delta);
     draw({still:true});
   }
+  /** A line has stopped: save it, and look again whether the question still has room. Not on the way, for then the line
+      would go from under the finger. */
+  function endLine(line) {
+    const held=document.activeElement===line;
+    saveLayouts(storage,layouts);giveRoom();draw({still:!alone});
+    if(alone&&held)focusTab(asking);
+  }
   function leaveFocus() {
     if(fullScreen()){leaving=true;document.exitFullscreen().catch(()=>{leaving=false;draw();});}
     if(theater&&!narrow.matches)leaveTheater();
@@ -232,7 +239,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     follow(event,move,done=>{
       seam.classList.remove('held');delete document.body.dataset.resizing;
       if(!done){layouts[began]=own;lent=began===mode()?before:null;}
-      saveLayouts(storage,layouts);draw({still:true});
+      endLine(seam);
     });
   }
   dock.addEventListener('pointerdown',event=>{
@@ -245,7 +252,9 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   dock.addEventListener('mousedown',event=>{if(event.target.closest('.panel-tab,.seam'))event.preventDefault();});
   dock.addEventListener('click',event=>{
     const tab=event.target.closest('.panel-tab')?.dataset.tab;
-    if(tab&&(!onScreen().includes(tab)||left&&tab===asking))showPanel(tab);
+    if(!tab)return;
+    if(!onScreen().includes(tab))showPanel(tab);
+    else if(left&&tab===asking){left=false;giveRoom();draw();} // Back to the question: nothing to save.
   });
 
   // ---- keyboard ----
@@ -269,12 +278,12 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       if(row!==(line.dir==='row'))return;
       event.preventDefault();
       const step=(event.shiftKey?.1:.02)*(line.before+line.after);
-      moveLine(line,Math.round(back?-step:step));saveLayouts(storage,layouts);
+      moveLine(line,Math.round(back?-step:step));endLine(seam);
     }
   });
 
-  const refit=()=>{lent=null;giveRoom();draw({still:true});},redraw=()=>{stopDrag?.(false);refit();};
-  narrow.addEventListener('change',redraw);
+  const refit=()=>{giveRoom();draw({still:true});},redraw=()=>{stopDrag?.(false);refit();};
+  narrow.addEventListener('change',()=>{stopDrag?.(false);lent=null;refit();});
   document.addEventListener('fullscreenchange',()=>{leaving=false;redraw();});
   new ResizeObserver(()=>asking?redraw():refit()).observe(dock);
 

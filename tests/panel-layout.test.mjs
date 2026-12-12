@@ -108,9 +108,9 @@ test('a seam never pushes a panel out of sight',()=>{
   }
 });
 
-// 120 px wide and 72 px high: what every panel gets as long as the dock has room for it.
+// 120 px wide and 72 px high, Video 88 for its Play button: what every panel gets as long as the dock has room for it.
 function assertRoomy(layout,w=W,h=H) {
-  for(const [key,box] of Object.entries(on(layout,w,h)))assert.ok(box.w>=120&&box.h>=72,`${key} is ${box.w} by ${box.h}`);
+  for(const [key,box] of Object.entries(on(layout,w,h)))assert.ok(box.w>=120&&box.h>=(key==='video'?88:72),`${key} is ${box.w} by ${box.h}`);
   assertFlush(layout,w,h);
 }
 
@@ -153,11 +153,11 @@ test('a line next to a panel that is held at its least size starts where it is d
 
 test('a panel with a question in it is high enough to answer it, and gets its own height back afterwards',()=>{
   const low=resize(WIDE,arrange(WIDE,W,H).seams.find(({a})=>a==='video'),-5000);
-  assert.equal(on(low).video.h,72);
+  assert.equal(on(low).video.h,88);
   const asking={...low,asking:'video'};
   assert.equal(on(asking).video.h,264);assertRoomy(asking);
   assert.equal(on(show(asking,'video')).video.h,264);
-  assert.equal(on({...asking,asking:null}).video.h,72);
+  assert.equal(on({...asking,asking:null}).video.h,88);
   // Already high enough: nothing moves. Behind another tab: the panel in front keeps its own least height.
   assert.deepEqual(on({...WIDE,asking:'video'}),on(WIDE));
   const covered=drop(low,'comments',{key:'video',side:'tab'});
@@ -179,11 +179,11 @@ test('a line moved with the question open moves that line only, and the same way
   // The question lends Video its height: the other line moves, and Video is as low as before once it is answered.
   const moved=moveBoth(start,lineAt(start.open,'timeline'),-40,W,H);
   assert.deepEqual([on(moved.open).video.h,on(moved.open).timeline.h],[264,on(start.open).timeline.h-40]);
-  assert.deepEqual([on(moved.own).video.h,on(moved.own).timeline.h],[72,on(low).timeline.h-40]);
+  assert.deepEqual([on(moved.own).video.h,on(moved.own).timeline.h],[88,on(low).timeline.h-40]);
   // Pressing Video's own line, or pulling it where it cannot go, changes nothing; making Video higher does, in both.
   for(const by of [0,-50])assert.deepEqual(moveBoth(start,lineAt(start.open,'video'),by,W,H),start);
   const higher=moveBoth(start,lineAt(start.open,'video'),30,W,H);
-  assert.deepEqual([on(higher.open).video.h,on(higher.own).video.h],[294,102]);
+  assert.deepEqual([on(higher.open).video.h,on(higher.own).video.h],[294,118]);
   // A line that is only there because the question brought a hidden Video up keeps nothing.
   const without=hide(low,'video'),shows={own:without,open:{...show(without,'video'),asking:'video'}};
   const beside=moveBoth(shows,lineAt(shows.open,'video'),30,W,H);
@@ -208,12 +208,12 @@ test('moving another line while the question is open keeps the height of every p
   assert.equal(heights(withQuestion(four).open,390,744).comments,204);
   both=moveBoth(withQuestion(four),2,1,390,744);
   assert.deepEqual(heights(both.open,390,744),{video:264,comments:204,timeline:73,text:203});
-  assert.deepEqual(heights(both.own,390,744),{video:72,comments:300,timeline:73,text:299});
+  assert.deepEqual(heights(both.own,390,744),{video:88,comments:292,timeline:73,text:291});
 });
 
 test('a question that is too small among the other panels is found, so it can have the whole dock',()=>{
   const four=stacked([1,1,1,1]),asking=layout=>({...layout,asking:'video'});
-  assert.equal(on(asking(four),568,275).video.h,69);assert.ok(crowded(asking(four),568,275));
+  assert.equal(on(asking(four),568,275).video.h,80);assert.ok(crowded(asking(four),568,275));
   assert.ok(!crowded(four,568,275));                                    // no question
   assert.ok(!crowded(asking(NARROW),568,275));                          // three above each other: 131 px
   assert.ok(crowded(asking(NARROW),320,275));                           // the same height, but the button is below the words
@@ -234,7 +234,7 @@ test('the question gives up height in a low dock before the other panels lose th
   // A phone on its side, 568 by 320, has a dock of 275 px.
   assert.deepEqual(Object.values(on({...NARROW,asking:'video'},568,275)).map(box=>box.h),[131,72,72]);
   assertRoomy({...NARROW,asking:'video'},568,275);
-  for(let h=216;h<700;h++){
+  for(let h=232;h<700;h++){
     assertRoomy({...NARROW,asking:'video'},390,h);
     const {video}=on({...NARROW,asking:'video'},390,h);assert.ok(video.h>=Math.min(264,h-144),`${h}: ${video.h}`);
   }
