@@ -287,8 +287,13 @@ try{
     };
   });
   const play=async i=>{
-    await page.evaluate(i=>{document.querySelector('video').src=window.blobs[i];},i);
-    await page.waitForFunction(i=>{const video=document.querySelector('video');return video.currentSrc===window.blobs[i]&&video.readyState>=1;},i);
+    // readyState can change before the loadedmetadata handler starts the new build.
+    await page.evaluate(i=>{
+      const video=document.querySelector('video');
+      video.addEventListener('loadedmetadata',()=>{window.loadedSource=video.currentSrc;},{once:true});
+      video.src=window.blobs[i];
+    },i);
+    await page.waitForFunction(i=>window.loadedSource===window.blobs[i],i);
   };
   await page.evaluate(()=>{window.heldPauses=[];});
   await play(0);
@@ -408,8 +413,8 @@ try{
   // The 3 GB file, when the browser refuses its sound in stretches, is not decoded whole (it is over 512 MB): it says
   // so, offers Retry, and a Delete follows the word times.
   await page.evaluate(()=>{window.refuseStretches=true;});
-  await choose(big);
   const wholeReads=await page.evaluate(()=>window.blobReads.filter(read=>!read.range).length);
+  await choose(big);
   assert.equal(await built(),'This browser could not read the audio. Try an MP4 review copy.','a big file the browser cannot read in stretches says so');
   assert.equal(await page.evaluate(()=>window.blobReads.filter(read=>!read.range).length),wholeReads,'and is not read whole');
   assert.equal(await page.locator('#buildWaveform').isVisible(),true,'Retry is offered');
