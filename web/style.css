@@ -261,6 +261,8 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .gate[hidden]{display:none}
 /* In a low Video panel the message scrolls and the button stays whole, beside it where that leaves more to read. */
 @container(max-height:150px) and (min-width:360px){.gate{flex-direction:row;gap:16px}.gate-text{max-height:100%;text-align:start}}
+/* Two buttons need more width than that: below it they stay under the message. */
+@container(max-height:150px) and (max-width:500px){.gate:has(.ghost:not([hidden])){flex-direction:column;gap:6px;.gate-text{text-align:center}}}
 .gate-text{min-height:0;max-width:100%;overflow:auto;overflow-wrap:anywhere}
 .gate strong{display:block;font-size:clamp(15px,var(--h,400px)*.09,20px);font-weight:600;line-height:1.25}
 .gate p{margin:clamp(4px,var(--h,400px)*.03,10px) auto 0;max-width:440px;color:#a9a9b8;font-size:14px}

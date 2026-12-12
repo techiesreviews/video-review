@@ -9,7 +9,7 @@ import {join,resolve} from 'node:path';
 import {chromium} from 'playwright';
 import {DEMO} from '../web/demo-data.js';
 
-const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-demo-')),port=8897,base=`http://127.0.0.1:${port}`,shots=process.env.DEMO_SHOTS;
+const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-demo-')),port=Number(process.env.DEMO_PORT||8897),base=`http://127.0.0.1:${port}`,shots=process.env.DEMO_SHOTS;
 const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA??'','Programs/Python/Python313/python.exe');
 await writeFile(join(temp,'manifest.json'),'[]');await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));await mkdir(join(temp,'transcripts'));
 if(shots)await mkdir(shots,{recursive:true});
@@ -56,6 +56,10 @@ try{
     if(phone){
       for(const [w,h] of [[320,844],[844,390],[568,320]]){await page.setViewportSize({width:w,height:h});await choices(`at ${w} by ${h}`);if(w===844)assert.ok(await page.locator('.gate-text').evaluate(text=>text.clientHeight>=text.scrollHeight),'The whole question is in sight on a phone held sideways.');await shot(`start-${w}x${h}`);}
       await page.setViewportSize({width,height:844});
+    }else{
+      // A narrow, low Video panel, the size it can get beside Comments on a phone held sideways.
+      const resize=css=>page.locator('.screen').evaluate((screen,css)=>{screen.style.cssText=css;},css);
+      await resize('flex:none;width:361px;height:141px;--w:361px;--h:185px');await choices('in a narrow, low panel');await shot('start-narrow');await resize('');
     }
     await page.evaluate(()=>localStorage.setItem('techies-review-cuts','off'));
     const before=await real();asked.length=sockets.length=0;

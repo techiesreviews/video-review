@@ -26,7 +26,7 @@ try {
       };
     });
     const fits = async name => {
-      for (const width of [320, 375, 390, 650, 651, 780, 781, 900, 1280]) {
+      for (const width of [320, 360, 375, 390, 650, 651, 780, 781, 900, 1280]) {
         await page.setViewportSize({width, height:800});
         const problems = await page.evaluate(() => {
           const box = element => element.getBoundingClientRect();
