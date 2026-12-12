@@ -73,7 +73,7 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
  .panel-tab,.panel-close,.big-play,.gate .primary,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,.comment-actions,.comment-main :is(button,textarea){z-index:3}
  .comment-actions,.comment-main :is(button,textarea){position:relative}
  .control-row>:has(.menu:not([hidden])){z-index:20}
- .sliding .panel{z-index:0}.sliding .seam{pointer-events:none}
+ .sliding .panel[data-on]{z-index:0}.sliding .seam{pointer-events:none}
  .line-start .panel-bar{padding-inline-start:22px}.line-end .panel-bar{padding-inline-end:22px}.line-above .panel-tabs{margin-inline-end:44px}.tight .panel-close{display:none}
 }
 @media(prefers-reduced-motion:no-preference){

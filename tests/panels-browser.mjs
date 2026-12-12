@@ -278,6 +278,27 @@ try{
     await quick.evaluate(()=>document.querySelector('#dock').getAnimations({subtree:true}).forEach(motion=>motion.play()));
     assert.deepEqual(await onScreen(quick),['timeline','comments'],'The panel whose name was tapped opens.');
     await touchLines(quick,'After the slide');await quick.context().close();}
+  // Halfway from one name to another, the panel that goes lies behind the one that comes: a finger reaches what it sees.
+  {const swap=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    for(const [from,to] of [['comments','text'],['text','comments']]){
+      for(const name of [from,to]){
+        await settled(swap,'#dock');
+        if(!(await onScreen(swap)).includes(name))await swap.locator(`.panel[data-on] [data-tab=${name}]`).tap();
+        if(name===from)assert.ok((await onScreen(swap)).includes(from));
+      }
+      const seen=await swap.evaluate(async([from,to])=>{
+        const leaving=document.querySelector(`[data-panel=${from}]`),motions=leaving.getAnimations();
+        for(const motion of motions){motion.pause();motion.currentTime=120;}
+        await new Promise(requestAnimationFrame);
+        const b=document.querySelector(`[data-panel=${to}]`).getBoundingClientRect(),hits=[];
+        for(let y=b.y+60;y<b.bottom-8;y+=12)for(let x=b.x+30;x<b.right-30;x+=30)hits.push(document.elementFromPoint(x,y)?.closest('.panel')?.dataset.panel);
+        const state={going:motions.length,visible:getComputedStyle(leaving).visibility,hits:[...new Set(hits)]};
+        for(const motion of motions)motion.play();
+        return state;
+      },[from,to]);
+      assert.deepEqual(seen,{going:1,visible:'visible',hits:[to]},`Halfway from ${from} to ${to}, a finger reaches ${to}.`);
+    }
+    await swap.context().close();}
 
   // Video at its least height, and then the page has no recording: the question gets the room it needs, until it is answered.
   for(const width of [390,320]){
