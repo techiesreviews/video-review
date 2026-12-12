@@ -515,6 +515,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get busy(){return busy;},
     get sending(){return sending;},
     get noteId(){return note.id;},
+    get noteBase(){return note.base;},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
     setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,

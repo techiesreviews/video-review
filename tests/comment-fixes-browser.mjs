@@ -1,8 +1,8 @@
 // Markers, Undo, labels changed in another tab, malformed backups, keyboard focus and touch sizes (TOOLS-608).
 // Synthetic backups in fresh browsers, with no network or real review data. Needs Playwright and ffmpeg. Every check runs, so one failure does not hide another.
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {spawn,spawnSync} from 'node:child_process';
+import {mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
@@ -247,6 +247,64 @@ for(const [what,at,endMs] of [['comes back with its words',1,3900],['waits for t
   assert.equal(await note.inputValue(),'Half typed');
   assert.deepEqual(await tab.locator('.transcript-word.selected').allTextContents(),[endMs>5000?'word0':'word1']);
 },{...tenSecondReview,transcripts:{v:{words:words.map((w,i)=>i===3?{...w,startMs:endMs-850,endMs}:w),cuts:[],revision:'synthetic'}}});
+
+// The agent's new words: other words under new ids, or other words under the old ids.
+for(const [what,fresh] of [['new ids',(w,i)=>({...w,id:'N'+i,text:'other'+i})],['the old ids',(w,i)=>({...w,text:'other'+i})]])await check(`a half-typed note never moves to other words at the same time, with ${what}`,[mine],async(page,context,width)=>{
+  const agent=await watched(page,context),{tab}=agent,note=tab.locator('#transcriptNote'),word=i=>tab.locator('.transcript-word').nth(i);
+  const show=async name=>{if(width===390)await tab.locator(`.panel[data-on] [data-tab=${name}]`).tap();};
+  await show('text');await word(3).click();await note.fill('Half typed');
+  assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:words.map(fresh),cuts:[]}})).ok,true);
+  await tab.locator('.transcript-word',{hasText:'other3'}).waitFor();
+  assert.equal(await tab.locator('.transcript-word.selected').count(),0,'No other words are selected');
+  await tab.keyboard.press('Enter');await tab.waitForTimeout(300);
+  assert.doesNotMatch(agent.heard.at(-1),/Half typed/);
+  // Reading an existing comment in between leaves the note waiting.
+  await show('comments');await card(tab,'mine').locator('.ts').click();
+  await show('text');await tab.locator('.transcript-word.selected',{hasText:'other1'}).waitFor();
+  assert.equal(await note.inputValue(),'Mine');
+  await word(2).click();
+  assert.equal(await note.inputValue(),'Half typed');
+},tenSecondReview);
+
+await check('an opened comment stays open in the transcript when the agent sends the words again',[mine],async(page,context,width)=>{
+  const agent=await watched(page,context),{tab}=agent,note=tab.locator('#transcriptNote');
+  await card(tab,'mine').locator('.ts').click();
+  if(width===390)await tab.locator('.panel[data-on] [data-tab=text]').tap();
+  await note.fill('Mine, longer');
+  assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:[...words,{id:'W4',text:'word4',startMs:4050,endMs:4900}],cuts:[]}})).ok,true);
+  await tab.locator('.transcript-word',{hasText:'word4'}).waitFor();
+  await note.press('End');await note.pressSequentially(' still');await tab.waitForTimeout(1500);
+  const {comments}=JSON.parse(agent.heard.at(-1)).state;
+  assert.deepEqual(comments.map(c=>c.text),['Mine, longer still']);
+},tenSecondReview);
+
+// The local app finds a replaced file by itself, while the video plays: first the new length, then the new file.
+for(const width of [1440,390]){
+  const data=await mkdtemp(join(temp,'local-')),port=process.env.COMMENT_FIXES_PORT||'8892',file=join(data,'cut.mp4'),base=`http://127.0.0.1:${port}`,name=`a half-typed note stays when a new render replaces the video that plays at ${width}`;
+  const manifest=durationMs=>writeFile(join(data,'manifest.json'),JSON.stringify([{...video,durationMs,path:file}]));
+  await writeFile(file,tenSeconds.buffer);await manifest(10000);await mkdir(join(data,'transcripts'));
+  await writeFile(join(data,'comments.json'),JSON.stringify({comments:[mine]}));
+  await writeFile(join(data,'transcripts','v.json'),JSON.stringify(tenSecondReview.transcripts.v));
+  const server=spawn(process.env.VIDEO_REVIEW_PYTHON||'python',['server.py','--port',port,'--data-dir',data],{windowsHide:true,stdio:'ignore'});
+  const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390});
+  try{
+    for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(done=>setTimeout(done,100));}
+    const page=await context.newPage();page.setDefaultTimeout(10000);await page.goto(base);
+    await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+    if(width===390)await page.locator('.panel[data-on] [data-tab=text]').tap();
+    const note=page.locator('#transcriptNote'),src=()=>page.locator('#video').getAttribute('src'),before=await src();
+    await page.locator('.transcript-word').nth(1).click();await note.fill('Half typed');
+    await page.evaluate(()=>document.querySelector('#video').play());
+    await writeFile(file+'.new',fiveSeconds.buffer);await rename(file+'.new',file);await manifest(5000);
+    await page.waitForFunction(old=>document.querySelector('#video').getAttribute('src')!==old&&document.querySelector('#video').readyState>=2&&document.querySelector('#seek').max==='5',before);
+    await page.waitForTimeout(500);
+    assert.equal(await note.isVisible(),true,'The note is still open');
+    assert.equal(await note.inputValue(),'Half typed');
+    assert.deepEqual(await page.locator('.transcript-word.selected').allTextContents(),['word1']);
+    console.log(`PASS ${name}`);
+  }catch(error){failed++;console.log(`FAIL ${name}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
+  finally{await context.close();const gone=new Promise(done=>server.once('exit',done));server.kill();await gone;}
+}
 
 await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
   const agent=await watched(page,context),tab=agent.tab,box=card(tab,'agents');
