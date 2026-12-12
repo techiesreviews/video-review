@@ -49,7 +49,8 @@ export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
  * places in the new mapping, as saving a transcript in the local app does. editsOnly: a save of its preview cuts only,
  * written onto the saved transcript, and refused when the saved words are no longer the ones they were made on (a new
  * render or an import came in). newFile and stamp are applyRender's: a transcript alone corrects the version it is for, so
- * it makes a new version only when the video's file is known to have changed. */
+ * it makes a new version only when the video's file is known to have changed. With newFile null nobody can tell yet: the
+ * video then remembers the transcript and mapping it had (outgoing), for the older version if a new file does turn up. */
 export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=false,stamp}={}){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(RULES.messages.unknownVideo);
   if(editsOnly){
@@ -62,7 +63,9 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
     return state.transcripts[video.id]={...saved,draftEdits:normalizeTranscript(data,video.durationMs,video.fps).draftEdits};
   }
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
-  if(transcript.keepRanges)applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp});
+  const outgoing=newFile===null?video.outgoing??{transcript:state.transcripts?.[video.id]??null,keepRanges:video.keepRanges}:video.outgoing;
+  applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:!!newFile,stamp});
+  if(outgoing&&!newFile)video.outgoing=outgoing;
   (state.transcripts||(state.transcripts={}))[video.id]=transcript;return transcript;
 }
 /** True when the saved transcript has the words (ids, text and times) and the source mapping transcript was made on,

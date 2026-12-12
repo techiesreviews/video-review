@@ -74,15 +74,22 @@ export function versionsOf(videos,id){
 /** 1 for the first version of a video, counting up. The newest has no number of its own: it is one past the older ones. */
 export const versionNumber=(videos,video)=>video.version??1+(versionsOf(videos,video.id)[1]?.version??0);
 
+/** How far a file's measured length may be from the length on a video before it counts as another cut, in ms. */
+export const lengthMargin=video=>Math.max(60,1000/video.fps);
+
 /** Keeps the outgoing version of a video as an entry of its own, before a new render takes over the video's id: its
- * length, source mapping and transcript as they are, and the comments marked done on it. */
-function keepVersion(state,video){
+ * length, source mapping and transcript as they are, and the comments marked done on it. With sentAhead the transcript
+ * on the video already belongs to the new render; the older version gets back what video.outgoing kept of its own.
+ * Otherwise the transcript and mapping on the video now are the outgoing version's. */
+function keepVersion(state,video,sentAhead){
   const taken=id=>[...state.videos,...(state.archivedVideos||[]).map(x=>x.video)].some(v=>v.id===id);
   const version=versionNumber(state.videos,video),base=`${video.id.slice(0,80)}.v${version}`;
   let id=base;for(let n=2;taken(id);n++)id=`${base}-${n}`;
-  for(const comment of state.comments)if(comment.videoId===video.id&&comment.status!=='open')comment.videoId=id;
-  if(state.transcripts?.[video.id])state.transcripts[id]=structuredClone(state.transcripts[video.id]);
-  state.videos.push({...video,id,versionOf:video.id,version});
+  const {outgoing,...entry}=video,done=state.comments.filter(c=>c.videoId===video.id&&c.status!=='open');delete video.outgoing;
+  const {transcript,keepRanges}=sentAhead&&outgoing||{transcript:state.transcripts?.[video.id],keepRanges:video.keepRanges};
+  rebaseComments(video,done,keepRanges,video.durationMs);for(const comment of done)comment.videoId=id;
+  if(transcript)state.transcripts[id]=structuredClone(transcript);
+  state.videos.push({...entry,keepRanges,id,versionOf:video.id,version});
 }
 
 /** Brings the comments still open on older versions to the newest one, each from its own version's source mapping. */
@@ -95,16 +102,20 @@ function bringOpenComments(state,video,keepRanges,durationMs){
 
 /** Records a render under a video's id: its new length and source mapping, after moving the comments to their places in
  * the new cut. A render in a new file is a new version, and the outgoing one is kept as an older version. newFile says
- * whether the file changed; left out when nobody can tell, a new length or mapping counts as a new file. stamp is when
- * the new version came in. Nothing else runs in between (the local app holds the comments' lock for this), so a comment
+ * whether the file changed; left out or null when nobody can tell, a new length or mapping counts as a new file. The
+ * words and preview cuts of another cut do not fit the new one, so they stay with the older version only, unless the
+ * render's own transcript came in ahead of it. stamp is when the new version came in. Nothing else runs in between (the local app holds the comments' lock for this), so a comment
  * added next is mapped with the new frames. */
 export function applyRender(state,videoId,render,{newFile,stamp}={}){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(M.unknownVideo);
-  const changes=checkRender(render);if(!Object.keys(changes).length)return video;
+  const changes=checkRender(render);if(!Object.keys(changes).length&&!newFile)return video;
   if(video.versionOf&&newFile!==false)throw Error(M.olderVersion);
   const {keepRanges,durationMs}={...video,...changes};
-  const newVersion=newFile??(durationMs!==video.durationMs||JSON.stringify(keepRanges)!==JSON.stringify(video.keepRanges));
-  if(newVersion){keepVersion(state,video);if(stamp)changes.arrivedAt=stamp;}
+  const differs=ranges=>JSON.stringify(keepRanges)!==JSON.stringify(ranges),recut=durationMs!==video.durationMs||differs(video.keepRanges);
+  // A transcript that came in before the render is the render's own only when it has the render's mapping and fits in it.
+  const words=state.transcripts?.[video.id]?.words||[],sentAhead=!!video.outgoing&&!differs(video.keepRanges)&&durationMs<=video.durationMs+lengthMargin(video)&&words.every(w=>w.endMs<=durationMs+50);
+  const newVersion=newFile??(recut||!!video.outgoing&&differs(video.outgoing.keepRanges));
+  if(newVersion){keepVersion(state,video,sentAhead);if(recut&&!sentAhead&&state.transcripts)delete state.transcripts[video.id];if(stamp)changes.arrivedAt=stamp;}
   rebaseComments(video,state.comments,keepRanges,durationMs);
   if(newVersion)bringOpenComments(state,video,keepRanges,durationMs);
   return Object.assign(video,changes);

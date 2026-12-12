@@ -121,7 +121,8 @@ render to a temporary file, rename the old review copy as a backup, then move th
 Announce its actual duration and source keep ranges with `open_video`; comments follow their stored source
 anchors. Register a new entry only for a genuinely different video. Never replace the original recording.
 
-The render before it stays in the video's **Versions** list, with its transcript and the comments marked done on it.
+The render before it stays in the video's **Versions** list, with its transcript, its preview cuts and the comments marked done on it.
+When the length or cuts changed, send the new render's own transcript with `set_transcript` after `open_video`.
 The app finds its renamed file by fingerprint in the same folder, so keep it there, or pass its new place to
 `open_video` as `previousPath`.
 

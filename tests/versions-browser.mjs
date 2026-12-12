@@ -12,9 +12,9 @@ const root=resolve('.');await mkdir('.scratch',{recursive:true});
 const python=process.env.VIDEO_REVIEW_PYTHON||'python3',shots=process.env.VERSIONS_SHOTS;
 const port=Number(process.env.VERSIONS_PORT||8899),base=`http://127.0.0.1:${port}`;
 
-/** A silent recording of a given length, so every version has a length of its own. */
-function silence(seconds){const rate=8000,frames=rate*seconds,wav=Buffer.alloc(44+frames*2);
-  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(frames*2,40);return wav;}
+/** A silent recording of a given length. Another mark makes another file of the same length. */
+function silence(seconds,mark=0){const rate=8000,frames=rate*seconds,wav=Buffer.alloc(44+frames*2);
+  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(frames*2,40);wav.writeInt16LE(mark,44);return wav;}
 // Version 1 is 8 seconds. Version 2 leaves out its third and fourth second.
 const first=silence(8),second=silence(6),render={durationMs:6000,keepRanges:[[0,60],[120,240]]};
 const note=(id,text,startMs,status)=>({id,videoId:'demo',author:'you',text,startMs,endMs:null,status,category:'edit',createdAt:'2026-01-01T00:00:00Z',replies:[]});
@@ -47,7 +47,7 @@ async function checkVersions(page,{width,name,reload}){
   const seconds=n=>page.waitForFunction(n=>Math.round(document.querySelector('#video').duration)===n,n);
   const show=async status=>{await see('comments');await page.locator(`[data-filter=${status}]`).click();};
 
-  await page.waitForFunction(()=>document.querySelector('#versionsBtn').innerText.trim()==='Version 2');await seconds(6);
+  await page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent==='Version 2');await seconds(6);
   await show('open');assert.match(await text(),/Bring the logo in here/);assert.match(await text(),/0:03/,'moved to its place in the new cut');
   await show('done');assert.doesNotMatch(await text(),/Lower the music/);await show('open');
   await button.click();
@@ -57,19 +57,44 @@ async function checkVersions(page,{width,name,reload}){
   await shot('list');
 
   await menu.getByRole('button',{name:/Version 1/}).click();await seconds(8);
-  assert.equal((await button.innerText()).trim(),'Version 1');assert.equal(await menu.isVisible(),false);
+  assert.equal(await button.locator('.version-name').textContent(),'Version 1');assert.equal(await menu.isVisible(),false);
   await show('open');assert.doesNotMatch(await text(),/Bring the logo in here/);await show('done');assert.match(await text(),/Lower the music/);
   await shot('older');
-  await page.reload();await page.waitForFunction(()=>document.querySelector('#versionsBtn').innerText.trim()==='Version 1');await seconds(8);
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent==='Version 1');await seconds(8);
 
   // The keyboard opens the list on the version in view, and Escape goes back to the button.
   await button.focus();await page.keyboard.press('Enter');assert.match(await page.evaluate(()=>document.activeElement.innerText),/Version 1/);
   await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'versionsBtn');
-  await button.click();await menu.getByRole('button',{name:/Version 2/}).click();await seconds(6);assert.equal((await button.innerText()).trim(),'Version 2');
+  await button.click();await menu.getByRole('button',{name:/Version 2/}).click();await seconds(6);assert.equal(await button.locator('.version-name').textContent(),'Version 2');
   await page.locator('#libraryBtn').click();await page.locator('.library-open').first().waitFor();assert.equal(await page.locator('.library-open').count(),1,'the library lists the video once');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'nothing runs off the screen');
   await page.keyboard.press('Escape');
 }
+
+/** The browser app on a stored review, with made-up files in its private file system and a stand-in relay. locked() makes
+ * the browser forget that it may read the file, as it does after a restart, until the reviewer says yes again. */
+async function browserApp(size,{change={},words=transcript,empty=false}={}){
+  const context=await browser.newContext(size),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const sent=[];page.on('request',r=>{if(r.method()!=='GET')sent.push(r.url());});
+  await page.route('**/api/local',route=>route.fulfill({json:{local:false}}));
+  await page.addInitScript(({entry,comments,transcript,empty})=>{
+    window.WebSocket=class{readyState=1;sent=[];constructor(){window.relay=this;setTimeout(()=>this.onopen?.());}send(text){this.sent.push(JSON.parse(text));}close(){}};
+    window.showOpenFilePicker=async()=>[await (await navigator.storage.getDirectory()).getFileHandle(window.pick||'edit.wav')];
+    const seed=new Promise((done,fail)=>{const open=indexedDB.open('video-review',1);open.onupgradeneeded=()=>open.result.createObjectStore('kv');open.onerror=()=>fail(open.error);
+      open.onsuccess=()=>{const db=open.result,tx=db.transaction('kv','readwrite'),store=tx.objectStore('kv'),had=store.get('state');had.onsuccess=()=>{if(!had.result&&!empty)store.put({videos:[{...entry,fileName:'edit.wav'}],comments,transcripts:{demo:transcript}},'state');};tx.oncomplete=()=>{db.close();done();};};});
+    const real=window.fetch;window.fetch=async(...args)=>{await seed;return real(...args);};
+    const asked=FileSystemFileHandle.prototype.queryPermission;FileSystemFileHandle.prototype.queryPermission=async function(...args){return localStorage.getItem('test-locked')?'prompt':asked.apply(this,args);};
+    FileSystemFileHandle.prototype.requestPermission=async()=>'granted';
+    window.putFile=async(name,bytes)=>{const file=await (await navigator.storage.getDirectory()).getFileHandle(name,{create:true}),out=await file.createWritable();await out.write(new Uint8Array(bytes));await out.close();};
+  },{entry:{...entry,...change},comments,transcript:words,empty});
+  await page.goto(base);await page.waitForFunction(()=>document.body.dataset.mode==='browser');
+  return {context,page,sent,errors,
+    put:(name,bytes)=>page.evaluate(([name,bytes])=>putFile(name,bytes),[name,[...bytes]]),
+    async locked(){await page.evaluate(()=>localStorage.setItem('test-locked','1'));await page.reload();await page.waitForFunction(()=>document.body.dataset.mode==='browser');},
+    async op(cmd){const id=`op-${++ops}`,answer=await page.evaluate(async({id,cmd})=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})});return relay.sent.find(m=>m.type==='op-result'&&m.id===id);},{id,cmd});assert.ok(answer.ok,answer.error);return answer.result;},
+    state:()=>page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const get=open.result.transaction('kv').objectStore('kv').get('state');get.onsuccess=()=>{open.result.close();done(get.result);};};}))};
+}
+let ops=0;
 
 let browser;const temps=[];
 try{
@@ -94,25 +119,14 @@ try{
     }
     {// Browser app: the same steps on files this browser has a handle to, with the relay bringing the agent's call.
       const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);
-      const server=await serve(data),context=await browser.newContext(size),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-      const sent=[];page.on('request',r=>{if(r.method()!=='GET')sent.push(r.url());});
-      await page.route('**/api/local',route=>route.fulfill({json:{local:false}}));
-      await page.addInitScript(({entry,comments,transcript})=>{
-        window.WebSocket=class{readyState=1;sent=[];constructor(){window.relay=this;setTimeout(()=>this.onopen?.());}send(text){this.sent.push(JSON.parse(text));}close(){}};
-        window.showOpenFilePicker=async()=>[await (await navigator.storage.getDirectory()).getFileHandle(window.pick||'edit.wav')];
-        const seed=new Promise((done,fail)=>{const open=indexedDB.open('video-review',1);open.onupgradeneeded=()=>open.result.createObjectStore('kv');open.onerror=()=>fail(open.error);
-          open.onsuccess=()=>{const db=open.result,tx=db.transaction('kv','readwrite'),store=tx.objectStore('kv'),had=store.get('state');had.onsuccess=()=>{if(!had.result)store.put({videos:[{...entry,fileName:'edit.wav'}],comments,transcripts:{demo:transcript}},'state');};tx.oncomplete=()=>{db.close();done();};};});
-        const real=window.fetch;window.fetch=async(...args)=>{await seed;return real(...args);};
-        window.putFile=async(name,bytes)=>{const file=await (await navigator.storage.getDirectory()).getFileHandle(name,{create:true}),out=await file.createWritable();await out.write(new Uint8Array(bytes));await out.close();};
-      },{entry,comments,transcript});
-      await page.goto(base);await page.waitForFunction(()=>document.body.dataset.mode==='browser');
+      const server=await serve(data),{context,page,sent,errors}=await browserApp(size);
       await page.evaluate(bytes=>putFile('edit.wav',bytes),[...first]);await page.evaluate(bytes=>putFile('edit-v1.wav',bytes),[...first]);
       await page.locator('#gateBtn').click();await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
       assert.equal(await page.locator('#versionsBtn').isVisible(),false,'a stored video with one version looks as it did');
       await page.evaluate(bytes=>putFile('edit.wav',bytes),[...second]);
       const answer=await page.evaluate(async render=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id:'op-1',cmd:{action:'open-video',videoId:'demo',render}}})});return relay.sent.find(m=>m.type==='op-result');},render);
       assert.ok(answer.ok,answer.error);
-      await page.waitForFunction(()=>document.querySelector('#versionsBtn').innerText.trim()==='Version 2');
+      await page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent==='Version 2');
       // The older version asks once for the file the agent renamed, and refuses the new one in its place.
       await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();
       await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1'||Math.round(document.querySelector('#video').duration)===8);
@@ -127,5 +141,74 @@ try{
       assert.deepEqual(sent,[],'nothing is uploaded');assert.deepEqual(errors,[]);console.log(`PASS ${width} browser app: list, older version${asked?' (asked for its file once)':''}, comments and way back`);
       await context.close();await stop(server);
     }
+  }
+  {// What a reviewer and an agent can do out of order, in the browser app.
+    const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);const server=await serve(data),size={viewport:{width:1440,height:900}};
+    const other=silence(8,1),third=silence(6,2),unrelated=silence(8,3);
+    const length=(page,n)=>page.waitForFunction(n=>Math.round(document.querySelector('#video').duration)===n,n);
+    const version=(page,n)=>page.waitForFunction(n=>document.querySelector('#versionsBtn .version-name').textContent==='Version '+n,n);
+    const begin=async options=>{const app=await browserApp(size,options);await app.put('edit.wav',first);await app.page.locator('#gateBtn').click();await length(app.page,8);return app;};
+    const on=(state,id)=>state.comments.filter(c=>c.videoId===id).map(c=>c.id).sort();
+
+    {// Three renders while the browser may not read the file, each announced twice.
+      const app=await begin(),{page}=app;await app.locked();await app.put('edit.wav',other);
+      const same={durationMs:entry.durationMs,keepRanges:entry.keepRanges};
+      for(let i=0;i<2;i++)await app.op({action:'open-video',videoId:'demo',render:same});
+      assert.equal((await app.state()).videos.length,1,'nobody knows yet whether the file is new');
+      await page.locator('#gateBtn').click();await version(page,2);await length(page,8);
+      let state=await app.state();assert.deepEqual([on(state,'demo'),on(state,'demo.v1')],[['open-late'],['done-early']]);
+      await app.put('edit.wav',third);for(let i=0;i<2;i++)await app.op({action:'open-video',videoId:'demo',render});
+      await version(page,3);await page.locator('#gateBtn').click();await length(page,6);
+      state=await app.state();assert.deepEqual(state.videos.map(v=>v.id),['demo','demo.v1','demo.v2'],'announcing a render again adds nothing');
+      assert.deepEqual([on(state,'demo'),on(state,'demo.v1'),on(state,'demo.v2')],[['open-late'],['done-early'],[]]);
+      // An older version takes its own file only, not another video that is just as long.
+      await app.put('unrelated.wav',unrelated);await app.put('edit-v1.wav',first);
+      await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of ['media:demo.v1','handle:demo.v1'])tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}));
+      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
+      await page.evaluate(()=>{window.pick='unrelated.wav';});await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/another video/);
+      await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await length(page,8);
+      assert.equal((await app.state()).videos.length,3);assert.deepEqual([app.sent,app.errors],[[],[]]);await app.context.close();
+      console.log('PASS three renders without permission to read the file, announced twice, and an unrelated video of the same length');
+    }
+
+    // The render and its transcript in both orders. The cut stays as long as it was, so only the file tells them apart.
+    const cut={id:'cut-1',startMs:0,endMs:900,wordIds:['W1'],quote:'Welcome',kind:'words'},newWords={revision:'second',words:[{id:'N1',text:'Hello',startMs:0,endMs:700}]};
+    for(const locked of [false,true])for(const wordsFirst of [false,true])for(const ranges of [{},{keepRanges:entry.keepRanges}]){
+      const app=await begin({words:{...transcript,draftEdits:[cut]}}),{page}=app;if(locked)await app.locked();await app.put('edit.wav',other);
+      const steps=[{action:'open-video',videoId:'demo',render:{durationMs:8000,...ranges}},{action:'set-transcript',videoId:'demo',transcript:{...newWords,fps:entry.fps,...ranges}}];
+      for(const cmd of wordsFirst?steps.reverse():steps)await app.op(cmd);
+      if(locked)await page.locator('#gateBtn').click();await version(page,2);
+      const {transcripts,videos}=await app.state(),say=`${locked?'locked':'open'}, ${wordsFirst?'transcript':'render'} first`;
+      assert.equal(videos.length,2,say);assert.deepEqual(transcripts['demo.v1'].words.map(w=>w.text),['Welcome','back'],say);assert.deepEqual(transcripts['demo.v1'].draftEdits.map(e=>e.id),['cut-1'],say);
+      assert.deepEqual(transcripts.demo.words.map(w=>w.text),['Hello'],say);assert.deepEqual(transcripts.demo.draftEdits,[],say);
+      assert.deepEqual(app.errors,[]);await app.context.close();
+    }
+    console.log('PASS words and cuts stay with their version, whichever comes first');
+
+    {// A backup made right after a shorter render opens in another browser.
+      const app=await begin(),{page}=app;await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);
+      await page.locator('#moreBtn').click();const download=page.waitForEvent('download');await page.locator('#backupBtn').click();const path=join(data,'backup.json');await (await download).saveAs(path);
+      const fresh=await browserApp(size,{empty:true});
+      await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await version(fresh.page,2);
+      const state=await fresh.state();assert.deepEqual(state.videos.map(v=>[v.id,v.durationMs]),[['demo',6000],['demo.v1',8000]]);
+      assert.deepEqual(state.transcripts['demo.v1'].words.map(w=>w.text),['Welcome','back']);assert.equal(state.transcripts.demo,undefined,'the words of the longer cut stay with it');
+      assert.deepEqual([on(state,'demo'),on(state,'demo.v1')],[['open-late'],['done-early']]);assert.deepEqual([app.errors,fresh.errors],[[],[]]);await app.context.close();await fresh.context.close();
+      console.log('PASS a backup made right after a shorter render opens in another browser');
+    }
+
+    for(const title of ['مراجعة الفيديو الطويل جدا للنسخة النهائية من العرض','とても長い動画タイトルの最終確認用バージョン']){// The bar keeps room for the video's name.
+      const app=await begin({change:{title}}),{page}=app;await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);
+      await page.evaluate(()=>relay.onmessage({data:JSON.stringify({type:'status',connected:true,agents:[{client:'claude-code'}],waiting:false})}));
+      await page.evaluate(()=>{document.querySelector('#resetLayout').disabled=false;});
+      for(const width of [320,375,390,650,651,780,900,901]){
+        await page.setViewportSize({width,height:800});
+        const bar=await page.evaluate(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();return {title:box('#videoTitle').width,more:box('#moreBtn').right,clear:box('#panelsBtn').left-box('#libraryBtn').right,wide:document.documentElement.scrollWidth};});
+        assert.ok(bar.title>=59.5&&bar.more<=width&&bar.clear>=0&&bar.wide<=width,`${width}: ${JSON.stringify(bar)}`);
+        if(shots&&[320,651].includes(width))await page.locator('header').screenshot({path:join(shots,`bar-${width}-${title.charCodeAt(0)}.png`)});
+      }
+      assert.deepEqual(app.errors,[]);await app.context.close();
+    }
+    console.log('PASS the bar keeps room for a long name from 320 pixels up, with an agent connected');
+    await stop(server);
   }
 }finally{await browser?.close();for(const s of servers)s.kill();for(const t of temps)await rm(t,{recursive:true,force:true});}

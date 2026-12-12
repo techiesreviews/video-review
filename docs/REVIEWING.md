@@ -21,6 +21,7 @@
    fixes in it. Mark the fixed notes done, so they stay with the version they were made on. Rename the old review
    copy and leave it in its folder, then rename the completed render into place. The agent announces actual
    duration and source ranges with `open_video`. The render is now the newest version and takes the open notes along.
+   The words and preview cuts stay with the older version, so the agent sends the transcript of the new cut after it.
 8. The **Version** button lists the versions of the video, newest first. Open an older one to look back; the top row
    returns to the newest. The online app may ask for an older version's file once. No version is uploaded.
 
