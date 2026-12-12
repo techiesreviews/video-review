@@ -28,22 +28,22 @@ test('the player writes frames when switched to frames',()=>{
   assert.deepEqual(player.playerTime(62500,{format:'frames',fps:25,durationMs:200000}),{current:'1563',duration:'5000 frames',info:'1:02.500'});
 });
 
-test('the settings start as frame steps, min:sec, no theater and the side panel shown',()=>{
-  assert.deepEqual(player.readSettings(null),{arrows:'frame',time:'clock',theater:false,panel:true});
+test('the settings start as frame steps, min:sec and no theater',()=>{
+  assert.deepEqual(player.readSettings(null),{arrows:'frame',time:'clock',theater:false});
 });
 
 test('saved settings come back, and a broken or unknown value falls back to the start value',()=>{
   const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))};
-  player.saveSettings(storage,{arrows:'seconds',time:'frames',theater:true,panel:false});
-  assert.deepEqual(player.readSettings(storage),{arrows:'seconds',time:'frames',theater:true,panel:false});
+  player.saveSettings(storage,{arrows:'seconds',time:'frames',theater:true});
+  assert.deepEqual(player.readSettings(storage),{arrows:'seconds',time:'frames',theater:true});
   store.set(player.SETTINGS_KEY,'{"arrows":"minutes","time":7,"theater":"yes"}');
-  assert.deepEqual(player.readSettings(storage),{arrows:'frame',time:'clock',theater:false,panel:true});
+  assert.deepEqual(player.readSettings(storage),{arrows:'frame',time:'clock',theater:false});
   store.set(player.SETTINGS_KEY,'not json');
-  assert.deepEqual(player.readSettings(storage),{arrows:'frame',time:'clock',theater:false,panel:true});
+  assert.deepEqual(player.readSettings(storage),{arrows:'frame',time:'clock',theater:false});
 });
 
 test('a browser that blocks storage still gets the start settings, and saving does not throw',()=>{
   const blocked={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}};
-  assert.deepEqual(player.readSettings(blocked),{arrows:'frame',time:'clock',theater:false,panel:true});
-  assert.doesNotThrow(()=>player.saveSettings(blocked,{arrows:'seconds',time:'clock',theater:false,panel:true}));
+  assert.deepEqual(player.readSettings(blocked),{arrows:'frame',time:'clock',theater:false});
+  assert.doesNotThrow(()=>player.saveSettings(blocked,{arrows:'seconds',time:'clock',theater:false}));
 });

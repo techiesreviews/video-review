@@ -1,0 +1,190 @@
+// Movable panels acceptance test (TOOLS-600): dragging by the name, tabs, seams, hiding and showing, Reset, reload,
+// keyboard, touch and a phone. Creates synthetic media; never opens real reviews.
+import {chromium} from 'playwright';
+import {spawn,spawnSync} from 'node:child_process';
+import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import assert from 'node:assert/strict';
+
+const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-panels-'));
+const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA,'Programs/Python/Python313/python.exe');
+const port=Number(process.env.PANELS_PORT||8897),base=`http://127.0.0.1:${port}`;
+const media=join(temp,'panels.mp4'),durationMs=20000;
+const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0x1b1f3b:s=640x360:r=30:d=20','-f','lavfi','-i','sine=frequency=330:sample_rate=48000:duration=20','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
+assert.equal(encoded.status,0,encoded.stderr);
+const words=Array.from({length:60},(_,n)=>({id:'word-'+n,text:n%6===5?'end.':'word',startMs:200+n*300,endMs:400+n*300}));
+await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'panels',title:'Panels test',label:'cut v2',path:media,fps:30,durationMs}]));
+await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[{id:'seeded-note',videoId:'panels',author:'you',text:'Seeded note',startMs:3000,endMs:null,status:'open',createdAt:'2026-01-01T00:00:00Z',replies:[]}]}));
+await mkdir(join(temp,'transcripts'));
+await writeFile(join(temp,'transcripts/panels.json'),JSON.stringify({words,cuts:[],revision:'synthetic-panels'}));
+const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+let browser;
+try{
+  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
+  browser=await chromium.launch({headless:true});
+  const errors=[];
+  const open=async options=>{
+    const page=await (await browser.newContext(options)).newPage();
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(base);await ready(page);
+    return page;
+  };
+  const ready=async page=>{await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
+  const panel=key=>`.panel[data-panel=${key}]`,tab=key=>`.panel[data-on] .panel-tab[data-tab=${key}]`;
+  /** Where a panel is once it has stopped moving. */
+  const settled=async(page,selector)=>{
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    await page.evaluate(()=>Promise.allSettled(document.querySelector('#dock').getAnimations({subtree:true}).map(motion=>motion.finished)));
+    return page.locator(selector).boundingBox();
+  };
+  const box=(page,key)=>settled(page,panel(key));
+  const near=(a,b,message)=>assert.ok(Math.abs(a-b)<=2,`${message} (${a} and ${b})`);
+  const onScreen=page=>page.locator('.panel[data-on]').evaluateAll(list=>list.map(item=>item.dataset.panel));
+  /** Drag a panel by its name to a place given as shares of another panel; `before` runs just before letting go. */
+  const drag=async(page,key,to,atX,atY,before)=>{
+    const from=await settled(page,tab(key)),target=await box(page,to);
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();
+    await page.mouse.move(from.x+from.width/2+12,from.y+from.height/2+12);
+    await page.mouse.move(target.x+target.width*atX,target.y+target.height*atY,{steps:5});
+    if(before)await before();
+    await page.mouse.up();
+  };
+  /** The panels on screen fill the dock exactly: no gaps and nothing on top of each other. */
+  const fills=async(page,message)=>{
+    const dock=await settled(page,'#dock'),keys=await onScreen(page);
+    let area=0;
+    for(const key of keys){const b=await box(page,key);area+=b.width*b.height;}
+    assert.ok(Math.abs(area/(dock.width*dock.height)-1)<.002,`${message} (${area} of ${dock.width*dock.height})`);
+  };
+
+  const page=await open({viewport:{width:1440,height:900}});
+
+  // The first layout: comments as a side panel, the rest above each other. Nothing to reset yet.
+  assert.deepEqual(await onScreen(page),['video','timeline','text','comments']);await fills(page,'The four panels fill the window.');
+  const first={video:await box(page,'video'),timeline:await box(page,'timeline'),text:await box(page,'text'),comments:await box(page,'comments')};
+  near(first.video.y+first.video.height,first.timeline.y,'The timeline is right under the video.');near(first.timeline.y+first.timeline.height,first.text.y,'The text is right under the timeline.');
+  near(first.comments.x+first.comments.width,1440,'The comments are on the right.');near(first.comments.height,854,'The comments take the full height.');
+  assert.equal(await page.locator('#resetLayout').isDisabled(),true);assert.equal(await page.locator('#libraryLabel').innerText(),'cut v2');
+  for(const id of ['#play','#waveformToggle','#settingsBtn','#waveformCanvas']){const b=await page.locator(id).boundingBox(),t=first.timeline;assert.ok(b.y>=t.y&&b.y+b.height<=t.y+t.height&&b.x+b.width<=t.x+t.width,id+' fits in the timeline panel.');}
+
+  // The video keeps playing while its panel and others move.
+  await page.locator('#play').click();await page.waitForFunction(()=>document.querySelector('video').currentTime>.2);
+  // Dropped on the middle of a panel: tabs. The preview covers the place where it lands.
+  await drag(page,'comments','text',.5,.5,async()=>{
+    const hint=await settled(page,'.drop-place'),text=await box(page,'text');
+    assert.equal(await page.locator('.drop-place').isVisible(),true,'A preview shows the place.');near(hint.width,1440,'The preview shows the final size, with the others moved over.');near(hint.y,text.y,'The preview lies where the tabs will be.');
+    assert.equal(await page.locator('.panel-ghost').innerText(),'Comments');
+  });
+  assert.deepEqual(await onScreen(page),['video','timeline','comments']);await fills(page,'The others take the free room.');
+  assert.deepEqual(await page.locator(panel('comments')+' .panel-tab').allInnerTexts(),['Text','Comments']);
+  assert.equal(await page.locator('.drop-place').isVisible(),false);assert.equal(await page.locator('.panel-ghost').isVisible(),false);
+  await page.locator(tab('text')).click();assert.deepEqual(await onScreen(page),['video','timeline','text'],'A click on a name brings that tab to the front.');
+  assert.equal(await page.locator('video').evaluate(v=>!v.paused&&v.currentTime>.2),true,'Moving panels does not stop the video.');
+  await page.locator('#play').click();
+
+  // Dropped on an edge of a panel: beside it, half the room each.
+  await drag(page,'text','video',.04,.5);await fills(page,'Still no gaps after dropping beside the video.');
+  {const text=await box(page,'text'),video=await box(page,'video');near(text.x+text.width,video.x,'The text is left of the video.');near(text.width,video.width,'They share the room.');near(text.y,video.y,'They start at the same height.');}
+  // Dropped at the edge of the window: that whole side.
+  await drag(page,'comments','text',0,.6);
+  {const comments=await box(page,'comments');near(comments.x,0,'The comments take the left side.');near(comments.height,854,'From top to bottom.');}
+  // Escape while dragging, and letting go outside the panels, change nothing.
+  const before=await page.evaluate(()=>localStorage.getItem('techies-review-panels'));
+  await drag(page,'text','timeline',.5,.5,()=>page.keyboard.press('Escape'));
+  {const from=await settled(page,tab('text'));await page.mouse.move(from.x+9,from.y+9);await page.mouse.down();await page.mouse.move(600,300,{steps:3});await page.mouse.move(600,10);assert.equal(await page.locator('.drop-place').isVisible(),false);await page.mouse.up();}
+  assert.equal(await page.evaluate(()=>localStorage.getItem('techies-review-panels')),before,'Escape and a drop outside leave the layout alone.');
+
+  // Reset: back to the first layout, and it stays after a reload.
+  await page.locator('#resetLayout').click();
+  for(const key of Object.keys(first))assert.deepEqual(await box(page,key),first[key],'Reset puts '+key+' back.');
+  assert.equal(await page.locator('#resetLayout').isDisabled(),true);
+
+  // The line between two panels: drag it, or use the arrow keys; only its two sides change.
+  const line='.seam[data-dir=row]';
+  {const seam=await settled(page,line);await page.mouse.move(seam.x,seam.y+300);await page.mouse.down();await page.mouse.move(seam.x-200,seam.y+320,{steps:6});await page.mouse.up();}
+  {const comments=await box(page,'comments');near(comments.width,first.comments.width+200,'Dragging the line makes the comments wider.');}
+  assert.equal(await page.locator('#resetLayout').isDisabled(),false);
+  await page.locator(line).focus();await page.keyboard.press('ArrowRight');
+  near((await box(page,'comments')).width,first.comments.width+200-Math.round(.02*1440),'An arrow key moves the line a little.');
+  {const seam=await settled(page,line);await page.mouse.move(seam.x,seam.y+300);await page.mouse.down();await page.mouse.move(1439,seam.y+300,{steps:6});await page.mouse.up();near((await box(page,'comments')).width,120,'A panel keeps a least size.');}
+  const wide=await box(page,'comments');
+  await page.reload();await ready(page);assert.deepEqual(await box(page,'comments'),wide,'The sizes are remembered after a reload.');
+  await page.locator('#resetLayout').click();
+
+  // Hiding with the cross: the side panel slides away, the others make room, and the menu brings it back where it was.
+  await page.locator(panel('comments')).hover();await page.locator(panel('comments')+' .panel-close').click();
+  assert.deepEqual(await onScreen(page),['video','timeline','text']);await fills(page,'The others fill the window.');
+  near((await box(page,'comments')).x,1440,'The side panel waits outside the window.');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'panelsBtn','The focus goes to the menu that brings it back.');
+  await page.reload();await ready(page);assert.deepEqual(await onScreen(page),['video','timeline','text'],'A hidden panel stays hidden after a reload.');
+  await page.locator('#panelsBtn').click();
+  assert.deepEqual(await page.locator('#panelsMenu [role=menuitemcheckbox]').evaluateAll(list=>list.map(item=>[item.textContent,item.getAttribute('aria-checked')])),[['Video','true'],['Timeline','true'],['Text','true'],['Comments','false']]);
+  await page.locator('#panelsMenu button',{hasText:'Comments'}).click();assert.deepEqual(await box(page,'comments'),first.comments,'It comes back where it was.');
+  // The last panel cannot be hidden.
+  for(const name of ['Video','Timeline','Text']){if(!await page.locator('#panelsMenu').isVisible())await page.locator('#panelsBtn').click();await page.locator('#panelsMenu button',{hasText:name}).click();}
+  assert.deepEqual(await onScreen(page),['comments']);assert.equal(await page.locator(panel('comments')+' .panel-close').isVisible(),false);await fills(page,'One panel fills the window.');
+  if(!await page.locator('#panelsMenu').isVisible())await page.locator('#panelsBtn').click();await page.locator('#panelsMenu button',{hasText:'Comments'}).click({force:true});assert.deepEqual(await onScreen(page),['comments'],'The last panel stays.');
+  await page.keyboard.press('Escape');await page.locator('#resetLayout').click();
+
+  // The top bar stays on top and reachable in every layout.
+  for(const id of ['#libraryBtn','#panelsBtn','#resetLayout','#libraryLabel','#moreBtn']){const hit=await page.locator(id).evaluate(node=>{const b=node.getBoundingClientRect(),at=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return node===at||node.contains(at);});assert.equal(hit,true,id+' is on top.');}
+
+  // Keyboard: the menu, the names and the tabs work without a mouse.
+  await page.locator('#panelsBtn').focus();await page.keyboard.press('Enter');await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(()=>document.activeElement.closest('#panelsMenu')!==null),true,'The arrow keys go into the menu.');
+  await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'panelsBtn');
+  await page.locator(tab('comments')).focus();await page.keyboard.press('Shift+ArrowLeft');
+  assert.equal(await page.locator('.panel[data-on] .panel-tabs.several .panel-tab').count(),2,'Shift and an arrow put it in the tabs of its neighbour.');
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.tab),'comments','The focus stays on the moved panel.');
+  await page.keyboard.press('ArrowLeft');assert.notEqual(await page.evaluate(()=>document.activeElement.dataset.tab),'comments','An arrow goes to the other tab.');
+  assert.equal(await page.locator('video').evaluate(v=>v.paused),true);
+  await page.locator('#resetLayout').click();
+
+  // Transcript keys work, also right after a panel moved, and do nothing while the text is off screen.
+  await page.locator('.transcript-word').nth(4).click();await drag(page,'comments','video',.04,.5);
+  await page.keyboard.press('Delete');await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===1);
+  await page.keyboard.press('Control+z');await page.waitForFunction(()=>!document.querySelector('.transcript-word.removed-word'));
+  await page.locator('.transcript-word').nth(8).click();await page.locator('#panelsBtn').click();await page.locator('#panelsMenu button',{hasText:'Text'}).click();
+  await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('Delete');
+  await page.waitForTimeout(300); // Fixed wait: nothing may happen here, so there is nothing to wait for.
+  assert.equal(await page.locator('.transcript-word.removed-word').count(),0,'Delete does not cut words nobody can see.');
+  assert.equal(await page.locator('#transcriptSelection').isVisible(),false,'The edit bar leaves with the text.');
+
+  // C brings the comments on screen, from hidden and from behind another tab.
+  await page.locator('#resetLayout').click();await page.locator(panel('comments')).hover();await page.locator(panel('comments')+' .panel-close').click();
+  await page.evaluate(()=>document.activeElement.blur());await page.keyboard.press('c');
+  assert.ok((await onScreen(page)).includes('comments'));assert.equal(await page.evaluate(()=>document.activeElement.id),'noteText');
+  await page.locator('#noteText').fill('Written after the panel came back');await page.locator('#saveNote').click();await page.waitForFunction(()=>document.querySelector('#sidePanel').textContent.includes('Written after the panel came back'));
+
+  // Motion is off for people who asked for less.
+  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator(panel('video')).evaluate(node=>getComputedStyle(node).transitionDuration),'0s');
+
+  // A broken saved layout gives the first layout.
+  await page.evaluate(()=>localStorage.setItem('techies-review-panels','{"wide":{"root":{"tabs":["video"]}}}'));await page.reload();await ready(page);
+  assert.deepEqual(await box(page,'comments'),first.comments);
+
+  // A phone: its own first layout, the cross always there, dragging by touch, nothing wider than the screen.
+  const phone=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  assert.deepEqual(await onScreen(phone),['video','timeline','text']);await fills(phone,'The panels fill the phone.');
+  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth),390);
+  assert.equal(await phone.locator(panel('video')+' .panel-close').evaluate(node=>getComputedStyle(node).opacity!=='0'),true,'Without a mouse the cross is always in sight.');
+  for(const id of ['#libraryBtn','#panelsBtn','#resetLayout','#libraryLabel','#moreBtn']){const b=await phone.locator(id).boundingBox();assert.ok(b&&b.x>=0&&b.x+b.width<=390,id+' is on the phone screen.');}
+  // With an agent connected the top bar keeps the video's name readable, and the agent button keeps its words for a screen reader.
+  await phone.evaluate(()=>{const button=document.querySelector('#agentBtn');button.hidden=false;button.className='ghost live';document.querySelector('#agentLabel').textContent='Claude connected';document.querySelector('#addVideo').hidden=false;});
+  {const name=await phone.locator('#videoTitle').boundingBox(),agent=await phone.locator('#agentBtn').boundingBox();assert.ok(name.width>=60,`The video's name has ${Math.round(name.width)} px on a phone.`);assert.ok(agent.width<=40&&agent.x+agent.width<=390);}
+  assert.equal(await phone.getByRole('button',{name:'Claude connected'}).count(),1);
+  await phone.locator(tab('comments')).tap();assert.deepEqual(await onScreen(phone),['video','timeline','comments']);
+  const touch=await phone.context().newCDPSession(phone),point=(type,x,y)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+  {const from=await settled(phone,tab('comments')),to=await box(phone,'video'),x=from.x+from.width/2,y=from.y+from.height/2;
+    await point('touchStart',x,y);await point('touchMove',x,y-20);await point('touchMove',to.x+to.width/2,to.y+to.height*.6);await point('touchMove',to.x+to.width/2,to.y+to.height*.5);
+    assert.equal(await phone.locator('.drop-place').isVisible(),true,'The preview follows a finger too.');await point('touchEnd');}
+  assert.deepEqual(await phone.locator('.panel[data-on] .panel-tabs.several .panel-tab').allInnerTexts(),['Video','Comments']);
+  {const seam=await settled(phone,'.seam[aria-label="Resize Comments and Timeline"]'),first=await box(phone,'comments');await point('touchStart',200,seam.y);await point('touchMove',200,seam.y+30);await point('touchMove',200,seam.y+60);await point('touchEnd');near((await box(phone,'comments')).height,first.height+60,'A finger moves the line.');}
+  await phone.locator('#resetLayout').tap();assert.deepEqual(await onScreen(phone),['video','timeline','text']);
+  // The phone and the desktop keep their own layout.
+  await phone.setViewportSize({width:1200,height:800});assert.deepEqual(await onScreen(phone),['video','timeline','text','comments']);
+
+  assert.deepEqual(errors,[]);
+  console.log('PASS movable panels: drag, tabs, lines, hide and show, Reset, reload, keyboard, touch, phone');
+}finally{await browser?.close();server.kill();await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:100});}

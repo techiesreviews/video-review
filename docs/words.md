@@ -16,7 +16,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 ## The transcript and the words
 
-- **transcript** — the word-timed text of the video, shown under the player, always with every original word. It comes from the transcript Lex already has (HappyScribe); the app never transcribes. *Not:* captions, subtitles (those are separate files), script (the script is written before recording). `code:` `transcript`.
+- **transcript** — the word-timed text of the video, in the **Text** panel, always with every original word. It comes from the transcript Lex already has (HappyScribe); the app never transcribes. *Not:* captions, subtitles (those are separate files), script (the script is written before recording). `code:` `transcript`.
 - **word** — one timed word of the transcript. Click one to jump there; drag across words, or click then Shift+click, to select them. `code:` `words`, word `id` (`W5`).
 - **pause** — a stretch of quiet between words, shown when it is at least the **Pauses ≥** setting. A short pause can be selected, cut and restored like words. *Not:* gap, silence (in screens; the cut checks say silence for a stretch of sound level, below). `code:` `kind: pause`.
 - **selection** — the words or pause the person has picked; it opens the edit bar. *Not:* highlight, range (range is the two times of a comment).
@@ -47,13 +47,22 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **Player settings** — the gear among the player controls. Its menu holds the four choices below, each with a tick on the one in use; they stay in this browser. *Not:* preferences, options. `code:` `#settingsBtn`, `#settingsMenu`, `techies-review-player` in this browser's storage.
 - **Arrow keys step** — "1 frame" or "1 second": how far ← and → move the playhead. The arrow keys inside the transcript and on the waveform handles keep their own meaning, and `,` and `.` always step one frame. `code:` `arrows: frame | seconds`.
 - **Time** — "Min:sec" (the start, such as `1:02.500`) or "Frames" (the frame number, with the length as `1860 frames`): how the player's clock shows the time; the small line under it shows the other one. Comment times keep min:sec. `code:` `time: clock | frames`.
-- **Theater** — a bigger picture inside the page, without full screen; the side panel can stay. It brings the picture back from the listening view, and it is not offered at phone width. *Not:* cinema mode, wide mode. `code:` `body.theater`.
-- **Full screen** — the picture on the whole screen; in the settings menu and as the icon at the end of the player controls. *Not:* fullscreen mode, maximise.
-- **side panel** — the column beside the player with the comments. **Hide panel** (next to **Waveform**) gives the video its room; the button then reads **Show panel**. Writing a comment brings it back. *Not:* sidebar, drawer (in screens and messages). `code:` `#sidePanel`, `#togglePanel`, `body.panel-hidden`.
+- **Theater** — a bigger picture inside the page, without full screen: only Video and Timeline show. It leaves the saved layout alone, asking for another panel ends it, and it is not offered at phone width. *Not:* cinema mode, wide mode. `code:` `body.theater`.
+- **Full screen** — Video and Timeline on the whole screen; in the settings menu and as the icon at the end of the player controls. *Not:* fullscreen mode, maximise.
+
+## The panels
+
+- **panel** — one of the four parts of the screen: **Video**, **Timeline**, **Text** and **Comments**. Drag its name to move it: the middle of another panel makes tabs, an edge puts it beside. The x hides it. *Not:* pane, window, widget, dock. `code:` `.panel[data-panel]`, `panels.js`, `panel-layout.js`; docs/adr/0008.
+- **tab** — the name of a panel that shares its place with another; click it to see that panel. `code:` `.panel-tab`.
+- **line between panels** — drag it, or use the arrow keys on it, to give one panel more room. *Not:* splitter, divider, gutter. `code:` `.seam` (in the code only; on screen and in messages a *join* is not a seam either).
+- **Panels** — the menu in the top bar with a tick for every panel that is on. Click a name to hide the panel or bring it back where it was. *Not:* View menu, Window menu. `code:` `#panelsMenu`.
+- **Reset layout** — puts the panels back in the first layout, with the comments as a side panel. *Not:* restore (that is for cut words), default view. `code:` `#resetLayout`.
+- **layout** — where the panels sit, how big they are and which are hidden. This browser remembers it, one for a wide screen and one for a phone. *Not:* workspace, view. `code:` `techies-review-panels` in this browser's storage.
+- **side panel** — where Comments sits in the first layout: the column on the right, which slides away when hidden. Writing a comment brings it back. *Not:* sidebar, drawer (in screens and messages). `code:` `#sidePanel`.
 
 ## The waveform and listening
 
-- **listening view** — the starting view: picture hidden, bigger words, controls pinned below. **Show video** brings the picture back. *Not:* audio mode, transcript mode. `code:` `toggleTranscriptView`.
+- **listening view** — working by ear: the Video panel hidden, so the words get its room and grow with it. The **Panels** menu brings the picture back. *Not:* audio mode, transcript mode. `code:` `panels.isOnScreen('video')` is false.
 - **waveform** — the picture of the sound, built in the browser with **Build waveform**; it replaces the seek bar while on. Heights are for reading, not a loudness meter. *Not:* audio graph, spectrogram.
 - **handles** — the purple **Cut start** and orange **Cut end** on the waveform; drag them, or use the arrow keys, to set the cut by hand. *Not:* sliders, markers, pins (pins are comments).
 - **loudness** — how loud the sound is over time, measured once per video and used to place the cut edges on real pauses. *Not:* volume, level.

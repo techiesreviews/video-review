@@ -29,16 +29,32 @@ try {
     await page.getByRole('button', {name:'Connect agent'}).waitFor();
     assert.equal(await page.locator('.preview-version').count(), Number(preview));
     if (preview) {
-      await page.locator('h1').evaluate(h => h.textContent = 'A long video title '.repeat(30));
-      for (const width of [320, 375, 376, 390, 650, 1280]) {
+      // The fullest top bar: every button shown, a long title and a long version name.
+      await page.evaluate(() => {
+        for (const button of document.querySelectorAll('.header-actions > button, .header-actions > .menu-wrap > button')) button.hidden = false;
+        document.querySelector('#videoTitle').textContent = 'A long video title '.repeat(30);
+        Object.assign(document.querySelector('#libraryLabel'), {textContent:'A long version name', hidden:false});
+      });
+      for (const width of [320, 375, 390, 650, 651, 780, 781, 900, 1280]) {
         await page.setViewportSize({width, height:800});
-        assert.ok(await page.evaluate(() => {
+        const problems = await page.evaluate(() => {
+          const box = element => element.getBoundingClientRect();
           const range = document.createRange();
           range.selectNodeContents(document.querySelector('.preview-version'));
-          const label = range.getBoundingClientRect();
-          return label.right <= document.querySelector('#agentBtn').getBoundingClientRect().left &&
-            label.top >= 0 && document.querySelector('#libraryBtn').getBoundingClientRect().bottom <= 72;
-        }), 'Header fits at ' + width);
+          const label = box(range), header = box(document.querySelector('header'));
+          const overlaps = other => label.left < other.right - .5 && other.left < label.right - .5 &&
+            label.top < other.bottom - .5 && other.top < label.bottom - .5;
+          const found = [...document.querySelectorAll('button, select, a, input, .panel')]
+            .filter(element => element.checkVisibility({visibilityProperty:true}) && overlaps(box(element)))
+            .map(element => 'label covers ' + (element.id || element.className));
+          if (label.top < header.top || label.bottom > header.bottom) found.push('label leaves the top bar');
+          for (const button of document.querySelectorAll('header button')) {
+            const edge = box(button);
+            if (edge.width && !button.closest('#libraryMenu') && (edge.top < header.top || edge.bottom > header.bottom || edge.right > innerWidth)) found.push(button.id + ' leaves the top bar');
+          }
+          return found;
+        });
+        assert.deepEqual(problems, [], 'Top bar at ' + width);
       }
     }
     await page.locator('#agentBtn').click();

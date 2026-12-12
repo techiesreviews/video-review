@@ -26,11 +26,11 @@ export function createLibraryPanel({getBackend,open,add,remove,restore,showError
       }
     }catch(e){if(current===token){results.replaceChildren(node('p','library-empty',e.message));}}
   }
-  button.onclick=event=>{event.stopPropagation();const show=menu.hidden;for(const m of document.querySelectorAll('.menu'))m.hidden=true;menu.hidden=!show;button.setAttribute('aria-expanded',String(show));if(show){removed=false;search.value='';refresh();search.focus();}};
+  button.onclick=event=>{event.stopPropagation();const show=menu.hidden;for(const m of document.querySelectorAll('.menu')){m.hidden=true;$(`[aria-controls="${m.id}"]`)?.setAttribute('aria-expanded','false');}menu.hidden=!show;button.setAttribute('aria-expanded',String(show));if(show){removed=false;search.value='';refresh();search.focus();}};
   search.oninput=()=>{clearTimeout(timer);timer=setTimeout(refresh,150);};
   search.onkeydown=event=>{if(event.key==='Enter'||event.key==='ArrowDown'){event.preventDefault();const first=results.querySelector('.library-open');event.key==='Enter'?first?.click():first?.focus();}};
   menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();close();button.focus();}});
   $('#libraryAdd').onclick=()=>{close();add();};
   $('#libraryRemoved').onclick=()=>{removed=!removed;search.value='';refresh();search.focus();};
-  return {setActive(video){$('#libraryLabel').textContent=video?.label||'Choose a video';},refresh};
+  return {setActive(video){const version=$('#libraryLabel');version.textContent=video?.label||'';version.hidden=!video?.label;},refresh};
 }

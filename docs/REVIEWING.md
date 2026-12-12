@@ -40,14 +40,18 @@ tokens, footage, transcripts or private review backups.
 
 ## Listen and edit through the words
 
-The app starts with the picture hidden, larger transcript text, and playback controls pinned below the words.
-Use **Show video** to bring the picture back. The view is remembered after refresh. **Follow playback** keeps
+The screen has four panels: Video, Timeline, Text and Comments. Drag a panel by its name to move it: the middle of
+another panel makes tabs, an edge puts it beside, and a preview shows where it lands. Drag the line between two panels
+to resize them. The x on a panel hides it, and the **Panels** menu brings it back where it was. **Reset layout** returns
+to the first layout, with the comments as a side panel. The browser remembers the layout after a refresh.
+
+To work by ear, hide the Video panel: the words get its room and grow with it. **Follow playback** keeps
 the current word or long-pause marker vertically centred; switch it off to browse freely. Selecting words
 pauses playback. The **Pauses ≥** setting chooses which approximate word-timing gaps to show; a shorter gap, or the stretch before the first word or after the last, still shows while it holds a cut with no words, so that cut can be selected and restored. A cut with no words
 inside a word (the waveform handles moved there) marks the pause on the nearer side of that word as cut, and
 selecting that pause restores it.
 
-When **Waveform** is enabled, it replaces the ordinary seek bar in the bottom playback controls. With no
+When **Waveform** is enabled, it replaces the ordinary seek bar in the Timeline panel. With no
 selection it spans the whole video; selecting a passage opens a close-up and a small full-video overview.
 Click the overview to jump elsewhere. Turning Waveform off brings the ordinary seek bar back. Comment
 markers remain available on the active playback surface.

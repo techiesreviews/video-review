@@ -50,19 +50,17 @@ try{
     const loudnessAnswered=page.waitForResponse(response=>response.url().includes('/api/loudness/'));
     await page.goto(base);await page.waitForSelector('.transcript-word');
 
-    // A selected word never looks like the playing word, in the reading view (the default) or with the video shown, and
-    // the playing word inside a selection looks different from both (TOOLS-473).
+    // A selected word never looks like the playing word, and the playing word inside a selection looks different from
+    // both (TOOLS-473).
     const looks=await page.evaluate(()=>{
-      const reading=document.body.classList.contains('transcript-only'),out={};
       const [playing,selected,both]=[...document.querySelectorAll('.transcript-word')].slice(12,15);
       const look=node=>{const s=getComputedStyle(node);return `${s.backgroundColor} / ${s.color} / ${s.boxShadow}`;};
       playing.classList.add('spoken');selected.classList.add('selected');both.classList.add('spoken','selected');
-      for(const view of [true,false]){document.body.classList.toggle('transcript-only',view);out[view?'reading':'video']=[playing,selected,both].map(look);}
+      const out=[playing,selected,both].map(look);
       playing.classList.remove('spoken');selected.classList.remove('selected');both.classList.remove('spoken','selected');
-      document.body.classList.toggle('transcript-only',reading);out.default=reading;return out;
+      return out;
     });
-    assert.equal(looks.default,true,`${name}: the reading view is the default.`);
-    for(const view of ['reading','video'])assert.equal(new Set(looks[view]).size,3,`${name}: in the ${view} view the playing, selected, and playing-and-selected words each look different: ${JSON.stringify(looks[view])}`);
+    assert.equal(new Set(looks).size,3,`${name}: the playing, selected, and playing-and-selected words each look different: ${JSON.stringify(looks)}`);
 
     // Build waveform decodes the audio at the rate the server measures loudness at when the decode supplies the
     // loudness, so cut edges online match the server's; with the server's loudness in, at 8 kHz for the bars only,
@@ -182,7 +180,8 @@ try{
 
     // J5 stays selected with a note while another editor adds J6 and leaves J5 where it was: the marks are drawn again,
     // and the bar stays open on J5 with its note, next to J5's new mark rather than at the bottom of the text.
-    const restoreBefore=i=>word(i).click();
+    // The open bar floats over a line of a low Text panel, so the word is scrolled to the top first, as a person would.
+    const restoreBefore=async i=>{await word(i).evaluate(n=>n.scrollIntoView({block:'start'}));await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));await word(i).click();};
     const noteOnJoinWhileSwapped=async (cuts,note)=>{
       await page.locator('.transcript-join[data-cut-id]').first().click();await page.locator('#transcriptNote').fill(note);
       const now=JSON.parse(await readFile(join(temp,'transcripts/words.json'),'utf8'));

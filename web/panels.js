@@ -1,0 +1,233 @@
+// The four panels on screen: drawing the layout, dragging a panel by its name, the seams, the Panels menu and Reset.
+// The layout itself is plain data in web/panel-layout.js. A panel's element never moves in the page: a <video> that is
+// moved stops playing, and the transcript would lose its place. Only its position and size change.
+import {NARROW,PANELS,WIDE,arrange,drop,hide,keyTarget,pointerTarget,readLayouts,resize,same,saveLayouts,show,shown,visible} from './panel-layout.js';
+
+const NAMES={video:'Video',timeline:'Timeline',text:'Text',comments:'Comments'};
+const FIRST={wide:WIDE,narrow:NARROW};
+const FOCUS=['video','timeline']; // what theater and full screen show
+const SIDE_OF={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'top',ArrowDown:'bottom'};
+const DRAG_START=5; // px before a press on a name becomes a drag
+const CROSS='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+const make=(tag,className,props={})=>Object.assign(document.createElement(tag),{className},props);
+const setBox=(element,{x,y,w,h})=>Object.assign(element.style,{left:`${x}px`,top:`${y}px`,width:`${w}px`,height:`${h}px`});
+
+/**
+ * `dock` holds one .panel[data-panel] per panel, each with a .panel-body. `menu` and `reset` are the two controls in the
+ * top bar, `menuButton` opens the menu. `onChange` runs after every draw; `leaveTheater` turns the theater setting off.
+ */
+export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveTheater}) {
+  const narrow=matchMedia('(max-width:820px)'),layouts=readLayouts(storage);
+  const panels={},seams=[];
+  let drawn=null,theater=false,needed=null,stopDrag=null;
+  const mode=()=>narrow.matches?'narrow':'wide';
+  const layout=()=>{const own=layouts[mode()];return needed&&!shown(own).includes(needed)?show(own,needed):own;};
+  const focused=()=>document.fullscreenElement===dock||theater&&!narrow.matches;
+  const onScreen=()=>focused()?FOCUS:shown(layout());
+  const listed=()=>focused()?FOCUS:visible(layout());
+
+  for(const key of PANELS){
+    const element=dock.querySelector(`[data-panel=${key}]`),body=element.querySelector('.panel-body');
+    const tabs=make('div','panel-tabs'),close=make('button','panel-close',{type:'button',innerHTML:CROSS,title:`Hide ${NAMES[key]}`});
+    tabs.setAttribute('role','tablist');close.setAttribute('aria-label',`Hide ${NAMES[key]}`);
+    body.id||=`${key}PanelBody`;body.setAttribute('role','tabpanel');body.setAttribute('aria-label',NAMES[key]);
+    close.onclick=()=>{change(hide(layout(),key));menuButton.focus({preventScroll:true});};
+    const bar=make('div','panel-bar');
+    bar.append(tabs,close);element.prepend(bar);
+    panels[key]={element,body,tabs,close};
+  }
+  const hint=make('div','drop-place',{hidden:true}),ghost=make('div','panel-ghost',{hidden:true});
+  dock.append(hint,ghost);
+
+  function change(next,{still=false,keep=true}={}) {
+    leaveFocus();
+    needed=null;
+    layouts[mode()]=next;
+    if(keep)saveLayouts(storage,layouts);
+    draw({still});
+  }
+  function leaveFocus() {
+    if(document.fullscreenElement===dock)document.exitFullscreen();
+    if(theater)leaveTheater();
+  }
+
+  // ---- drawing ----
+  function drawTabs(key,list) {
+    const {tabs}=panels[key],names=list.join();
+    if(tabs.dataset.list===names)return;
+    tabs.dataset.list=names;tabs.classList.toggle('several',list.length>1);
+    tabs.replaceChildren(...list.map(tab=>{
+      const button=make('button','panel-tab',{type:'button',textContent:NAMES[tab],title:'Drag to move, or press Shift and an arrow key',tabIndex:tab===key?0:-1});
+      button.dataset.tab=tab;button.setAttribute('role','tab');
+      button.setAttribute('aria-selected',tab===key);button.setAttribute('aria-controls',panels[tab].body.id);
+      button.setAttribute('aria-keyshortcuts','Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown');
+      return button;
+    }));
+  }
+  // A hidden panel waits where it will come back; a side panel waits just outside the dock, so it slides away and in.
+  function waitingPlace(key,w,h) {
+    const box=arrange(show(layout(),key),w,h).panels[key];
+    const touches=[box.x===0,box.x+box.w===w,box.y===0,box.y+box.h===h];
+    if(touches.filter(Boolean).length!==3)return box;
+    const free=touches.indexOf(false);
+    return {...box,x:box.x+[box.w,-box.w,0,0][free],y:box.y+[0,0,box.h,-box.h][free]};
+  }
+  function drawSeams(list) {
+    while(seams.length<list.length){const seam=make('div','seam',{tabIndex:0});seam.setAttribute('role','separator');seams.push(seam);}
+    seams.forEach((seam,i)=>{
+      const line=list[i];
+      if(!line)return seam.remove();
+      setBox(seam,line);seam.dataset.dir=line.dir;
+      seam.setAttribute('aria-orientation',line.dir==='row'?'vertical':'horizontal');
+      seam.setAttribute('aria-label',`Resize ${NAMES[line.a]} and ${NAMES[line.b]}`);
+      seam.setAttribute('aria-valuenow',Math.round(100*line.before/(line.before+line.after)));
+      if(!seam.isConnected)dock.insertBefore(seam,hint);
+    });
+  }
+  function draw({still=false}={}) {
+    const w=dock.clientWidth,h=dock.clientHeight,focus=focused(),own=layout(),showing=onScreen();
+    dock.classList.toggle('still',still||focus||dock.classList.contains('focus'));
+    dock.classList.toggle('focus',focus);
+    drawn=arrange(own,w,h);
+    for(const key of PANELS){
+      const {element,body,close}=panels[key],stack=drawn.stacks.find(({tabs})=>tabs.includes(key));
+      element.toggleAttribute('data-on',showing.includes(key));
+      if(focus&&FOCUS.includes(key)){element.removeAttribute('style');body.removeAttribute('style');continue;}
+      const box=stack||waitingPlace(key,w,h);
+      setBox(element,box);
+      body.style.setProperty('--w',`${box.w}px`);body.style.setProperty('--h',`${box.h}px`);
+      drawTabs(key,stack?.tabs||[key]);
+      close.hidden=visible(own).length===1;
+    }
+    drawSeams(focus?[]:drawn.seams);
+    drawMenu();
+    reset.disabled=!focus&&same(own,FIRST[mode()]);
+    onChange();
+  }
+
+  // ---- the Panels menu ----
+  const items=PANELS.map(key=>{
+    const item=make('button','',{type:'button',textContent:NAMES[key],tabIndex:-1});
+    item.setAttribute('role','menuitemcheckbox');
+    item.onclick=()=>change(listed().includes(key)?hide(layout(),key):show(layout(),key));
+    return item;
+  });
+  menu.append(...items);
+  function drawMenu() {
+    const list=listed();
+    items.forEach((item,i)=>{
+      const ticked=list.includes(PANELS[i]);
+      item.setAttribute('aria-checked',ticked);
+      item.setAttribute('aria-disabled',ticked&&visible(layout()).length===1);
+    });
+  }
+  menu.addEventListener('keydown',event=>{
+    const at=items.indexOf(document.activeElement);
+    const to={ArrowDown:at+1,ArrowUp:at-1,Home:0,End:-1}[event.key];
+    if(to===undefined)return;
+    event.preventDefault();items.at(to%items.length).focus();
+  });
+  reset.onclick=()=>change(FIRST[mode()]);
+
+  // ---- dragging ----
+  /** Follow one pointer until it lets go. `end(true)` is a normal release, `end(false)` a cancelled one. */
+  function follow(event,move,end) {
+    stopDrag?.(false);
+    const stop=done=>{
+      stopDrag=null;controller.abort();end(done);
+    },controller=new AbortController(),options={signal:controller.signal};
+    const mine=handler=>next=>{if(next.pointerId===event.pointerId)handler(next);};
+    stopDrag=stop;
+    document.addEventListener('pointermove',mine(move),options);
+    document.addEventListener('pointerup',mine(()=>stop(true)),options);
+    document.addEventListener('pointercancel',mine(()=>stop(false)),options);
+    window.addEventListener('blur',()=>stop(false),options);
+    window.addEventListener('keydown',next=>{
+      if(next.key!=='Escape')return;
+      next.preventDefault();next.stopPropagation();stop(false);
+    },{...options,capture:true});
+  }
+  function dragPanel(event,key) {
+    const from=layout();
+    let lifted=false,target=null;
+    const move=({clientX,clientY})=>{
+      if(!lifted&&Math.hypot(clientX-event.clientX,clientY-event.clientY)<DRAG_START)return;
+      const dockBox=dock.getBoundingClientRect(),x=clientX-dockBox.left,y=clientY-dockBox.top,w=dock.clientWidth,h=dock.clientHeight;
+      if(!lifted){
+        lifted=true;ghost.textContent=NAMES[key];ghost.hidden=false;
+        document.body.classList.add('moving-panel');event.target.classList.add('lifted');
+      }
+      ghost.style.translate=`${x+12}px ${y+12}px`;
+      target=pointerTarget(from,key,x,y,w,h);
+      hint.hidden=!target;
+      if(target)setBox(hint,arrange(drop(from,key,target),w,h).panels[key]);
+    };
+    follow(event,move,done=>{
+      hint.hidden=ghost.hidden=true;
+      document.body.classList.remove('moving-panel');event.target.classList.remove('lifted');
+      if(done&&target)change(drop(from,key,target));
+    });
+  }
+  function dragSeam(event,seam) {
+    const from=layout(),line=drawn.seams[seams.indexOf(seam)],row=line.dir==='row';
+    seam.classList.add('held');document.body.dataset.resizing=line.dir;
+    const move=next=>change(resize(from,line,row?next.clientX-event.clientX:next.clientY-event.clientY),{still:true,keep:false});
+    follow(event,move,done=>{
+      seam.classList.remove('held');delete document.body.dataset.resizing;
+      change(done?layouts[mode()]:from,{still:true});
+    });
+  }
+  dock.addEventListener('pointerdown',event=>{
+    if(event.button||!event.isPrimary)return;
+    const tab=event.target.closest('.panel-tab'),seam=event.target.closest('.seam');
+    if(tab)dragPanel(event,tab.dataset.tab);
+    else if(seam)dragSeam(event,seam);
+  });
+  // A mouse press on a name must not take the focus: the player and transcript keys keep working after a drag.
+  dock.addEventListener('mousedown',event=>{if(event.target.closest('.panel-tab,.seam'))event.preventDefault();});
+  dock.addEventListener('click',event=>{
+    const tab=event.target.closest('.panel-tab')?.dataset.tab;
+    if(tab&&!onScreen().includes(tab))change(show(layout(),tab));
+  });
+
+  // ---- keyboard ----
+  const focusTab=key=>panels[key].tabs.querySelector(`[data-tab=${key}]`).focus({preventScroll:true});
+  dock.addEventListener('keydown',event=>{
+    const side=SIDE_OF[event.key],tab=event.target.closest('.panel-tab')?.dataset.tab,seam=event.target.closest('.seam');
+    if(!side||!tab&&!seam||event.ctrlKey||event.metaKey||event.altKey)return;
+    const row=side==='left'||side==='right',back=side==='left'||side==='top';
+    if(tab&&event.shiftKey){
+      event.preventDefault();
+      const target=keyTarget(layout(),tab,side,dock.clientWidth,dock.clientHeight);
+      if(target){change(drop(layout(),tab,target));focusTab(tab);}
+    }else if(tab){
+      const list=drawn.stacks.find(({tabs})=>tabs.includes(tab)).tabs;
+      if(!row||list.length===1)return;
+      event.preventDefault();
+      const next=list.at((list.indexOf(tab)+(back?-1:1))%list.length);
+      change(show(layout(),next));focusTab(next);
+    }else{
+      const line=drawn.seams[seams.indexOf(seam)];
+      if(row!==(line.dir==='row'))return;
+      event.preventDefault();
+      const step=(event.shiftKey?.1:.02)*(line.before+line.after);
+      change(resize(layout(),line,Math.round(back?-step:step)),{still:true});
+    }
+  });
+
+  const redraw=()=>{stopDrag?.(false);draw({still:true});};
+  narrow.addEventListener('change',redraw);
+  document.addEventListener('fullscreenchange',redraw);
+  new ResizeObserver(()=>draw({still:true})).observe(dock);
+
+  return {
+    start:()=>draw({still:true}),
+    /** Bring a panel on screen, also out of theater or from behind another tab. */
+    show(key) {if(!onScreen().includes(key))change(show(layout(),key));},
+    isOnScreen:key=>onScreen().includes(key),
+    /** Show a panel for as long as something in it needs an answer, without changing the saved layout. Null ends it. */
+    need(key) {if(needed!==key){needed=key;draw();}},
+    setTheater(on) {if(theater!==on){theater=on;draw();}},
+  };
+}

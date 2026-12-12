@@ -143,8 +143,6 @@ try{
   const word=i=>page.locator('.transcript-word').nth(i);
   await page.goto(base);await page.waitForSelector('.transcript-word');
   await page.waitForFunction(()=>document.querySelector('video').readyState>=1&&!document.querySelector('#buildWaveform').disabled);
-  // Show the video and its waveform as an editor would.
-  if(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')))await page.locator('#toggleTranscriptView').click();
 
   // The waveform's pixels at a time, on the whole video's view (Escape lets go of a selection, which zooms in on it).
   const pixels=async(ms,y,width)=>{

@@ -1,0 +1,182 @@
+// Where the panels sit: a tree of rows and columns with a stack of tabs at each end (docs/adr/0008). Everything here is
+// plain data in, plain data out; web/panels.js draws it. A hidden panel stays in the tree, so it comes back where it was.
+//   layout  {root, hidden:[key]}
+//   split   {dir:'row'|'col', sizes:[share], children:[split|stack]}
+//   stack   {tabs:[key], active:key}
+export const PANELS=['video','timeline','text','comments'];
+
+const MIN={row:120,col:72}; // px: the smallest a panel gets when a seam is dragged
+const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
+const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
+const OUTER_SHARE=.3;
+
+const stack=(...tabs)=>({tabs,active:tabs[0]});
+/** The first layout: the comments as a side panel, the rest above each other. */
+export const WIDE={root:{dir:'row',sizes:[.74,.26],children:[
+  {dir:'col',sizes:[.42,.29,.29],children:[stack('video'),stack('timeline'),stack('text')]},
+  stack('comments'),
+]},hidden:[]};
+/** The first layout on a phone: everything above each other, text and comments as tabs. */
+export const NARROW={root:{dir:'col',sizes:[.29,.33,.38],children:[stack('video'),stack('timeline'),stack('text','comments')]},hidden:[]};
+
+const sum=list=>list.reduce((total,value)=>total+value,0);
+const clamp=(value,low,high)=>Math.min(high,Math.max(low,value));
+const stacksOf=node=>node.tabs?[node]:node.children.flatMap(stacksOf);
+const dirOf=side=>side==='left'||side==='right'?'row':'col';
+const isBefore=side=>side==='left'||side==='top';
+
+/** The same tree without empty stacks, splits of one, or a row directly inside a row. Null when nothing is left. */
+function tidy(node) {
+  if(node.tabs)return node.tabs.length?{tabs:node.tabs,active:node.tabs.includes(node.active)?node.active:node.tabs[0]}:null;
+  const children=[],sizes=[],total=sum(node.sizes);
+  node.children.forEach((child,i)=>{
+    const kept=tidy(child),share=node.sizes[i]/total;
+    if(!kept)return;
+    if(kept.dir===node.dir){children.push(...kept.children);sizes.push(...kept.sizes.map(size=>share*size/sum(kept.sizes)));}
+    else{children.push(kept);sizes.push(share);}
+  });
+  return children.length>1?{dir:node.dir,sizes,children}:children[0]??null;
+}
+const without=(node,drop)=>node.tabs?{...node,tabs:node.tabs.filter(key=>!drop.includes(key))}:{...node,children:node.children.map(child=>without(child,drop))};
+/** The tree with the stack that holds `key` replaced by what `change` makes of it. */
+const replaceStack=(node,key,change)=>node.tabs?(node.tabs.includes(key)?change(node):node):{...node,children:node.children.map(child=>replaceStack(child,key,change))};
+const split=(node,added,side,share)=>isBefore(side)
+  ?{dir:dirOf(side),sizes:[share,1-share],children:[added,node]}
+  :{dir:dirOf(side),sizes:[1-share,share],children:[node,added]};
+
+/** The panels that are not hidden, also the ones behind another tab. */
+export const visible=layout=>stacksOf(layout.root).flatMap(({tabs})=>tabs).filter(key=>!layout.hidden.includes(key));
+/** The panels on screen: the front tab of every stack. */
+export const shown=layout=>stacksOf(layout.root).map(node=>front(node,layout.hidden)).filter(Boolean);
+const front=({tabs,active},hidden)=>hidden.includes(active)?tabs.find(key=>!hidden.includes(key)):active;
+
+/** Bring a panel on screen: no longer hidden, and in front of the other tabs. */
+export const show=(layout,key)=>({root:replaceStack(layout.root,key,node=>({...node,active:key})),hidden:layout.hidden.filter(other=>other!==key)});
+/** Hide a panel. The last one stays: an empty dock has nothing to drag or close. */
+export function hide(layout,key) {
+  const left=visible(layout);
+  return left.includes(key)&&left.length>1?{...layout,hidden:[...layout.hidden,key]}:layout;
+}
+
+/** Put a panel somewhere else. The target comes from pointerTarget or keyTarget. */
+export function drop(layout,key,target) {
+  const rest=tidy(without(layout.root,[key])),added=stack(key);
+  const root=target.root?split(rest,added,target.side,OUTER_SHARE)
+    :replaceStack(rest,target.key,node=>target.side==='tab'?{tabs:[...node.tabs,key],active:key}:split(node,added,target.side,.5));
+  return {...layout,root:tidy(root)};
+}
+
+/** The least room a part of the tree needs along `dir`. */
+function least(node,dir,hidden) {
+  if(node.tabs)return front(node,hidden)?MIN[dir]:0;
+  const parts=node.children.map(child=>least(child,dir,hidden));
+  return node.dir===dir?sum(parts):Math.max(...parts);
+}
+
+/** Every panel's, stack's and seam's place in a dock of w by h pixels, on whole pixels and without gaps. */
+export function arrange({root,hidden},w,h) {
+  const panels={},stacks=[],seams=[];
+  const place=(node,box,path)=>{
+    if(node.tabs){
+      const active=front(node,hidden);
+      panels[active]=box;stacks.push({...box,active,tabs:node.tabs.filter(key=>!hidden.includes(key))});
+      return [active];
+    }
+    const row=node.dir==='row',start=row?box.x:box.y,room=row?box.w:box.h;
+    const drawn=node.children.map((child,i)=>({child,i})).filter(({child})=>stacksOf(child).some(part=>front(part,hidden)));
+    const total=sum(drawn.map(({i})=>node.sizes[i]));
+    let share=0,from=start,before=null;
+    const keys=[];
+    for(const {child,i} of drawn){
+      share+=node.sizes[i];
+      const to=start+Math.round(room*share/total),size=to-from;
+      const part=row?{...box,x:from,w:size}:{...box,y:from,h:size},inside=place(child,part,[...path,i]);
+      if(before)seams.push({path,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
+        leastBefore:least(node.children[before.i],node.dir,hidden),leastAfter:least(child,node.dir,hidden),
+        ...(row?{x:from,y:box.y,w:0,h:box.h}:{x:box.x,y:from,w:box.w,h:0})});
+      before={i,size,keys:inside};from=to;keys.push(...inside);
+    }
+    return keys;
+  };
+  place(root,{x:0,y:0,w,h},[]);
+  return {panels,stacks,seams};
+}
+
+/** Move a seam by `delta` pixels: the two sides trade room, the rest of the layout stays. */
+export function resize(layout,seam,delta) {
+  const room=seam.before+seam.after;
+  const low=Math.min(seam.before,seam.leastBefore),high=room-Math.min(seam.after,seam.leastAfter);
+  const size=clamp(seam.before+delta,low,high);
+  const change=(node,path)=>{
+    if(path.length)return {...node,children:node.children.map((child,i)=>i===path[0]?change(child,path.slice(1)):child)};
+    const both=node.sizes[seam.i]+node.sizes[seam.j],sizes=[...node.sizes];
+    sizes[seam.i]=both*size/room;sizes[seam.j]=both-sizes[seam.i];
+    return {...node,sizes};
+  };
+  return {...layout,root:change(layout.root,seam.path)};
+}
+
+/** What a layout looks like without its sizes, to see whether a move changes anything. */
+const shape=({root,hidden})=>{
+  const name=node=>node.tabs?node.tabs.join('+'):`${node.dir}(${node.children.map(name).join()})`;
+  return name(tidy(without(root,hidden)));
+};
+const useful=(layout,key,target)=>shape(drop(layout,key,target))===shape(layout)?null:target;
+
+/** Where a panel lands when it is let go at x,y: {key,side}, {root:true,side}, or null for "back where it was". */
+export function pointerTarget(layout,key,x,y,w,h) {
+  if(x<0||y<0||x>w||y>h)return null;
+  const nearest=(box)=>Object.entries({left:x-box.x,right:box.x+box.w-x,top:y-box.y,bottom:box.y+box.h-y});
+  const closest=list=>list.reduce((best,item)=>item[1]<best[1]?item:best);
+  const [outer,distance]=closest(nearest({x:0,y:0,w,h}));
+  if(distance<OUTER)return visible(layout).length>1?useful(layout,key,{root:true,side:outer}):null;
+  const under=arrange(layout,w,h).stacks.find(box=>x>=box.x&&x<=box.x+box.w&&y>=box.y&&y<=box.y+box.h);
+  const other=under.tabs.find(tab=>tab!==key);
+  if(!other)return null;
+  const [side,near]=closest(nearest(under).map(([name,px])=>[name,px/(dirOf(name)==='row'?under.w:under.h)]));
+  if(near<NEAR)return useful(layout,key,{key:other,side});
+  return under.tabs.includes(key)?null:{key:other,side:'tab'};
+}
+
+/** Where a panel goes with the keyboard: out of its tabs, else into the neighbour's tabs, else the dock's outer edge. */
+export function keyTarget(layout,key,side,w,h) {
+  const {stacks}=arrange(layout,w,h),own=stacks.find(({tabs})=>tabs.includes(key));
+  const mate=own.tabs.find(tab=>tab!==key);
+  if(mate)return {key:mate,side};
+  const row=dirOf(side)==='row',away=box=>isBefore(side)
+    ?(row?own.x-box.x-box.w:own.y-box.y-box.h)
+    :(row?box.x-own.x-own.w:box.y-own.y-own.h);
+  const shared=box=>row?Math.min(own.y+own.h,box.y+box.h)-Math.max(own.y,box.y):Math.min(own.x+own.w,box.x+box.w)-Math.max(own.x,box.x);
+  const [neighbour]=stacks.filter(box=>box!==own&&away(box)>=0&&shared(box)>0).sort((a,b)=>away(a)-away(b)||shared(b)-shared(a));
+  if(neighbour)return {key:neighbour.active,side:'tab'};
+  return visible(layout).length>1?useful(layout,key,{root:true,side}):null;
+}
+
+/** Whether two layouts are the same arrangement: places, hidden panels, and sizes to the percent. Which tab is in front does not count. */
+export function same(a,b) {
+  const name=node=>node.tabs?node.tabs.join('+'):`${node.dir}(${node.children.map((child,i)=>`${name(child)}:${Math.round(100*node.sizes[i]/sum(node.sizes))}`).join()})`;
+  return name(a.root)===name(b.root)&&[...a.hidden].sort().join()===[...b.hidden].sort().join();
+}
+
+/** A layout that can be drawn: every panel exactly once, real sizes, and at least one panel not hidden. */
+export function isValid(layout) {
+  const keys=[];
+  const good=node=>{
+    if(Array.isArray(node?.tabs)){keys.push(...node.tabs);return node.tabs.length>0&&node.tabs.includes(node.active);}
+    return ['row','col'].includes(node?.dir)&&Array.isArray(node.children)&&node.children.length>1&&Array.isArray(node.sizes)&&node.sizes.length===node.children.length
+      &&node.sizes.every(size=>Number.isFinite(size)&&size>0)&&node.children.every(good);
+  };
+  return good(layout?.root)&&[...keys].sort().join()===[...PANELS].sort().join()
+    &&Array.isArray(layout.hidden)&&layout.hidden.every(key=>PANELS.includes(key))&&visible(layout).length>0;
+}
+
+export const PANELS_KEY='techies-review-panels';
+/** The saved layouts, one for wide windows and one for phones; a missing, broken or blocked one is the first layout. */
+export function readLayouts(storage) {
+  let saved={};
+  try{saved=JSON.parse(storage?.getItem(PANELS_KEY))||{};}catch{} // blocked storage or a broken entry: the first layouts apply
+  return {wide:isValid(saved.wide)?saved.wide:WIDE,narrow:isValid(saved.narrow)?saved.narrow:NARROW};
+}
+export function saveLayouts(storage,layouts) {
+  try{storage.setItem(PANELS_KEY,JSON.stringify(layouts));}catch{} // blocked or full storage: the layout works now, it is just not kept
+}

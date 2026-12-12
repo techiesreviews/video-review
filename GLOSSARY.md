@@ -123,7 +123,7 @@ _Avoid_: Export, proof, preview
 ### Comments and the agent
 
 **Comment**:
-A remark pinned to one frame or a range of a version, with replies, open until it is resolved; comments live in the side panel.
+A remark pinned to one frame or a range of a version, with replies, open until it is resolved; comments live in the Comments panel.
 _Avoid_: Feedback, annotation, ticket, issue
 
 **Resolved**:
@@ -161,19 +161,27 @@ _Avoid_: Service account, API key, bot token
 ### The player
 
 **Timeline**:
-The bar under the picture that shows the whole version and moves the playhead; comment markers sit on it. Also called the seek bar. For Resolve's timeline, say "the Resolve timeline".
+The bar that shows the whole version and moves the playhead; comment markers sit on it. Also called the seek bar. For Resolve's timeline, say "the Resolve timeline".
 _Avoid_: Scrubber, progress bar
 
 **Filmstrip**:
 A row of small pictures from the version along the timeline. Also called the picture strip.
 _Avoid_: Thumbnails, storyboard
 
+**Panel**:
+One of the four movable parts of the screen: Video, Timeline, Text and Comments. The Timeline panel holds the timeline and the player controls.
+_Avoid_: Pane, window, widget
+
+**Layout**:
+Where the panels sit, how big they are and which are hidden; the browser remembers it, and Reset layout returns to the first one.
+_Avoid_: Workspace, view
+
 **Side panel**:
-The column beside the player that holds the comments; it can be hidden so the video gets the room.
+The place of the Comments panel in the first layout: a column on the right that slides away when hidden.
 _Avoid_: Sidebar, drawer
 
 **Theater**:
-A bigger picture inside the page, without going full screen; the side panel can stay beside it.
+A bigger picture inside the page, without going full screen: only the Video and Timeline panels show, and the layout stays as it was.
 _Avoid_: Cinema mode, wide mode, big player
 
 **Speed menu**:

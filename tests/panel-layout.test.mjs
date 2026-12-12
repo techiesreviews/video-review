@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  PANELS,NARROW,WIDE,arrange,drop,hide,isValid,keyTarget,pointerTarget,readLayouts,resize,same,saveLayouts,show,shown,visible,
+} from '../web/panel-layout.js';
+
+const W=1440,H=854;
+const on=(layout,w=W,h=H)=>arrange(layout,w,h).panels;
+const stackOf=(layout,key)=>arrange(layout,W,H).stacks.find(stack=>stack.tabs.includes(key));
+const store=(value)=>{const held=new Map(value===undefined?[]:[['techies-review-panels',value]]);return {getItem:key=>held.get(key)??null,setItem:(key,next)=>held.set(key,next)};};
+
+// Every pixel of the dock belongs to exactly one panel: no gap, no overlap.
+function assertFlush(layout,w=W,h=H) {
+  const {stacks}=arrange(layout,w,h);
+  assert.equal(stacks.reduce((sum,box)=>sum+box.w*box.h,0),w*h);
+  for(const box of stacks)for(const other of stacks)if(box!==other)assert.ok(box.x+box.w<=other.x||other.x+other.w<=box.x||box.y+box.h<=other.y||other.y+other.h<=box.y);
+}
+
+test('both first layouts hold all four panels and fill the dock',()=>{
+  for(const [layout,w,h] of [[WIDE,1440,854],[WIDE,1023,701],[NARROW,390,798]]){
+    assert.ok(isValid(layout));
+    assert.deepEqual([...visible(layout)].sort(),[...PANELS].sort());
+    assertFlush(layout,w,h);
+  }
+});
+
+test('the first wide layout has the comments as a side panel beside video, timeline and text',()=>{
+  const panels=on(WIDE);
+  assert.equal(panels.comments.x+panels.comments.w,W);
+  assert.equal(panels.comments.h,H);
+  assert.equal(panels.video.x,0);
+  assert.ok(panels.video.y<panels.timeline.y&&panels.timeline.y<panels.text.y);
+  assert.ok(panels.video.h>panels.timeline.h);
+});
+
+test('on a phone the text and the comments share one place',()=>{
+  assert.deepEqual(shown(NARROW),['video','timeline','text']);
+  assert.deepEqual(shown(show(NARROW,'comments')),['video','timeline','comments']);
+});
+
+test('dropping in the middle makes tabs and shows the dropped panel',()=>{
+  const layout=drop(WIDE,'comments',{key:'text',side:'tab'});
+  assert.deepEqual(stackOf(layout,'text').tabs,['text','comments']);
+  assert.equal(stackOf(layout,'text').active,'comments');
+  assert.equal(on(layout).video.w,W);
+  assertFlush(layout);
+});
+
+test('dropping on each edge puts the panel beside, above or below, half and half',()=>{
+  for(const [side,axis,size,first] of [['left','x','w',true],['right','x','w',false],['top','y','h',true],['bottom','y','h',false]]){
+    const layout=drop(WIDE,'comments',{key:'text',side}),{comments,text}=on(layout);
+    assert.equal(comments[axis]<text[axis],first,side);
+    assert.ok(Math.abs(comments[size]-text[size])<=1,side);
+    assertFlush(layout);
+  }
+});
+
+test('dropping on the outer edge gives the panel a whole side',()=>{
+  const left=on(drop(WIDE,'timeline',{root:true,side:'left'}));
+  assert.deepEqual([left.timeline.x,left.timeline.y,left.timeline.h],[0,0,H]);
+  const below=on(drop(WIDE,'comments',{root:true,side:'bottom'}));
+  assert.deepEqual([below.comments.x,below.comments.w,below.comments.y+below.comments.h],[0,W,H]);
+});
+
+test('a panel can leave its tabs again',()=>{
+  const tabs=drop(WIDE,'comments',{key:'text',side:'tab'}),layout=drop(tabs,'comments',{key:'text',side:'right'});
+  assert.deepEqual(stackOf(layout,'text').tabs,['text']);
+  assert.deepEqual(stackOf(layout,'comments').tabs,['comments']);
+});
+
+test('a hidden panel gives its room away and comes back where it was',()=>{
+  const without=hide(WIDE,'comments');
+  assert.equal(on(without).video.w,W);
+  assert.equal(on(without).comments,undefined);
+  assertFlush(without);
+  assert.deepEqual(on(show(without,'comments')),on(WIDE));
+});
+
+test('a panel hidden from its tabs comes back in the same tabs, in front',()=>{
+  const tabs=drop(WIDE,'comments',{key:'text',side:'tab'}),without=hide(tabs,'comments');
+  assert.deepEqual(stackOf(without,'text').tabs,['text']);
+  assert.ok(on(without).text);
+  assert.deepEqual(stackOf(show(without,'comments'),'text'),stackOf(tabs,'text'));
+});
+
+test('the last visible panel stays',()=>{
+  const one=['video','timeline','comments'].reduce(hide,WIDE);
+  assert.deepEqual(visible(one),['text']);
+  assert.deepEqual(on(one).text,{x:0,y:0,w:W,h:H});
+  assert.equal(hide(one,'text'),one);
+});
+
+test('a seam moves the line between two panels and leaves the others alone',()=>{
+  const {seams,panels:before}=arrange(WIDE,W,H);
+  const line=seams.find(seam=>seam.a==='video'&&seam.b==='timeline');
+  const after=on(resize(WIDE,line,60));
+  assert.equal(after.video.h,before.video.h+60);
+  assert.equal(after.timeline.h,before.timeline.h-60);
+  assert.deepEqual(after.text,before.text);
+  assert.deepEqual(after.comments,before.comments);
+});
+
+test('a seam never pushes a panel out of sight',()=>{
+  for(const seam of arrange(WIDE,W,H).seams)for(const by of [-5000,5000]){
+    const layout=resize(WIDE,seam,by);
+    for(const box of Object.values(on(layout)))assert.ok(box.w>=72&&box.h>=72);
+    assertFlush(layout);
+  }
+});
+
+test('a seam still works next to a hidden panel',()=>{
+  const layout=hide(WIDE,'timeline'),seam=arrange(layout,W,H).seams.find(line=>line.a==='video'&&line.b==='text'),before=on(layout);
+  assert.equal(on(resize(layout,seam,-40)).video.h,before.video.h-40);
+});
+
+test('the pointer finds tabs in the middle, a side near an edge, the whole side at the outer edge',()=>{
+  const {text}=on(WIDE),at=(x,y,key='comments')=>pointerTarget(WIDE,key,x,y,W,H);
+  assert.deepEqual(at(text.x+text.w/2,text.y+text.h/2),{key:'text',side:'tab'});
+  assert.deepEqual(at(text.x+text.w*.9,text.y+text.h/2),{key:'text',side:'right'});
+  assert.deepEqual(at(text.x+text.w/2,text.y+text.h*.1),{key:'text',side:'top'});
+  assert.deepEqual(at(5,400),{root:true,side:'left'});
+  assert.equal(at(-5,400),null);
+});
+
+test('a place that changes nothing is not a target',()=>{
+  const {comments,video}=on(WIDE);
+  assert.equal(pointerTarget(WIDE,'comments',comments.x+comments.w/2,H/2,W,H),null);
+  assert.equal(pointerTarget(WIDE,'comments',W-4,H/2,W,H),null);
+  assert.equal(pointerTarget(WIDE,'timeline',video.x+video.w/2,video.y+video.h*.9,W,H),null);
+  const one=['video','timeline','comments'].reduce(hide,WIDE);
+  assert.equal(pointerTarget(one,'text',4,H/2,W,H),null);
+});
+
+test('the arrow keys can take a panel into a neighbour, out on the far side and to the outer edge',()=>{
+  assert.deepEqual(keyTarget(WIDE,'timeline','top',W,H),{key:'video',side:'tab'});
+  const tabs=drop(WIDE,'timeline',{key:'video',side:'tab'});
+  assert.deepEqual(keyTarget(tabs,'timeline','top',W,H),{key:'video',side:'top'});
+  assert.deepEqual(keyTarget(WIDE,'timeline','left',W,H),{root:true,side:'left'});
+  assert.equal(keyTarget(WIDE,'comments','right',W,H),null);
+});
+
+test('a saved layout comes back, and a broken one becomes the first layout',()=>{
+  const storage=store(),wide=hide(drop(WIDE,'text',{root:true,side:'left'}),'video');
+  saveLayouts(storage,{wide,narrow:NARROW});
+  assert.deepEqual(on(readLayouts(storage).wide),on(wide));
+  const bad=['nonsense','null','[]','{"wide":{}}',JSON.stringify({wide:{root:{tabs:['video','video'],active:'video'},hidden:[]}}),JSON.stringify({wide:{...WIDE,hidden:PANELS}}),JSON.stringify({wide:{...WIDE,root:{...WIDE.root,sizes:[1,-1]}}})];
+  for(const value of bad)assert.deepEqual(readLayouts(store(value)),{wide:WIDE,narrow:NARROW},value);
+  assert.deepEqual(readLayouts({getItem(){throw new Error('blocked');}}),{wide:WIDE,narrow:NARROW});
+  assert.doesNotThrow(()=>saveLayouts({setItem(){throw new Error('full');}},{wide,narrow:NARROW}));
+});
+
+test('a layout is the first one again after everything is put back',()=>{
+  assert.ok(same(show(hide(WIDE,'comments'),'comments'),WIDE));
+  assert.ok(!same(hide(WIDE,'comments'),WIDE));
+  assert.ok(!same(resize(WIDE,arrange(WIDE,W,H).seams[0],80),WIDE));
+  assert.ok(!same(drop(WIDE,'comments',{root:true,side:'left'}),WIDE));
+});
