@@ -38,3 +38,18 @@ test('check rejects stale versions (even the same short ID), indexing and failed
   await assert.rejects(verify(new Response(page), sha));
   await assert.rejects(verify(new Response(page, {headers, status:503}), sha));
 });
+
+test('only tested dev pushes can deploy, with both credentials and a version check', () => {
+  const workflow = read('.github/workflows/checks.yml');
+  const job = workflow.split('\n  preview:\n')[1];
+  assert.ok(job, 'missing preview job');
+  assert.match(job, /needs: unit/);
+  assert.match(job, /if: github.event_name == 'push' && github.ref == 'refs\/heads\/dev'/);
+  assert.match(job, /ref: \$\{\{ github.sha \}\}/);
+  const deploy = job.indexOf('deploy --env preview');
+  assert.ok(deploy > 0);
+  assert.ok(job.indexOf('node scripts/preview.mjs check "$GITHUB_SHA"') > deploy);
+  for (const name of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) {
+    assert.ok(job.slice(0, deploy).includes('secrets.' + name));
+  }
+});
