@@ -108,6 +108,53 @@ test('a seam never pushes a panel out of sight',()=>{
   }
 });
 
+// 120 px wide and 72 px high: what every panel gets as long as the dock has room for it.
+function assertRoomy(layout,w=W,h=H) {
+  for(const [key,box] of Object.entries(on(layout,w,h)))assert.ok(box.w>=120&&box.h>=72,`${key} is ${box.w} by ${box.h}`);
+  assertFlush(layout,w,h);
+}
+
+test('a panel at its least height is not split in two, and other drops give it room first',()=>{
+  const low=resize(WIDE,arrange(WIDE,W,H).seams.find(({b})=>b==='text'),5000),{text}=on(low);
+  assert.equal(text.h,72);
+  assert.deepEqual(pointerTarget(low,'comments',text.x+text.w/2,text.y+4,W,400),null,'outside the dock is no target');
+  const above=drop(low,'comments',{key:'text',side:'top'});
+  assertRoomy(above);
+  // A dock with room for three panels above each other, not for four: near the edge it becomes a tab.
+  const h=250,tight=on(WIDE,W,h).text;
+  assert.deepEqual(pointerTarget(WIDE,'comments',tight.x+tight.w/2,tight.y+6,W,h),{key:'text',side:'tab'});
+  assert.equal(pointerTarget(WIDE,'comments',500,5,W,h),null,'nor is the whole side when it does not fit');
+  const tabs=drop(WIDE,'comments',{key:'text',side:'tab'});
+  assert.equal(keyTarget(tabs,'comments','top',W,h),null,'the arrow keys do not squeeze it in either');
+  assert.deepEqual(keyTarget(tabs,'comments','left',W,h),{key:'text',side:'left'});
+});
+
+test('making a panel smaller never takes the parts inside it below their least size',()=>{
+  // Timeline and video beside each other with unequal shares, inside the left part; then the comments take all they can.
+  let layout=drop(WIDE,'timeline',{key:'video',side:'left'});
+  layout=resize(layout,arrange(layout,W,H).seams.find(({a,b})=>a==='timeline'&&b==='video'),-5000);
+  assert.equal(on(layout).timeline.w,120);
+  const outer=arrange(layout,W,H).seams.find(({b})=>b==='comments');
+  for(const by of [-300,-800,-5000])assertRoomy(resize(layout,outer,by));
+  // A smaller window does the same, and every kind of drop in it.
+  assertRoomy(layout,700,500);
+  for(const key of PANELS)for(const other of PANELS)if(key!==other)for(const side of ['left','right','top','bottom'])assertRoomy(drop(layout,key,{key:other,side}),700,500);
+});
+
+test('a line next to a panel that is held at its least size starts where it is drawn',()=>{
+  const layout={root:{dir:'row',sizes:[.02,.49,.49],children:['text','video','timeline'].map(key=>({tabs:[key],active:key}))},hidden:[]};
+  const before=on(layout);assert.equal(before.text.w,120);
+  const [first,second]=arrange(layout,W,H).seams;
+  assert.deepEqual(on(resize(layout,first,0)),before);
+  assert.equal(on(resize(layout,first,10)).text.w,130);
+  const after=on(resize(layout,second,-50));
+  assert.equal(after.text.w,120);assert.equal(after.video.w,before.video.w-50);
+});
+
+test('a dock too small for every least size is still filled',()=>{
+  assertFlush(WIDE,200,150);for(const box of Object.values(on(WIDE,200,150)))assert.ok(box.w>0&&box.h>0);
+});
+
 test('a seam still works next to a hidden panel',()=>{
   const layout=hide(WIDE,'timeline'),seam=arrange(layout,W,H).seams.find(line=>line.a==='video'&&line.b==='text'),before=on(layout);
   assert.equal(on(resize(layout,seam,-40)).video.h,before.video.h-40);

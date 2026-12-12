@@ -115,8 +115,14 @@ export function barSpot({first,last,w,h,top,vw,vh,line=0}){
 /** barSpot inside the words area (which ends at end). In a low Text panel that can put the bar on the selected words: then it
  *  goes right above them, over the search row, as long as it stays in the panel (which starts at panelTop); else it may reach
  *  down to the end of what is seen (seenEnd). Up comes first, because Undo cut is below the words. With the selected words
- *  scrolled out of a panel that has room for few lines, it waits over the search row, so the words in view can be used. */
-export function barSpotOffWords({end,seenEnd,panelTop=Infinity,...place}){
+ *  scrolled out of a panel that has room for few lines, it waits over the search row, so the words in view can be used.
+ *  What is seen (seenTop to seenEnd) always wins: a phone keyboard over the Text panel pushes the bar up above the panel. */
+export function barSpotOffWords({seenTop=0,...place}){
+  const spot=besideWords(place),{first,top,h,seenEnd}=place,lowest=seenEnd-EDGE-h;
+  if(spot.y<=lowest)return spot;
+  return {...spot,y:Math.max(seenTop,first.top>=top?Math.min(lowest,first.top-GAP-h):lowest)};
+}
+function besideWords({end,seenEnd,panelTop=Infinity,...place}){
   const spot=barSpot({...place,vh:end}),above=place.first.top-GAP-place.h;
   const {first,last,top,h,line=0}=place,away=last.bottom<=top||first.top>=end,overTools=top-GAP-h;
   if(away&&end-top<h+3*line&&overTools>=panelTop)return {...spot,y:overTools};

@@ -48,11 +48,11 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function placeBar(){
     if(bar.hidden)return;
     const nodes=[...body.querySelectorAll('.selected')].filter(n=>n.getClientRects().length),anchors=nodes.length?nodes:barTarget?.isConnected?[barTarget]:[];
-    const area=body.getBoundingClientRect(),v=window.visualViewport,seenEnd=v?v.offsetTop+v.height:innerHeight,top=Math.max(area.top,v?.offsetTop||0),end=Math.min(area.bottom,$('#transcriptPanel').getBoundingClientRect().bottom,seenEnd);
+    const area=body.getBoundingClientRect(),v=window.visualViewport,seenTop=v?.offsetTop||0,seenEnd=v?v.offsetTop+v.height:innerHeight,top=Math.max(area.top,seenTop),end=Math.min(area.bottom,$('#transcriptPanel').getBoundingClientRect().bottom,seenEnd);
     const rects=anchors.map(n=>n.getBoundingClientRect()),first=rects[0]||{top:end,bottom:end,left:area.left,right:area.left},last=rects.at(-1)||first,w=bar.offsetWidth;
     // Lined up within the transcript; on a phone the bar is as wide as the screen, so the screen is its room.
     const inArea=w<=area.width-16,left=inArea?area.left:0,shift=r=>({top:r.top,bottom:r.bottom,left:r.left-left,right:r.right-left});
-    const {x,y}=barSpotOffWords({first:shift(first),last:shift(last),w,h:bar.offsetHeight,top,panelTop:Math.max(bar.closest('.panel').getBoundingClientRect().top,v?.offsetTop||0),vw:inArea?area.width:document.documentElement.clientWidth,end,seenEnd,line:parseFloat(getComputedStyle(body).lineHeight)||first.bottom-first.top});
+    const {x,y}=barSpotOffWords({first:shift(first),last:shift(last),w,h:bar.offsetHeight,top,panelTop:Math.max(bar.closest('.panel').getBoundingClientRect().top,seenTop),vw:inArea?area.width:document.documentElement.clientWidth,end,seenTop,seenEnd,line:parseFloat(getComputedStyle(body).lineHeight)||first.bottom-first.top});
     bar.style.setProperty('--bar-x',left+x+'px');bar.style.setProperty('--bar-y',y+'px');
   }
   function placeSoon(){if(placeFrame==null)placeFrame=requestAnimationFrame(()=>{placeFrame=null;placeBar();});}
@@ -363,7 +363,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   $('#exportTranscriptCut').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(exportCut(editing.transcript,videoRef),null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download=videoId+'-cut.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   document.addEventListener('keydown',event=>{const typing=event.target.closest('input,textarea,[contenteditable="true"]');if(typing||event.altKey)return;
     const onScreen=$('#transcriptPanel').closest('.panel').hasAttribute('data-on');
-    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&editing.edits().length){event.preventDefault();undoCut();}
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&onScreen&&editing.edits().length){event.preventDefault();undoCut();}
     else if(['Delete','Backspace'].includes(event.key)&&onScreen&&editing.selection&&!event.repeat){event.preventDefault();removeSelection();}
     else if(event.key==='Escape'&&onScreen&&editing.selection){event.preventDefault();leaveBar();}});
   $('.bar-delete').onclick=async()=>{

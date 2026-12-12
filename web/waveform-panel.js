@@ -60,7 +60,10 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
       }
     }
     ctx.fillStyle='#b1a9c6';ctx.font='10px monospace';
-    for(let i=0;i<=4;i++){const p=i*w/4;ctx.textAlign=i===0?'left':i===4?'right':'center';ctx.fillText(stamp(view.startMs+(view.endMs-view.startMs)*i/4),p,12);}
+    // Five times, or fewer when they would touch; the narrowest timeline has room for the first only.
+    const timeAt=share=>stamp(view.startMs+(view.endMs-view.startMs)*share),widest=Math.max(...[0,.25,.5,.75,1].map(share=>ctx.measureText(timeAt(share)).width));
+    const steps=[4,2,1].find(n=>w/n>=widest*(n===1?2:1.5)+8)||0;
+    for(let i=0;i<=steps;i++){ctx.textAlign=i===0?'left':i===steps?'right':'center';ctx.fillText(timeAt(i/(steps||1)),i*w/(steps||1),12);}
     if(at>=view.startMs&&at<=view.endMs){ctx.fillStyle='#fff';ctx.fillRect(x(at,w),17,1.5,band);}
     for(const node of [canvas,overview]){node.setAttribute('aria-valuemin','0');node.setAttribute('aria-valuemax',String(duration/1000));node.setAttribute('aria-valuenow',String(at/1000));node.setAttribute('aria-valuetext',stamp(at));}
     overviewWrap.hidden=!range&&!zoomed();
