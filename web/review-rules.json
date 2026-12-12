@@ -15,6 +15,7 @@
     "quoteLength": 3000,
     "idLength": 120,
     "wordIds": 2000,
+    "deletedComments": 20,
     "sourceDurationMs": 86400000
   },
   "trimCharacters": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085                 　﻿",

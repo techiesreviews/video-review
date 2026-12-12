@@ -9,7 +9,7 @@ const agents={...mine,id:'agents',author:'ai',startMs:0,text:'From the agent'};
 const browser=await chromium.launch();
 let failed=0;
 
-async function open(context){
+async function open(context,relay=()=>{}){
   const page=await context.newPage();
   page.setDefaultTimeout(5000);
   page.errors=[];page.on('pageerror',error=>page.errors.push(error.message));
@@ -19,7 +19,7 @@ async function open(context){
     if(pathname==='/api/local')return route.fulfill({json:{local:false}});
     return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});
   });
-  await page.routeWebSocket('**/api/tab/**',()=>{});
+  await page.routeWebSocket('**/api/tab/**',relay);
   await page.goto('https://review.example');
   return page;
 }
@@ -129,6 +129,36 @@ await check('closing the label editor shows what another tab changed',[{...mine,
   }
 });
 
+await check('labels picked in two tabs at once are both kept',[{...mine,labels:['SFX']}],async(page,context)=>{
+  const other=await open(context);await showComments(other);
+  const here=card(page,'mine'),there=card(other,'mine');
+  await openLabels(here);await openLabels(there);
+  await button(there,'Music').click();await button(there,'SFX').click();await button(there,'Save').click();
+  await there.locator('.comment-labels',{hasText:'Music'}).waitFor();
+  await button(here,'Graphics').click();await button(here,'Save').click();
+  for(const box of [here,there]){
+    await box.locator('.comment-labels',{hasText:'Graphics'}).waitFor();
+    assert.equal(await box.locator('.comment-labels').innerText(),'Graphics · Music');
+  }
+});
+
+await check('a watching agent hears about labels changed in another tab',[mine],async(page,context)=>{
+  // One tab holds the connection to the agents for all of them: the first one here.
+  await page.close();
+  const heard=[];
+  const relay=ws=>{ws.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='context')heard.push(msg.state.comments[0]);});ws.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));};
+  const connected=await open(context,relay);await showComments(connected);
+  const other=await open(context,()=>{throw Error('A second tab must not connect');});await showComments(other);
+  await connected.waitForTimeout(400);
+  assert.ok(heard.length&&!heard.at(-1).labels,'The agent starts with the comment without labels');
+  const box=card(other,'mine');
+  await openLabels(box);await button(box,'Music').click();await button(box,'Save').click();
+  await box.locator('.comment-labels').waitFor();
+  await connected.waitForTimeout(500);
+  assert.deepEqual(heard.at(-1).labels,['Music']);
+  assert.ok(heard.at(-1).labelsEditedAt,'The change is dated, so a waiting agent is called');
+});
+
 await check('a malformed backup changes nothing',[{...mine,labels:['Music']}],async page=>{
   const other={...video,id:'w',label:'Other'};
   const broken={...mine,id:'broken',videoId:'w',labels:'Music'};
@@ -143,6 +173,28 @@ await check('a malformed backup changes nothing',[{...mine,labels:['Music']}],as
   // Comments from before labels existed stay welcome, also when the field is there but empty.
   await load(page,{videos:[],comments:[{...mine,id:'older',text:'Older'},{...mine,id:'empty',text:'Empty',labels:null}]});
   await card(page,'older').waitFor();await card(page,'empty').waitFor();
+  // Their markers work while another label is the filter.
+  await page.locator('#labelFilter').selectOption('Music');await card(page,'empty').waitFor({state:'detached'});
+  await page.locator('.pin').evaluateAll(pins=>pins.at(-1).click());
+  await page.locator('.comment.flash[data-id="empty"]').waitFor();
+  assert.equal(await page.locator('#labelFilter').inputValue(),'');
+});
+
+await check('a marker in a crowd at the end works with the keyboard and a press, with its focus line on the letter',[...Array(6)].map((_,i)=>({...(i%2?agents:mine),id:'c'+i,startMs:7200000-(6-i)*2000,endMs:i===5?7199900:null,text:'Number '+i})),async(page,context,width)=>{
+  const pins=page.locator('.pin');
+  for(let i=0;i<6;i++){
+    await pins.nth(i).focus();await page.keyboard.press('Enter');
+    const opened=page.locator('.comment.flash');
+    await opened.waitFor();assert.equal(await opened.getAttribute('data-id'),'c'+i);await opened.waitFor({state:'detached'});
+    const box=await pins.nth(i).locator('.pin-author').boundingBox(),at=[box.x+box.width/2,box.y+box.height/2];
+    if(width===390)await page.touchscreen.tap(...at);else await page.mouse.click(...at);
+    await opened.waitFor();assert.equal(await opened.getAttribute('data-id'),'c'+i);await opened.waitFor({state:'detached'});
+  }
+  await page.locator('body').press('Tab');
+  const letter=page.locator('.pin.range .pin-author');
+  await page.locator('.pin.range').focus();
+  assert.equal(await letter.evaluate(n=>getComputedStyle(n).outlineStyle),'solid');
+  if(process.env.FIX_SHOTS)await page.screenshot({path:`${process.env.FIX_SHOTS}/range-focus-${width}.png`});
 });
 
 await check('the keyboard keeps its place when the label editor closes',[{...mine,labels:['Music']},{...agents,labels:['Music']}],async page=>{

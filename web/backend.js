@@ -106,7 +106,7 @@ async function browserBackend(events){
     if(msg?.type==='relay-status-request'){if(relay.owner)channel.postMessage({type:'relay-status',status:relay.status});return;}
     if(msg?.type==='relay-command'&&relay.owner){try{const value=msg.method==='connect'?await relay.connect():msg.method==='disconnect'?relay.disconnect():null;channel.postMessage({type:'relay-result',id:msg.id,value});}catch(error){channel.postMessage({type:'relay-result',id:msg.id,error:error.message});}return;}
     if(msg?.type==='relay-result'){const pending=remoteRequests.get(msg.id);if(pending){remoteRequests.delete(msg.id);clearTimeout(pending.timer);msg.error?pending.reject(Error(msg.error)):pending.resolve(msg.value);}return;}
-    state=(await idbGet('state'))||state;events.onExternalChange?.('tab');
+    state=(await idbGet('state'))||state;relay.share();events.onExternalChange?.('tab');
   };
 
   function useFile(id,file){const video=state.videos.find(v=>v.id===id);files.set(id,{file,key:mediaKey(video)});URL.revokeObjectURL(urls.get(id));const url=URL.createObjectURL(file);urls.set(id,url);relay.share();return {url};}

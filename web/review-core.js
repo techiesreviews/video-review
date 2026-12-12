@@ -70,7 +70,7 @@ export function rebaseComments(video,comments,keepRanges,durationMs){
 export function applyRender(state,videoId,render){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(M.unknownVideo);
   const changes=checkRender(render);
-  if(changes.keepRanges)rebaseComments(video,state.comments,changes.keepRanges,changes.durationMs??video.durationMs);
+  if(changes.keepRanges)rebaseComments(video,[...state.comments,...state.deleted??[]],changes.keepRanges,changes.durationMs??video.durationMs);
   return Object.assign(video,changes);
 }
 
@@ -136,22 +136,8 @@ export function checkEditRequest(request,video,startMs,endMs){
   return result;
 }
 
-/** A deleted comment that Undo puts back exactly as it was, so it is checked but never rewritten. A shorter cut can leave
- * a comment past the end of its video; that one can come back too. */
-function checkDeleted(comment,state){
-  const {id,videoId,startMs:start,endMs,replies}=comment&&typeof comment==='object'?comment:{},end=endMs??null;
-  if(typeof id!=='string'||!id||length(id)>LIMITS.idLength||state.comments.some(c=>c.id===id))throw Error(M.restoreComment);
-  const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(M.unknownVideo);
-  if(!Number.isInteger(start)||start<0||(end!==null&&(!Number.isInteger(end)||end<=start)))throw Error(M.restoreComment);
-  if(replies!=null&&!(Array.isArray(replies)&&replies.every(r=>r&&typeof r==='object')))throw Error(M.restoreComment);
-  for(const said of [comment,...replies??[]]){checkText(said.text);checkAuthor(said.author??RULES.pageAuthor);}
-  if(comment.status!=null&&!RULES.statuses.includes(comment.status))throw Error(M.status);
-  if(comment.labels!=null)checkLabels(comment.labels);
-  checkEditRequest(comment.editRequest,video,start,end);
-  return comment;
-}
-
-/** Applies one change to {videos, comments} in place and returns the changed comment (null for a delete). */
+/** Applies one change to {videos, comments} in place and returns the changed comment (null for a delete). The last few
+ * deleted comments stay in `deleted`, so Undo brings back the saved comment and not a copy from the page. */
 export function applyChange(state,cmd,now=new Date().toISOString()){
   const items=state.comments;
   const get=id=>{const c=items.find(x=>x.id===id);if(!c)throw Error(M.commentNotFound);return c;};
@@ -175,7 +161,9 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if('text' in cmd&&!RULES.textEditableBy.includes(c.author||RULES.pageAuthor))throw Error(M.notYourComment);
       const text='text' in cmd?checkText(cmd.text):null;
       if('labels' in cmd){
-        const labels=checkLabels(cmd.labels);
+        let labels=checkLabels(cmd.labels);
+        // labelsWere is what the reviewer saw on opening the labels: only what they changed counts, the rest stays as it is now.
+        if('labelsWere' in cmd){const were=checkLabels(cmd.labelsWere),current=c.labels??[],picked=labels;labels=RULES.labels.filter(l=>(picked.includes(l)===were.includes(l)?current:picked).includes(l));}
         // An agent watching for news hears about the reviewer's label changes, not about its own.
         if(cmd.author===RULES.pageAuthor&&labels.join()!==(c.labels??[]).join())c.labelsEditedAt=now;
         c.labels=labels;
@@ -190,8 +178,15 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if(RULES.statuses.includes(cmd.status))c.status=cmd.status;
       c.updatedAt=now;return c;
     }
-    case 'delete':{get(cmd.id);state.comments=items.filter(x=>x.id!==cmd.id);return null;}
-    case 'restore':{const c=checkDeleted(cmd.comment,state);items.push(c);return c;}
+    case 'delete':{
+      const c=get(cmd.id);state.comments=items.filter(x=>x.id!==cmd.id);
+      state.deleted=[...(state.deleted??[]).filter(x=>x.id!==c.id),c].slice(-LIMITS.deletedComments);return null;
+    }
+    case 'restore':{
+      const c=state.deleted?.find(x=>x.id===cmd.id);if(!c||items.some(x=>x.id===c.id))throw Error(M.restoreComment);
+      if(!state.videos.some(v=>v.id===c.videoId))throw Error(M.unknownVideo);
+      state.deleted=state.deleted.filter(x=>x!==c);items.push(c);return c;
+    }
     default:throw Error(M.action);
   }
 }

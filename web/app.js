@@ -182,12 +182,12 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
   if(editing?.id===n.id&&editing.mode==='labels'){
     const options=el('div','label-options'),row=el('div','edit-row');
     const cancel=el('button','link','Cancel'),save=el('button','primary small','Save');
-    labelOptions(options,n.labels??[]);
+    const labelsWere=n.labels??[];labelOptions(options,labelsWere);
     cancel.onclick=e=>{closeEditor();if(!e.detail)focusLabels(n.id);};
     options.onkeydown=row.onkeydown=e=>{
       if(e.key==='Escape'){e.preventDefault();cancel.click();}
     };
-    save.onclick=async e=>{editing=null;await update(n,{labels:chosenLabels(options)});if(!e.detail)focusLabels(n.id);};
+    save.onclick=async e=>{editing=null;await update(n,{labels:chosenLabels(options),labelsWere});if(!e.detail)focusLabels(n.id);};
     row.append(cancel,save);main.append(options,row);
   }else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
   for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);main.append(reply);}
@@ -199,14 +199,14 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
 async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
 // A marker or an agent may point to a comment outside the current filters.
-function revealComment(status,labels=[]){
-  if(labelFilter.value&&!labels.includes(labelFilter.value))labelFilter.value='';
+function revealComment(status,labels){
+  if(labelFilter.value&&!labels?.includes(labelFilter.value))labelFilter.value='';
   else if(filter===status)return;
   setFilter(status);
 }
 function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));closeEditor();}
 async function update(n,changes){try{setNotes(await backend.apply({action:'update',id:n.id,...changes}));setSaveState(savedLabel());if(changes.status)toast(changes.status==='done'?'Comment resolved':'Comment reopened');}catch(e){showToastError(e.message);}}
-async function remove(n){try{const comment=backend.comments().find(c=>c.id===n.id)??n;setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'restore',comment})));}catch(e){showToastError(e.message);}}
+async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'restore',id:n.id})));}catch(e){showToastError(e.message);}}
 async function reply(n,text){try{setNotes(await backend.apply({action:'reply',id:n.id,text}));setSaveState(savedLabel());}catch(e){showToastError(e.message);}}
 // Announces what the AI changed: new replies, resolved comments and its own comments.
 function aiActivity(before,after){const old=new Map(before.map(n=>[n.id,n]));let replies=0,resolved=0,added=0,first=null;for(const n of after){const prev=old.get(n.id);if(!prev){if(n.author==='ai'){added++;first??=n;}continue;}const fresh=thread(n).filter(r=>r.author==='ai').length-thread(prev).filter(r=>r.author==='ai').length;if(fresh>0){replies++;first??=n;}if(prev.status==='open'&&n.status==='done')resolved++;}

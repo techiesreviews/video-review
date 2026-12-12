@@ -105,6 +105,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .pin.done{--accent:var(--muted)}
 .pin-author{position:relative;z-index:1;display:grid;place-items:center;inline-size:17px;block-size:100%;border-radius:4px;font:700 10px/1 var(--mono);background:var(--accent)}
 .pin:focus-visible .pin-author,.pin:active .pin-author{z-index:2}
+.pin.range:focus-visible .pin-author{outline:2px solid var(--accent);outline-offset:2px}
 @media(hover:hover) and (pointer:fine){.pin:hover .pin-author{z-index:2}.pin:hover .pin-tip{display:block}}
 .pin-tip{display:none;z-index:3;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:260px;padding:7px 10px;border-radius:8px;background:#fff;color:var(--text);font-size:12px;line-height:1.4;text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:normal}
 .pin-tip b{color:var(--accent);font-weight:600;margin-right:3px}

@@ -152,16 +152,29 @@ class ReviewServerTests:
             changed=json.load(r)['comments'][-1]
         assert changed['labels']==['Music'] and changed['labelsEditedAt']==changed['updatedAt']
 
-    def test_a_deleted_comment_comes_back_with_its_author_status_and_replies(self):
+    def test_undo_brings_a_comment_back_with_a_reply_the_page_had_not_seen(self):
         headers={'Content-Type':'application/json','Origin':self.origin}
-        # Longer than one ordinary request: a comment and its replies can each hold 10,000 characters.
-        replies=[{'id':f'r{i}','author':'you' if i%2 else 'ai','text':'x'*10000,'createdAt':'2026-01-02T00:00:00Z'} for i in range(8)]
-        comment={'id':'from-agent','videoId':'example-v1','startMs':1000,'endMs':None,'text':'Mix','category':'edit','status':'done',
-                 'author':'ai','createdAt':'2026-01-01T00:00:00Z','updatedAt':'2026-01-02T00:00:00Z','labels':['Music'],'replies':replies}
-        with self.request('/api/comments',{'action':'restore','comment':comment},headers) as r:
-            assert json.load(r)['comments'][-1]==comment
-        with self.request('/api/comments',{'action':'delete','id':comment['id']},headers) as r:
-            assert all(c['id']!=comment['id'] for c in json.load(r)['comments'])
+        added=server.store.apply(self.data,{'action':'add','videoId':'example-v1','startMs':1000,'text':'Mix','author':'ai','labels':['Music']})[1]
+        # The page last refreshed here; the agent answers just before the reviewer presses Delete.
+        server.store.apply(self.data,{'action':'reply','id':added['id'],'text':'Fixed','author':'ai','status':'done'})
+        saved=server.store.comments(self.data)[-1]
+        with self.request('/api/comments',{'action':'delete','id':added['id']},headers) as r:
+            answer=json.load(r)
+            assert list(answer)==['comments'] and all(c['id']!=added['id'] for c in answer['comments'])
+        with self.request('/api/comments',{'action':'restore','id':added['id']},headers) as r:
+            answer=json.load(r)
+            assert list(answer)==['comments'] and answer['comments'][-1]==saved
+        assert (saved['author'],saved['status'],saved['replies'][0]['text'])==('ai','done','Fixed')
+        server.store.apply(self.data,{'action':'delete','id':added['id']})
+
+    def test_the_browser_cannot_restore_a_comment_that_was_never_deleted(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        before=server.store.comments(self.data)
+        comment={'id':'made-up','videoId':'example-v1','startMs':1000,'endMs':None,'text':'Mix','author':'ai'}
+        try:self.request('/api/comments',{'action':'restore','id':'made-up','comment':comment},headers)
+        except HTTPError as error:assert error.code==400 and json.load(error)['error']==server.store.MESSAGES['restoreComment']
+        else:raise AssertionError('The server restored a comment that was never deleted')
+        assert server.store.comments(self.data)==before
 
     def test_page_reports_what_the_reviewer_is_watching(self):
         headers={'Content-Type':'application/json','Origin':self.origin}

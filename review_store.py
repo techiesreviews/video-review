@@ -334,32 +334,9 @@ def check_labels(labels):
         raise ValueError(MESSAGES['labels'])
     return [label for label in RULES['labels'] if label in labels]
 
-def check_deleted(comment,items,directory):
-    """A deleted comment that Undo puts back exactly as it was, so it is checked but never rewritten. A shorter cut can
-    leave a comment past the end of its video; that one can come back too."""
-    error=ValueError(MESSAGES['restoreComment'])
-    if not isinstance(comment,dict):raise error
-    cid=comment.get('id')
-    if not isinstance(cid,str) or not cid or len(cid)>LIMITS['idLength'] or any(x['id']==cid for x in items):raise error
-    video=find_video(directory,comment.get('videoId'))
-    start=whole_number(comment.get('startMs'));end=comment.get('endMs')
-    if start is None or start<0:raise error
-    if end is not None:
-        end=whole_number(end)
-        if end is None or end<=start:raise error
-    replies=comment.get('replies')
-    if replies is None:replies=[]
-    if not isinstance(replies,list) or not all(isinstance(r,dict) for r in replies):raise error
-    for said in [comment,*replies]:
-        author=said.get('author')
-        check_text(said.get('text'));check_author(RULES['pageAuthor'] if author is None else author)
-    if comment.get('status') is not None and comment['status'] not in RULES['statuses']:raise ValueError(MESSAGES['status'])
-    if comment.get('labels') is not None:check_labels(comment['labels'])
-    if comment.get('editRequest') is not None:check_edit_request(comment['editRequest'],video,start,end)
-    return comment
-
 def apply(directory,cmd):
-    """Apply one change to comments.json atomically and return the saved data."""
+    """Apply one change to comments.json atomically and return the saved data. The last few deleted comments stay in
+    `deleted`, so Undo brings back the saved comment and not a copy from the page."""
     path=directory/'comments.json'
     with locked(path):
         data=read(path,{'comments':[]});items=data['comments'];action=cmd.get('action')
@@ -388,6 +365,10 @@ def apply(directory,cmd):
                 c.update(text=check_text(cmd['text']),editedAt=stamp)
             if 'labels' in cmd:
                 labels=check_labels(cmd['labels'])
+                if 'labelsWere' in cmd:
+                    # As in the hosted app: only what the reviewer changed counts, the rest stays as it is now.
+                    were=check_labels(cmd['labelsWere']);current=c.get('labels') or [];picked=labels
+                    labels=[x for x in RULES['labels'] if x in (current if (x in picked)==(x in were) else picked)]
                 # As in the hosted app: the reviewer's label changes are dated, an agent's are not.
                 if cmd.get('author')==RULES['pageAuthor'] and labels!=(c.get('labels') or []):c['labelsEditedAt']=stamp
                 c['labels']=labels
@@ -399,9 +380,13 @@ def apply(directory,cmd):
             if cmd.get('status') in RULES['statuses']:c['status']=cmd['status']
             c['updatedAt']=reply['createdAt'];result=c
         elif action=='delete':
-            get(cmd.get('id'));data['comments']=[x for x in items if x['id']!=cmd['id']];result=None
+            c=get(cmd.get('id'));data['comments']=[x for x in items if x['id']!=c['id']];result=None
+            data['deleted']=[*(x for x in data.get('deleted',[]) if x['id']!=c['id']),c][-LIMITS['deletedComments']:]
         elif action=='restore':
-            result=check_deleted(cmd.get('comment'),items,directory);items.append(result)
+            deleted=data.get('deleted',[]);c=next((x for x in deleted if x['id']==cmd.get('id')),None)
+            if not c or any(x['id']==c['id'] for x in items):raise ValueError(MESSAGES['restoreComment'])
+            find_video(directory,c['videoId'])
+            data['deleted']=[x for x in deleted if x is not c];items.append(c);result=c
         else:raise ValueError(MESSAGES['action'])
         write(path,data)
     return data,result
@@ -493,7 +478,7 @@ def _rebase(directory,video,ranges,duration):
     """rebase_comments for a caller that already holds the comments lock (locks do not nest)."""
     def mapped(frame):return review_ms_at(frame,ranges,video['fps'],duration)
     data=read(directory/'comments.json',{'comments':[]})
-    for c in data['comments']:
+    for c in [*data['comments'],*data.get('deleted',[])]:
         if c['videoId']!=video['id']:continue
         spans=first(c.get('sourceSpans'),(c.get('editRequest') or {}).get('sourceSpans'))
         if spans is None:spans=source_spans(video,c['startMs'],c.get('endMs'))
