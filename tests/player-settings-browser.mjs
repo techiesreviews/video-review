@@ -21,7 +21,15 @@ let browser;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
  browser=await chromium.launch({headless:true});
- // Start with a clean browser, then try the old saved "on" setting. Without server loudness, cuts use word times.
+ const watchDecodes=p=>p.addInitScript(()=>{
+   window.decodes=[];
+   const decode=OfflineAudioContext.prototype.decodeAudioData;
+   OfflineAudioContext.prototype.decodeAudioData=function(...args){
+    window.decodes.push(document.querySelector('video').currentSrc);
+    if(window.failDecode)throw new DOMException('Cannot decode','EncodingError');
+    return decode.apply(this,args);
+   };
+  });
  const errors=[];
  // The browser library may have a transcript and no file yet. An agent can also replace the open render.
  {
@@ -30,6 +38,7 @@ try{
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/api/local',route=>route.fulfill({json:{local:false}}));
   await p.addInitScript(()=>{delete window.showOpenFilePicker;});
+  await watchDecodes(p);
   let relay;
   await p.routeWebSocket('**/api/tab/**',socket=>{relay=socket;});
   await p.goto(base);
@@ -46,38 +55,42 @@ try{
   await p.locator('#videoSelect').selectOption('two',{force:true});await prompt();
   await p.locator('#waveformToggle').click();
   assert.equal(await p.locator('#waveformStatus').textContent(),'','No build while waiting for the second file');
-  const opened=async length=>{
+  assert.deepEqual(await p.evaluate(()=>window.decodes),[]);
+  const opened=async(length,count)=>{
    await p.locator('#gate').waitFor({state:'hidden'});
    await p.waitForFunction(()=>document.querySelector('video').readyState>=1);
-   await p.locator('#waveformCanvas[aria-busy=false]').waitFor();
+   await p.waitForFunction(n=>window.decodes.length>=n,count);
+   const canvas=p.locator('#waveformCanvas[aria-busy=false]');
+   await canvas.waitFor();
+   assert.ok(await p.locator('#buildWaveform').isHidden());
+   // The synthetic tone has bars well above the centre line across the whole video.
+   assert.ok(await canvas.evaluate(c=>{
+    const row=c.getContext('2d').getImageData(0,Math.floor(c.height/2)-5,c.width,1).data;
+    return row.filter((v,i)=>i%4===3&&v>0).length>c.width/2;
+   }),'Sound bars fill the new waveform');
    assert.equal(await p.locator('#waveformStatus').textContent(),'');
    assert.equal(await p.locator('#waveformCanvas').getAttribute('data-end-ms'),String(length));
   };
-  await choose('#gateBtn',media);await opened(durationMs);
+  await choose('#gateBtn',media);await opened(durationMs,1);
+  await p.locator('#waveformZoom').selectOption('4');
+  await p.locator('#waveformZoom').selectOption('fit');
   const shorter=join(temp,'shorter.mp4');
   const render=spawnSync('ffmpeg',['-v','error','-i',media,'-t','4','-c','copy',shorter],{encoding:'utf8'});
   assert.equal(render.status,0,render.stderr);
   relay.send(JSON.stringify({type:'op',op:{id:'replace',cmd:{action:'open-video',videoId:'two',render:{durationMs:4000}}}}));
   await p.locator('#gateTitle',{hasText:'Updated cut ready'}).waitFor();
   await choose('#gateBtn',{name:'player.mp4',mimeType:'video/mp4',buffer:await readFile(shorter)});
-  await opened(4000);
+  await opened(4000,2);
   await p.close();
   console.log('PASS browser file prompt, automatic build on attach and shorter replacement render');
  }
+ // Start with a clean browser, then try the old saved "on" setting. Without server loudness, cuts use word times.
  const comments=await readFile(join(temp,'comments.json'));
  for(const width of [1440,390]){
   const p=await browser.newPage({viewport:{width,height:width===390?844:900},isMobile:width===390,hasTouch:width===390});
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/api/loudness/**',route=>route.fulfill({status:503,body:''}));
-  await p.addInitScript(()=>{
-   window.decodes=[];
-   const decode=OfflineAudioContext.prototype.decodeAudioData;
-   OfflineAudioContext.prototype.decodeAudioData=function(...args){
-    window.decodes.push(document.querySelector('video').currentSrc);
-    if(window.failDecode)throw new DOMException('Cannot decode','EncodingError');
-    return decode.apply(this,args);
-   };
-  });
+  await watchDecodes(p);
   const toggle=p.locator('#waveformToggle'),retry=p.locator('#buildWaveform');
   const timeline=async()=>{
    await p.waitForFunction(()=>document.querySelector('video').readyState>=1);

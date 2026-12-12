@@ -233,6 +233,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   return {
     mediaReady(video){
       // A replacement render can change length while the player waits for the file.
+      if(duration!==video.durationMs)zoomView=null;
       duration=video.durationMs;fps=video.fps||30;draw();build();
     },
     load(video){
