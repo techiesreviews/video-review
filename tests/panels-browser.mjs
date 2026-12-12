@@ -571,7 +571,7 @@ try{
   await middle.evaluate(()=>document.activeElement.blur());await middle.keyboard.press('c');await middle.locator('#noteText').fill('Long video');
   await middle.locator('#stamp').click();
   // The widest times, as in a video of two hours; only their width matters here.
-  await middle.evaluate(()=>{document.querySelector('#stamp').textContent='1:59:58.000 – 1:59:59.000';document.querySelector('#saveNote').textContent='Comment at 1:59:58 – 1:59:59';document.querySelector('#clearRange').hidden=false;});
+  await middle.evaluate(()=>{document.querySelector('#stamp').textContent='1:59:58.000 – 1:59:59.000';document.querySelector('#clearRange').hidden=false;});
   for(const height of [700,420]){
     await middle.setViewportSize({width:1024,height});await settled(middle,'#dock');
     await reachable(middle,['#stamp','#noteStart','#noteEnd','#clearRange','#askAgentNote','#saveNote'],`can be pressed at 1024 by ${height}.`);

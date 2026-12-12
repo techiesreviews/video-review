@@ -76,22 +76,24 @@
   <section class="panel" data-panel="comments"><div class="panel-body">
   <aside class="sidebar" id="sidePanel" aria-label="Comments">
     <form id="composer" class="composer" autocomplete="off">
-      <div class="composer-input"><span class="avatar">Y</span><textarea id="noteText" rows="1" placeholder="Leave a comment…" aria-label="Comment"></textarea></div>
+      <textarea id="noteText" rows="1" placeholder="Leave a comment…" aria-label="Comment"></textarea>
+      <div id="draftLabels" class="label-options" role="group" aria-label="Labels"></div>
       <div class="composer-tools">
-        <button type="button" id="stamp" class="stamp" title="Set an exact time or range">0:00.000</button>
+        <button type="button" id="stamp" class="stamp" title="Set a time or range, or ask the agent" aria-controls="rangeEditor" aria-expanded="false">0:00.000</button>
         <button type="button" id="clearRange" class="link" hidden>Clear range</button>
-        <span class="spacer"></span>
-        <button type="button" id="askAgentNote" class="ghost small" disabled>Ask agent</button>
-        <button type="submit" id="saveNote" class="primary" disabled>Comment at 0:00</button>
+        <button type="submit" id="saveNote" class="primary" disabled>Send</button>
       </div>
       <div id="rangeEditor" class="range-editor" hidden>
         <label>Start<input id="noteStart" aria-label="Comment start"></label>
         <label>End<input id="noteEnd" placeholder="optional" aria-label="Comment end"></label>
-        <p>Time: h:mm:ss.mmm, m:ss.mmm or seconds</p>
+        <button type="button" id="askAgentNote" class="ghost small" disabled>Ask agent</button>
       </div>
       <p id="error" role="alert"></p>
     </form>
-    <div class="list-head"><h2><span id="count">0</span> <span id="countLabel">Comments</span></h2><div class="filters"><button type="button" data-filter="open" class="active">Open</button><button type="button" data-filter="done">Resolved</button></div></div>
+    <div class="list-head">
+      <h2><span id="count">0</span> <span id="countLabel">Comments</span></h2>
+      <select id="labelFilter" aria-label="Filter by label"><option value="">All labels</option></select>
+      <div class="filters"><button type="button" data-filter="open" class="active">Open</button><button type="button" data-filter="done">Resolved</button></div></div>
     <p id="reviewSyncState" class="transcript-notice" role="status"></p>
     <div id="comments" class="comments"></div>
   </aside>

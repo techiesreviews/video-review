@@ -198,7 +198,7 @@ try{
   // Ask agent on a frame, from the comment box.
   await page.locator('#clearTranscriptSelection').click();
   await page.locator('#seek').evaluate(n=>{n.value=1.25;n.dispatchEvent(new Event('input',{bubbles:true}));});
-  await page.locator('#noteText').fill('Hold on this frame');await page.locator('#askAgentNote').click();
+  await page.locator('#noteText').fill('Hold on this frame');await page.locator('#stamp').click();await page.locator('#askAgentNote').click();
   await page.locator('.comment',{hasText:'Hold on this frame'}).waitFor();
   notes=JSON.parse(await readFile(join(temp,'comments.json'),'utf8')).comments;saved=notes.find(n=>n.text==='Hold on this frame');
   assert.equal(saved.editRequest.type,'change');assert.equal(saved.startMs,1250);assert.equal(saved.editRequest.startFrame,38);assert.equal(saved.editRequest.endFrame,null);

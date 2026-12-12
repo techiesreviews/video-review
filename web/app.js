@@ -1,5 +1,5 @@
 import { openBackend, pickVideoFile } from './backend.js';
-import { sourceSpans, thread } from './review-core.js';
+import { RULES, sourceSpans, thread } from './review-core.js';
 import { createTranscriptPanel } from './transcript-panel.js';
 import { createLibraryPanel } from './library-panel.js';
 import { cutToFile, cutLength } from './cut-core.js';
@@ -10,7 +10,7 @@ import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from '.
 import { createPanels } from './panels.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
-let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false, pendingEditRequest=null;
+let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false;
 const PLAY='M8 5v14l11-7z', PAUSE='M7 5h4v14H7zM13 5h4v14h-4z', FPS=[23.976,24,25,29.97,30,48,50,59.94,60];
 
 // Time formats (web/time-format.js): full for exports, precise while composing, short in the list.
@@ -25,7 +25,7 @@ function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{
 
 let previewStop=null;
 const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.readyState>=1)seek(ms);else pendingSeek=ms;},pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,notify:text=>toast(text),togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
-  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);if(filter!=='open')setFilter('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');throw error;}},
+  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');throw error;}},
   updateRequest:async(id,text)=>{const list=await backend.apply({action:'update',id,text});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);},
   cancelRequest:async(id,reason)=>{setNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));}});
 const libraryPanel=createLibraryPanel({getBackend:()=>backend,showError:showToastError,
@@ -80,15 +80,56 @@ async function playWholeCut(){if(!active||!video.getAttribute('src'))return;if(c
 
 // Composer: the comment is pinned to the playhead unless a start or range has been set.
 const startMs=()=>pinnedStart??currentMs();
-function renderStamp(){if(!active)return;const start=startMs(),label=pinnedEnd!==null?`${short(start)} – ${short(pinnedEnd)}`:short(start);$('#stamp').textContent=pinnedEnd!==null?`${precise(start)} – ${precise(pinnedEnd)}`:precise(start);$('#saveNote').textContent='Comment at '+label;$('#clearRange').hidden=pinnedStart===null&&pinnedEnd===null;if(!$('#rangeEditor').hidden&&!$('#rangeEditor').contains(document.activeElement)){$('#noteStart').value=precise(start);$('#noteEnd').value=pinnedEnd===null?'':precise(pinnedEnd);}}
+const draftLabels=$('#draftLabels'),labelFilter=$('#labelFilter');
+for(const label of RULES.labels)labelFilter.add(new Option(label,label));
+labelFilter.onchange=()=>setFilter(filter);
+function labelOptions(group,labels){
+  for(const label of RULES.labels){
+    const button=el('button',null,label);
+    button.type='button';
+    button.setAttribute('aria-label',label);
+    button.setAttribute('aria-pressed',String(labels.includes(label)));
+    button.onclick=()=>button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+    group.append(button);
+  }
+}
+function chosenLabels(group){return [...group.querySelectorAll('[aria-pressed=true]')].map(button=>button.textContent);}
+labelOptions(draftLabels,[]);
+function renderStamp(){
+  const editor=$('#rangeEditor');
+  $('#stamp').setAttribute('aria-expanded',String(!editor.hidden));
+  $('#stamp').disabled=!active;
+  if(!active)return;
+  const start=startMs();
+  $('#stamp').textContent=pinnedEnd!==null?`${precise(start)} – ${precise(pinnedEnd)}`:precise(start);
+  $('#clearRange').hidden=pinnedStart===null&&pinnedEnd===null;
+  if(!editor.hidden&&!editor.contains(document.activeElement)){$('#noteStart').value=precise(start);$('#noteEnd').value=pinnedEnd===null?'':precise(pinnedEnd);}
+}
 function openComposer(){if(!active)return;panels.show('comments');video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
-function resetComposer(){$('#noteText').value='';pinnedStart=pinnedEnd=null;pendingEditRequest=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
+function resetComposer(){
+  for(const button of draftLabels.children)button.setAttribute('aria-pressed','false');
+  $('#noteText').value='';pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
 function autosize(){const t=$('#noteText');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';}
-function updateSend(){const off=saving||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
+function updateSend(){for(const button of draftLabels.children)button.disabled=saving;const off=saving||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
 function markStart(){video.pause();pinnedStart=currentMs();if(pinnedEnd!==null&&pinnedEnd<=pinnedStart)pinnedEnd=null;renderStamp();toast(`Start set at ${precise(pinnedStart)} · press O to set the end`);}
 function markEnd(){video.pause();const ms=currentMs();if(pinnedStart===null||ms<=pinnedStart){showToastError('Set the start with I first, then move past it and press O.');return;}pinnedEnd=ms;renderStamp();openComposer();}
 function readRangeEditor(){const start=parse($('#noteStart').value),end=parse($('#noteEnd').value);if(start===null||start<0||start>active.durationMs)throw Error('Start must be inside the video.');if(end!==null&&(end<=start||end>active.durationMs))throw Error('End must be after the start and inside the video.');pinnedStart=start;pinnedEnd=end;}
-async function submit(e,askAgent=false){e?.preventDefault();if(saving||!active)return;const text=$('#noteText').value.trim();if(!text)return;try{showError('');if(!$('#rangeEditor').hidden)readRangeEditor();saving=true;updateSend();setSaveState('Saving…');setNotes(await backend.apply({action:'add',videoId:active.id,startMs:startMs(),endMs:pinnedEnd,text,editRequest:askAgent?transcriptPanel.changeContext(startMs(),pinnedEnd):pendingEditRequest,createdAt:new Date().toISOString()}));if(filter!=='open')setFilter('open');resetComposer();transcriptPanel.reset();$('#noteText').blur();setSaveState(savedLabel());if(askAgent)toast('Saved for your agent. It appears in the comment list.');}catch(err){showError(err.message);setSaveState('Not saved');}finally{saving=false;updateSend();}}
+async function submit(e,askAgent=false){
+  e?.preventDefault();
+  if(saving||!active)return;
+  const text=$('#noteText').value.trim(),labels=chosenLabels(draftLabels);
+  if(!text)return;
+  try{
+    showError('');
+    if(!$('#rangeEditor').hidden)readRangeEditor();
+    saving=true;updateSend();setSaveState('Saving…');
+    const editRequest=askAgent?transcriptPanel.changeContext(startMs(),pinnedEnd):null;
+    setNotes(await backend.apply({action:'add',videoId:active.id,startMs:startMs(),endMs:pinnedEnd,text,labels,editRequest,createdAt:new Date().toISOString()}));
+    revealComment('open',labels);
+    resetComposer();transcriptPanel.reset();$('#noteText').blur();setSaveState(savedLabel());
+  }catch(err){showError(err.message);setSaveState('Not saved');}
+  finally{saving=false;updateSend();}
+}
 
 // Comments
 function showError(text){$('#error').textContent=text;}
@@ -96,10 +137,34 @@ function setSaveState(text){$('#saveState').textContent=text;}
 const savedLabel=()=>backend?.mode==='local'?'Saved on this computer':'Saved in this browser';
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
-function drawPins(all){const pins=$('#pins'),scale=active.durationMs;pins.replaceChildren();if(!(scale>0))return;for(const n of all){const pin=el('button','pin'+(n.status==='done'?' done':'')+(n.endMs!==null?' range':''));pin.style.left=`${n.startMs/scale*100}%`;if(n.endMs!==null)pin.style.width=`${(n.endMs-n.startMs)/scale*100}%`;pin.setAttribute('aria-label','Jump to comment at '+short(n.startMs));const tip=el('span','pin-tip');tip.append(el('b',null,short(n.startMs)),document.createTextNode(' '+n.text));pin.append(tip);pin.onclick=()=>focusNote(n);pins.append(pin);}}
+function drawPins(all){
+  const pins=$('#pins'),scale=active.durationMs;
+  pins.replaceChildren();
+  if(!(scale>0))return;
+  for(const n of all){
+    const pin=el('button','pin'),author=n.author===RULES.agentAuthor?'AI':'Lex';
+    pin.classList.toggle('done',n.status==='done');
+    pin.style.setProperty('--at',`${n.startMs/scale*100}%`);
+    if(n.endMs!=null){
+      pin.classList.add('range');
+      pin.style.inlineSize=`${(n.endMs-n.startMs)/scale*100}%`;
+    }
+    pin.setAttribute('aria-label','Jump to '+author+' comment at '+short(n.startMs));
+    const tip=el('span','pin-tip');
+    tip.append(el('b',null,author+' · '+short(n.startMs)),document.createTextNode(' '+n.text));
+    pin.append(el('span','pin-author',author==='AI'?'AI':'L'),tip);
+    pin.onclick=()=>focusNote(n);
+    pins.append(pin);
+  }
+}
 function drawNotes(){const list=$('#comments');list.replaceChildren();$('#pins').replaceChildren();
   if(!active){$('#count').textContent='0';$('#countLabel').textContent='comments';return;}
-  const all=mine(),open=all.filter(n=>n.status==='open').length,shown=all.filter(n=>n.status===filter);$('#count').textContent=filter==='open'?open:shown.length;$('#countLabel').textContent=(filter==='open'?'open ':'resolved ')+((filter==='open'?open:shown.length)===1?'comment':'comments');drawPins(all);
+  const all=mine(),label=labelFilter.value;
+  const shown=all.filter(n=>n.status===filter&&(!label||n.labels?.includes(label)));
+  $('#count').textContent=shown.length;
+  $('#countLabel').textContent=shown.length===1?'comment':'comments';
+  drawPins(all);
+  if(!shown.length&&label){list.append(el('div','empty','No '+label+' comments'));return;}
   if(!shown.length){const e=el('div','empty');const art=el('div','empty-art');art.append(el('span'),el('span'));e.append(art,el('strong',null,filter==='done'?'Nothing resolved yet':'No comments… yet'));const hint=el('p');if(filter==='done')hint.textContent='Comments you or the AI resolve show up here.';else hint.append('Hit ',el('kbd',null,'C'),' to comment on the current frame.');e.append(hint);list.append(e);return;}
   for(const n of shown)list.append(card(n));highlightActive(currentMs());}
 const WHO={you:['Y','You',''],ai:['AI','AI editor',' ai']};
@@ -110,15 +175,32 @@ function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));
   const resolve=el('button','resolve');resolve.title=n.status==='done'?'Reopen':'Resolve';resolve.setAttribute('aria-label',resolve.title);resolve.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';resolve.onclick=()=>update(n,{status:n.status==='done'?'open':'done'});meta.append(resolve);main.append(meta);
   if(editing?.id===n.id&&editing.mode==='edit')main.append(...inlineBox(n.text,'','Save',text=>update(n,{text})));else main.append(el('p','text',n.text));
   if(n.editRequest?.type==='change'){const r=n.editRequest,frames=r.endFrame!=null?`frames ${r.startFrame}–${r.endFrame}`:`frame ${r.startFrame}`;main.append(el('p','ask-where',r.quote?`On “${r.quote}” · ${frames}`:`On ${frames}`));}
+  if(editing?.id===n.id&&editing.mode==='labels'){
+    const options=el('div','label-options'),row=el('div','edit-row');
+    const cancel=el('button','link','Cancel'),save=el('button','primary small','Save');
+    labelOptions(options,n.labels??[]);
+    cancel.onclick=()=>{editing=null;drawNotes();};
+    save.onclick=()=>{editing=null;update(n,{labels:chosenLabels(options)});};
+    row.append(cancel,save);main.append(options,row);
+    requestAnimationFrame(()=>options.firstChild.focus());
+  }else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
   for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);main.append(reply);}
   if(editing?.id===n.id&&editing.mode==='reply'){const wrap=el('div','reply-box');wrap.append(...inlineBox('','Reply…','Reply',text=>reply(n,text)));main.append(wrap);}
-  else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);actions.append(answer);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
+  else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);const labels=el('button','link','Labels');
+    labels.onclick=()=>{editing={id:n.id,mode:'labels'};drawNotes();};
+    actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
   c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
-async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
-function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));drawNotes();}
+async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+// A marker or an agent may point to a comment outside the current filters.
+function revealComment(status,labels=[]){
+  if(labelFilter.value&&!labels.includes(labelFilter.value))labelFilter.value='';
+  else if(filter===status)return;
+  setFilter(status);
+}
+function setFilter(value){editing=null;filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));drawNotes();}
 async function update(n,changes){try{setNotes(await backend.apply({action:'update',id:n.id,...changes}));setSaveState(savedLabel());if(changes.status)toast(changes.status==='done'?'Comment resolved':'Comment reopened');}catch(e){showToastError(e.message);}}
-async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'add',videoId:n.videoId,startMs:n.startMs,endMs:n.endMs,text:n.text,category:n.category,editRequest:n.editRequest,createdAt:n.createdAt})));}catch(e){showToastError(e.message);}}
+async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'add',videoId:n.videoId,startMs:n.startMs,endMs:n.endMs,text:n.text,category:n.category,labels:n.labels??[],editRequest:n.editRequest,createdAt:n.createdAt})));}catch(e){showToastError(e.message);}}
 async function reply(n,text){try{setNotes(await backend.apply({action:'reply',id:n.id,text}));setSaveState(savedLabel());}catch(e){showToastError(e.message);}}
 // Announces what the AI changed: new replies, resolved comments and its own comments.
 function aiActivity(before,after){const old=new Map(before.map(n=>[n.id,n]));let replies=0,resolved=0,added=0,first=null;for(const n of after){const prev=old.get(n.id);if(!prev){if(n.author==='ai'){added++;first??=n;}continue;}const fresh=thread(n).filter(r=>r.author==='ai').length-thread(prev).filter(r=>r.author==='ai').length;if(fresh>0){replies++;first??=n;}if(prev.status==='open'&&n.status==='done')resolved++;}
@@ -160,9 +242,9 @@ function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration.
 function rebindActive(){const v=active&&videos.find(x=>x.id===active.id);if(!v||v===active)return;const resized=v.durationMs!==active.durationMs;active=v;if(resized){renderDuration();drawNotes();}}
 function gate(title,text,button,action){panels.need('video');$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#loading').style.display='none';$('#bigPlay').hidden=true;}
-function showEmpty(){active=null;libraryPanel.setActive(null);transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
+function showEmpty(){editing=null;active=null;libraryPanel.setActive(null);transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend);}
-async function selectVideo(id){video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.id;renderDuration();$('#gate').hidden=true;panels.need(null);resetComposer();localStorage.setItem('techies-review-video',id);drawNotes();renderTime();
+async function selectVideo(id){editing=null;video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.id;renderDuration();$('#gate').hidden=true;panels.need(null);resetComposer();localStorage.setItem('techies-review-video',id);drawNotes();renderTime();
   libraryPanel.setActive(active);
   transcriptPanel.load(active,backend);
   video.removeAttribute('src');$('#loading').textContent='Loading your video…';$('#loading').style.display='grid';pendingSeek=null;reportView();
@@ -180,7 +262,7 @@ async function openFromAgent({videoId,atMs=null,commentId=null}){
   if(active?.id!==videoId)await selectVideo(videoId);else{renderDuration();drawNotes();await reloadIfChanged();}
   if(atMs!==null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}
   const n=commentId&&notes.find(x=>x.id===commentId);
-  if(n){panels.show('comments');if(n.status!==filter)setFilter(n.status);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+  if(n){panels.show('comments');revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
   toast(`The AI opened ${v.title}${atMs!==null?' at '+short(atMs):''}.`);
 }
 // The agent replaced the open video's file under the same name: play the new render from the same moment.
@@ -244,7 +326,12 @@ $('#composer').onsubmit=submit;
 $('#noteText').addEventListener('focus',()=>{video.pause();$('#composer').classList.add('open');});
 $('#noteText').addEventListener('input',()=>{autosize();updateSend();});
 $('#noteText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}if(e.key==='Escape'){if(!$('#noteText').value.trim())resetComposer();$('#noteText').blur();}});
-$('#stamp').onclick=()=>{const editor=$('#rangeEditor');editor.hidden=!editor.hidden;if(!editor.hidden){$('#noteStart').value=precise(startMs());$('#noteEnd').value=pinnedEnd===null?'':precise(pinnedEnd);$('#noteStart').focus();}};
+$('#stamp').onclick=()=>{
+  video.pause();
+  const editor=$('#rangeEditor');
+  editor.hidden=!editor.hidden;renderStamp();
+  if(!editor.hidden)$('#noteStart').focus();
+};
 for(const id of ['#noteStart','#noteEnd']){$(id).addEventListener('change',()=>{try{readRangeEditor();showError('');seek(pinnedStart);}catch(e){showError(e.message);}});$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$(id).dispatchEvent(new Event('change'));$('#noteText').focus();}});}
 $('#clearRange').onclick=()=>{pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;renderStamp();};
 $('#importTranscript').onclick=()=>{if(!active)return showToastError('Open a video first.');const selected=active,input=Object.assign(el('input'),{type:'file',accept:'application/json,.json'});input.onchange=async()=>{if(!input.files[0])return;try{await transcriptPanel.import(selected,backend,input.files[0]);await loadNotes();toast('Transcript attached. No transcription credits used.');}catch(error){showToastError(error.message);}};input.click();};
@@ -295,7 +382,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}" and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],.panel-bar,#resetLayout'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer,.pin'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});

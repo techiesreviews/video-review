@@ -41,7 +41,7 @@ derived word document. It never starts a transcription. `set_transcript` lets an
 timings through MCP; `get_transcript` reads them back. Browser backups include transcripts and removed
 review entries. Removing a video only archives its review entry; the recording is not deleted.
 
-The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments and answers), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name, and the old file is renamed) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
+The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments and answers), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `set_comment_labels`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name, and the old file is renamed) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
 
 [Try the test site](https://preview-video.techies.tools/) or read [how preview, release and rollback work](docs/preview.md).
 
@@ -122,7 +122,9 @@ anchors. Register a new entry only for a genuinely different video. Never replac
 
 ### Leave comments
 
-Commenting works like Loom: pause anywhere, type in **Leave a comment…** and press Enter. The comment is pinned to the exact frame under the playhead; the button shows where it will land (**Comment at 0:12**). Comments appear as markers on the scrubber and in the list on the right. Click either to jump back to that moment.
+Pause anywhere and type in **Leave a comment…**. The time chip shows the frame or range. Choose any labels you need and press Enter or **Send**. Click a timeline marker (**L** for Lex, **AI** for the agent) or its comment to jump back.
+
+Use **Labels** on a saved comment to change its labels. **All labels** lets you narrow the open or resolved list to Edit, Graphics, Important, Music or SFX. Older comments start with no labels.
 
 - C (or N): comment on the current frame.
 - Space / K: play or pause. Left / right, or comma / period: step one frame. J / L: move five seconds.
@@ -149,12 +151,13 @@ The agent gets these tools:
 | Tool | What it does |
 | --- | --- |
 | `list_videos` | Versions in the library with file paths, fps, duration and comment counts. |
-| `list_comments` | Open (or resolved, or all) comments with timecodes, frame numbers, original-source frames and reply threads. |
+| `list_comments` | Open (or resolved, or all) comments with labels, timecodes, frame numbers, original-source frames and reply threads. |
 | `get_comment` | One comment and its thread. |
 | `reply_to_comment` | Ask you a question or report progress; the comment stays open. |
 | `resolve_comment` | Mark a comment done with a short summary of what changed. |
 | `reopen_comment` | Reopen a resolved comment, optionally with a reason. |
-| `add_comment` | Flag a moment or range for you to check. |
+| `add_comment` | Flag a moment or range for you to check, with optional `labels`. |
+| `set_comment_labels` | Replace a comment’s `labels` by `commentId`. Send an empty list to clear them. |
 | `register_video` | Add a different video under a new id so you can review it. Renders of review fixes replace the reviewed file instead (the old file is renamed), so the comments stay on one video. |
 | `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`. |
 

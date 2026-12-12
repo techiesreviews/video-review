@@ -23,7 +23,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **struck-through words** — words that are cut in this review: they stay in the transcript, struck through and dim. Click one to bring just that word back. *Not:* deleted text, hidden words, removed words (in new screens). Known mismatch: the Delete and Restore tooltips still say "remove the selected words" and "deleted words"; change them when those tooltips are next touched.
 - **Removed in Resolve** — blocks of the original recording's words that are not in this version any more (missing speech, trimmed pauses). They use the original recording's clock. *Not:* deleted in Resolve, cut in Resolve.
 - **original** — the whole source recording, as opposed to the version being reviewed. *Not:* raw, master. `code:` `original`, `source`, `sourceSpans`. The edit bar shows "Original" with the time when the selected words are from the original recording.
-- **review file's clock** — the time as the version plays, which is not the original recording's time. Comments and pins use it. *Not:* timeline time, local time. `code:` review-file milliseconds (`startMs`, `endMs`), against source frames (`sourceStartFrame`).
+- **review file's clock** — the time as the version plays, which is not the original recording's time. Comments and markers use it. *Not:* timeline time, local time. `code:` review-file milliseconds (`startMs`, `endMs`), against source frames (`sourceStartFrame`).
 - **Follow playback** — keeps the playing word in the middle of the transcript. *Not:* auto-scroll, sync.
 
 ## Cuts
@@ -64,14 +64,16 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 - **listening view** — working by ear: the Video panel hidden, so the words get its room and grow with it. The **Panels** menu brings the picture back. *Not:* audio mode, transcript mode. `code:` `panels.isOnScreen('video')` is false.
 - **waveform** — the picture of the sound, built in the browser with **Build waveform**; it replaces the seek bar while on. Heights are for reading, not a loudness meter. *Not:* audio graph, spectrogram.
-- **handles** — the purple **Cut start** and orange **Cut end** on the waveform; drag them, or use the arrow keys, to set the cut by hand. *Not:* sliders, markers, pins (pins are comments).
+- **handles** — the purple **Cut start** and orange **Cut end** on the waveform; drag them, or use the arrow keys, to set the cut by hand. *Not:* sliders, markers (markers are comments).
 - **loudness** — how loud the sound is over time, measured once per video and used to place the cut edges on real pauses. *Not:* volume, level.
 
 ## Comments and the agent
 
 - **comment** — a note pinned to one frame or a range, with replies. It can be resolved or reopened. *Not:* annotation, ticket, issue. "Note" is allowed only for the edit bar's text (below). `code:` `comment`, `list_comments`.
 - **note** — the words typed for the agent in the edit bar (placeholder "Tell the agent what to change…"); Enter saves it as a comment. The edit bar's note and a plain comment are both comments in the list. `code:` `editRequest`.
-- **pin** — the marker of a comment on the seek bar. *Not:* flag, bookmark (flag is a different thing, below). `code:` `pins`.
+- **marker** — a comment on the timeline. L means Lex and AI means the agent. `code:` `pins`.
+- **Labels** — Edit, Graphics, Important, Music and SFX. Choose several while writing or change them on a comment. **All labels** filters the list. `code:` `labels`, `set_comment_labels`.
+- **Send** — save the comment at the moment or range shown on the time chip. Open the chip to change the time or choose **Ask agent**.
 - **Resolved / Open** — the two filters of the comment list. A comment is resolved when it is fixed; it can be reopened. *Not:* Done, Closed, Archived. `code:` `resolve_comment`, `reopen_comment`.
 - **Ask agent** / **For agent** — a comment written as a change request for the agent; the list marks it **For agent**. *Not:* prompt, task, ticket. `code:` `agentRequest` (type `change`, `instruction`, `quote`).
 - **agent** — the person's own AI, connected over MCP ("Connect agent"). The app never calls an AI itself. *Not:* assistant, bot, copilot. `code:` agent, `mcp_server.py`.

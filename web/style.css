@@ -70,7 +70,7 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
    gives up its close button for that, the Panels menu hides the panel too. */
 @media(pointer:coarse){
  .seam[data-dir=row]::after{inset-inline:-22px}.seam[data-dir=col]::after{inset-block:-4px -44px}
- .panel-tab,.panel-close,.big-play,.gate .primary,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,.comment-actions,.comment-main :is(button,textarea){z-index:3}
+ .panel-tab,.panel-close,.big-play,.gate .primary,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,#labelFilter,.comment-actions,.comment-main :is(button,textarea){z-index:3}
  .comment-actions,.comment-main :is(button,textarea){position:relative}
  .control-row>:has(.menu:not([hidden])){z-index:20}
  .sliding .panel[data-on]{z-index:0}.sliding .seam{pointer-events:none}
@@ -98,13 +98,16 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .track{position:relative;height:22px;flex:none;margin-top:6px}
 #seek{position:absolute;inset:auto 0 0;width:100%;margin:0;height:6px;accent-color:var(--accent);cursor:pointer}
 .pins{position:absolute;inset:0 0 9px;pointer-events:none}
-.pin{position:absolute;top:2px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--accent);border:2px solid var(--dark);pointer-events:auto;transition:transform .12s}
-.pin.range{height:6px;top:4px;margin-left:0;min-width:10px;border-radius:3px;border:0;background:rgba(122,117,255,.75)}
-.pin.done{background:#55555f}.pin.range.done{background:rgba(120,120,130,.6)}
-.pin:hover,.pin:focus-visible{transform:scale(1.25);z-index:2}.pin.range:hover{transform:scaleY(1.4)}
+.pin{position:absolute;inset-block-start:0;block-size:15px;inline-size:17px;inset-inline-start:clamp(0px,var(--at) - 8px,100% - 17px);pointer-events:auto;background:var(--accent);border-radius:4px;color:var(--surface)}
+.waveform-wrap .pins{inset-block-start:17px}
+.pin.range{inset-inline-start:min(var(--at),100% - 17px);min-inline-size:17px;background:linear-gradient(transparent 35%,var(--accent) 35% 65%,transparent 65%)}
+.pin.done{--accent:var(--muted)}
+.pin-author{display:grid;place-items:center;inline-size:17px;block-size:100%;border-radius:4px;font:700 10px/1 var(--mono);background:var(--accent)}
+.pin:focus-visible,.pin:active{z-index:2}
+@media(hover:hover) and (pointer:fine){.pin:hover{z-index:2}.pin:hover .pin-tip{display:block}}
 .pin-tip{display:none;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:260px;padding:7px 10px;border-radius:8px;background:#fff;color:var(--text);font-size:12px;line-height:1.4;text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:normal}
 .pin-tip b{color:var(--accent);font-weight:600;margin-right:3px}
-.pin:hover .pin-tip,.pin:focus-visible .pin-tip{display:block}.pin.range .pin-tip{left:0;transform:none}
+.pin:focus-visible .pin-tip{display:block}.pin.range .pin-tip{left:0;transform:none}
 .control-row{display:flex;align-items:center;gap:4px;flex:none}
 .ctl{height:34px;min-width:34px;display:grid;place-items:center;border-radius:8px;color:#ececf2}.ctl:hover{background:rgba(255,255,255,.1)}
 .ctl svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#play svg{fill:currentColor;stroke:none;width:20px;height:20px}
@@ -135,33 +138,47 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 
 /* Sidebar */
 .sidebar{display:flex;flex-direction:column;height:100%;overflow:auto}
-.composer{flex:none;margin:12px 12px 4px;border:1px solid var(--line);border-radius:22px;padding:8px 10px 8px 8px;transition:border-color .15s,box-shadow .15s,border-radius .15s}
-.composer.open,.composer:focus-within{border:2px solid var(--accent);padding:7px 9px 9px 7px;border-radius:14px;box-shadow:0 0 0 4px var(--accent-soft)}
-.composer-input{display:flex;gap:10px;align-items:flex-start}
+.composer{flex:none;margin-block:12px 4px;margin-inline:12px;border-radius:14px;padding:10px;background:var(--canvas)}
+.composer:focus-within{box-shadow:0 0 0 2px var(--accent)}
 .avatar{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:#ffe8d6;color:#c2622a;font-size:12px;font-weight:700}
 .avatar.ai{background:var(--accent-soft);color:var(--accent);font-size:10px}
-#noteText{flex:1;border:0;outline:0;resize:none;background:none;padding:3px 0;min-height:26px;line-height:1.45;font-size:14px}
-#noteText::placeholder{color:var(--faint)}
-.composer-tools{display:none;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px;padding-left:2px}
-.composer-tools>.spacer{margin-inline-start:-8px} /* no double gap around it, so the buttons fit on one line sooner */
-.composer.open .composer-tools,.composer:focus-within .composer-tools{display:flex}
-.stamp{height:28px;padding:0 9px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font:500 12px var(--mono)}.stamp:hover{background:#e4e2ff}
-#saveNote{height:34px;padding:0 15px;font-size:13px}
+#noteText{display:block;inline-size:100%;border:0;resize:none;background:none;padding:3px;min-block-size:26px;line-height:1.45;font-size:14px}
+#noteText:focus-visible{outline-color:transparent}
+#noteText::placeholder{color:var(--muted)}
+.composer-tools,.label-options{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block-start:8px}
+.stamp{min-block-size:30px;padding-inline:8px;border-radius:7px;background:var(--accent-soft);color:var(--accent-hover);font:500 12px var(--mono)}
+#saveNote{block-size:32px;padding-inline:14px;margin-inline-start:auto;font-size:13px}
+.composer:not(.open) .label-options{display:none}
+.label-options{gap:4px}
+.label-options button,#labelFilter{font-size:12px;font-weight:500;min-block-size:28px;padding-inline:6px;border-radius:6px;background:var(--canvas);color:var(--muted)}
+.label-options button[aria-pressed=true]{color:var(--surface);background:var(--accent-hover)}
+.label-options button[aria-pressed=true]::before{content:'✓ ';font-weight:700}
+.comment-labels{font-size:12px;font-weight:500;color:var(--accent-hover);margin-block-start:4px;overflow-wrap:anywhere}
+#labelFilter{border:0;cursor:pointer;margin-inline-end:auto;max-inline-size:100%}
+@media(hover:hover) and (pointer:fine){
+ .stamp:hover,.label-options button[aria-pressed=false]:hover,#labelFilter:hover{background:var(--accent-soft);color:var(--accent-hover)}
+}
+:is(.label-options button,#labelFilter,.stamp,#saveNote,.pin):active{opacity:.75}
+@media(pointer:coarse){
+ .label-options button,.stamp,#labelFilter,#saveNote,.comment-actions button{min-block-size:44px;min-inline-size:44px}
+ .sidebar .comment-actions{opacity:1}
+}
 .range-editor{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.range-editor[hidden]{display:none}
 .range-editor label{font-size:11px;color:var(--muted);font-weight:500}
 .range-editor input{display:block;width:100%;margin-top:4px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;font:12px var(--mono);background:var(--canvas)}
-.range-editor p{grid-column:1/3;margin:0;color:var(--faint);font-size:11px}
+.range-editor label{min-inline-size:0}
+.range-editor #askAgentNote{grid-column:1/-1;justify-self:end}
 #error{margin:8px 2px 0;color:#d03b3b;font-size:12px}#error:empty{display:none}
-.list-head{display:flex;flex:none;align-items:center;justify-content:space-between;padding:10px 12px 8px 16px;margin:0 0 0;border-bottom:1px solid var(--line)}
-.list-head h2{margin:0;font-size:16px;font-weight:600}
-.filters{display:flex;gap:2px;background:var(--canvas);border-radius:9px;padding:3px}
+.list-head{display:flex;flex:none;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 12px 8px 16px;margin:0 0 0;border-bottom:1px solid var(--line)}
+.list-head h2{margin:0;font-size:13px;font-weight:600}
+.filters{display:flex;flex-wrap:wrap;gap:2px;background:var(--canvas);border-radius:9px;padding:3px}
 .filters button{padding:4px 11px;border-radius:7px;font-size:12px;font-weight:500;color:var(--muted)}.filters button.active{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(20,20,40,.08)}
 .comments{flex:1 0 0;min-height:120px;overflow:auto;padding:8px 8px 24px}
 .comment{display:flex;gap:10px;padding:12px;border-radius:12px;position:relative;transition:background .15s}
 .comment:hover{background:#fafafc}.comment.active{background:var(--accent-soft)}.comment.flash{animation:flash .9s}
 @keyframes flash{0%,40%{background:#dcd9ff}}
 .comment-main{flex:1;min-width:0}
-.comment-meta{display:flex;align-items:center;gap:7px;min-height:26px;font-size:13px}
+.comment-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-height:26px;font-size:13px}
 .comment-meta b{font-weight:600}
 .ts{color:var(--accent);font-weight:600;font-size:13px}.ts:hover{text-decoration:underline}
 .ago{color:var(--faint);font-size:12px;flex:1}
@@ -170,7 +187,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .comment.done .resolve{color:#fff}.comment.done .resolve svg circle{fill:#2f9e63;stroke:#2f9e63}.comment.done .resolve:hover{background:none}
 .comment .text{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer}
 .comment.done .text{color:var(--muted)}
-.comment-actions{display:flex;gap:14px;margin-top:6px;opacity:0;transition:opacity .12s}
+.comment-actions{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;opacity:0;transition:opacity .12s}
 .comment:hover .comment-actions,.comment:focus-within .comment-actions{opacity:1}
 .reply{display:flex;gap:9px;margin-top:10px;padding-left:12px;border-left:2px solid var(--line)}
 .reply b{font-size:13px;font-weight:600}.reply p{margin:1px 0 0;font-size:13px;color:#3d3d48;white-space:pre-wrap;overflow-wrap:anywhere}
