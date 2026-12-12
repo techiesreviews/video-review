@@ -144,19 +144,22 @@ try{
   await page.goto(base);await page.waitForSelector('.transcript-word');
   await page.waitForFunction(()=>document.querySelector('video').readyState>=1&&!document.querySelector('#buildWaveform').disabled);
 
-  // The waveform's pixels at a time, on the whole video's view (Escape lets go of a selection, which zooms in on it).
+  // The waveform's pixels at a time, y px from the top or (a y below 0) above the middle line, on the whole video's view
+  // (Escape lets go of a selection, which zooms in on it).
   const pixels=async(ms,y,width)=>{
     await page.keyboard.press('Escape');
     return page.evaluate(([ms,y,width])=>{
       const canvas=document.querySelector('#waveformCanvas'),scale=canvas.width/canvas.clientWidth,start=Number(canvas.dataset.startMs),end=Number(canvas.dataset.endMs);
       if(start!==0||end<69000)throw new Error(`the waveform shows ${start}-${end} ms, not the whole video`);
       const x=Math.round((ms-start)/(end-start)*canvas.width);
-      return [...canvas.getContext('2d').getImageData(Math.max(0,x-(width>>1)),Math.round(y*scale),width,1).data];
+      // The middle line moves with the panel's height (draw in waveform-panel.js): read it from the height drawn now.
+      const middle=(canvas.height/scale-32)/2+15,row=y<0?middle+y:y;
+      return [...canvas.getContext('2d').getImageData(Math.max(0,x-(width>>1)),Math.round(row*scale),width,1).data];
     },[ms,y,width]);
   };
-  // Bars at a time: any pixel of a bar 5 px above the middle line (41 px), which silence (a 1 px bar) never reaches and
-  // a quarter of the loudest sound does.
-  const barAt=async ms=>(await pixels(ms,36,9)).some((value,i)=>i%4===3&&value>0);
+  // Bars at a time: any pixel of a bar 4 px above the middle line, which silence (a 1 px bar) never reaches and a
+  // quarter of the loudest sound does.
+  const barAt=async ms=>(await pixels(ms,-4,9)).some((value,i)=>i%4===3&&value>0);
 
   await page.evaluate(()=>{window.heldPauses=[];});
   await page.locator('#buildWaveform').click();
@@ -167,6 +170,16 @@ try{
   assert.ok(percent>20&&percent<40,`the first stretch is about 20 s of 70: "${first}"`);
   assert.equal(await barAt(9400),true,'bars at 9.4 s, in the part that is in');
   assert.equal(await barAt(45400),false,'no bars yet at 45.4 s');
+  // The same in the lowest panel and in a tall one: the middle line lies elsewhere in each.
+  const flex=value=>page.evaluate(value=>{document.querySelector('#waveformWrap').style.flex=value;},value);
+  const drawnAt=height=>page.waitForFunction(height=>document.querySelector('#waveformCanvas').height===height,height);
+  const usual=await page.evaluate(()=>document.querySelector('#waveformCanvas').height);
+  for(const height of [82,300]){
+    await flex(`0 0 ${height}px`);await drawnAt(height);
+    assert.equal(await barAt(9400),true,`bars at 9.4 s in a panel of ${height} px`);
+    assert.equal(await barAt(45400),false,`no bars yet at 45.4 s in a panel of ${height} px`);
+  }
+  await flex('');await drawnAt(usual);
 
   // A Delete now: in the part that is in, the cut goes by the sound; past it, by the word times, as with no loudness.
   const transcript={words};
