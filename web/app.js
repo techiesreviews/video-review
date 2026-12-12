@@ -247,9 +247,11 @@ function showToastError(text){toast(text);$('#toast').classList.add('error');}
 // Video versions. In the browser the file comes from the reviewer's disk; the gate asks for it when needed.
 function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo(newestVideos(videos)[0].id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration or words.
-function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&v.durationMs!==active.durationMs;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(v&&backend.wordsVersion(v)!==wordsShown)showWords();}
-let wordsShown=null;
+function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&v.durationMs!==active.durationMs;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
+let wordsShown=null,refreshingWords=false;
 function showWords(){wordsShown=backend.wordsVersion(active);return transcriptPanel.load(active,backend);}
+// Words that changed elsewhere come in quietly. While the panel is in use it keeps its words, and the next sync tries again.
+async function refreshWords(){if(refreshingWords)return;refreshingWords=true;const words=backend.wordsVersion(active);try{if(await transcriptPanel.refresh(active))wordsShown=words;}catch{}finally{refreshingWords=false;}}
 // The open video's versions, newest first. A video with one version has no list.
 let versionsShown='';
 function renderVersions(){const list=active?versionsOf(videos,active.id):[],rows=list.map(v=>({id:v.id,name:`Version ${versionNumber(videos,v)}`,length:short(v.durationMs)})),shown=JSON.stringify([active?.id,rows]);if(shown===versionsShown)return;versionsShown=shown;
