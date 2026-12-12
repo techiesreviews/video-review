@@ -251,6 +251,10 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 /* On a phone the agent button is its icon, with the dot in its corner; the words stay for screen readers. */
 @media(max-width:650px){#agentBtn{position:relative;width:32px;padding:0;justify-content:center}#agentBtn svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#agentBtn .dot{position:absolute;inset-block-start:4px;inset-inline-end:4px}
 #agentLabel{position:absolute;width:1px;height:1px;overflow:clip;clip-path:inset(50%);white-space:nowrap}}
+/* On the smallest phones Leave demo is its icon too, so the video's name and a preview label keep their room. */
+#leaveDemo svg{display:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:380px){#leaveDemo{width:32px;padding:0;justify-content:center}#leaveDemo svg{display:block}
+#leaveDemo span{position:absolute;width:1px;height:1px;overflow:clip;clip-path:inset(50%)}}
 
 /* The player asks for the file when the browser does not have it (yet) */
 .gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(6px,var(--h,400px)*.04,18px);padding:clamp(8px,var(--h,400px)*.08,32px) clamp(8px,min(var(--h,400px)*.08,var(--w,400px)*.08 - 12px),32px);text-align:center;color:#ececf2;background:radial-gradient(circle at 50% 40%,#1d1c2b,#0c0c0f 70%)}
@@ -258,13 +262,11 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 /* In a low Video panel the message scrolls and the button stays whole, beside it where that leaves more to read. */
 @container(max-height:150px) and (min-width:360px){.gate{flex-direction:row;gap:16px}.gate-text{max-height:100%;text-align:start}}
 .gate-text{min-height:0;max-width:100%;overflow:auto;overflow-wrap:anywhere}
-.gate strong{display:block;font-size:clamp(15px,var(--h,400px)*.1,20px);font-weight:600;line-height:1.25}
-.gate p{margin:10px auto 0;max-width:440px;color:#a9a9b8;font-size:14px}
+.gate strong{display:block;font-size:clamp(15px,var(--h,400px)*.09,20px);font-weight:600;line-height:1.25}
+.gate p{margin:clamp(4px,var(--h,400px)*.03,10px) auto 0;max-width:440px;color:#a9a9b8;font-size:14px}
 .gate-actions{flex:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:100%}
 .gate :is(.primary,.ghost){height:44px;padding:0 22px;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .gate .ghost{border:0;color:inherit;background:rgba(255,255,255,.1)}.gate .ghost:hover{background:rgba(255,255,255,.16)}
-/* A low Video panel has room for one button. The demo is in the More menu too. */
-@container(max-height:200px){.gate .ghost{display:none}}
 @container(max-width:360px){.gate :is(.primary,.ghost){padding:0 14px}}
 
 /* Add a video */

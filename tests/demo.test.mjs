@@ -57,3 +57,7 @@ test('the demo works when the browser keeps nothing',async()=>{
   const blocked={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}};
   for(const storage of [null,blocked]){const backend=demoBackend(storage);await backend.apply(note);assert.equal(backend.comments().at(-1).text,note.text);}
 });
+
+test('a note never waits for an agent',async()=>{
+  assert.equal(await demoBackend(tab()).agentConnected(),'demo');
+});

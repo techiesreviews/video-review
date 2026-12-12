@@ -4,7 +4,7 @@ import {searchLibrary,storeTranscript} from './transcript-core.js';
 
 // The address decides: with ?demo the page never opens the real library or the link to agents (docs/adr/0010-the-demo.md).
 export const inDemo=new URLSearchParams(globalThis.location?.search).has('demo');
-/** Where the page keeps its settings. The demo's last as long as its tab and never reach the real ones. */
+/** Where the page keeps its settings. The demo's last as long as its tab and never reach the real ones. Only the demo uses sessionStorage, so starting again empties all of it. */
 export const pageStorage=()=>inDemo?sessionStorage:localStorage;
 
 const KEY='techies-review-demo',SEED=JSON.stringify(DEMO);
@@ -30,7 +30,8 @@ export function demoBackend(storage){
   const state=keptState(storage)??freshState();
   const save=()=>{try{storage.setItem(KEY,JSON.stringify({seed:SEED,state}));}catch{}}; // blocked storage: the demo starts fresh next time
   return {
-    mode:'demo',agentConnected:false,
+    mode:'demo',
+    async agentConnected(){return 'demo';}, // a note here waits for no agent
     async load(){},
     videos:()=>state.videos,
     comments:()=>state.comments,

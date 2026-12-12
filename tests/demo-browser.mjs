@@ -43,10 +43,20 @@ try{
     await page.goto(base);await page.locator('#gateDemo').waitFor();
     assert.equal(await page.locator('#gateDemo').innerText(),'Try the demo');
     for(const id of ['#leaveDemo','#restartDemo'])assert.equal(await page.locator(id).isVisible(),false,`${id} is for the demo only.`);
-    const inside=await page.locator('#gate').boundingBox();
-    for(const id of ['#gateBtn','#gateDemo']){const box=await page.locator(id).boundingBox();assert.equal(box.height,44);assert.ok(box.x>=inside.x&&box.x+box.width<=inside.x+inside.width&&box.y+box.height<=inside.y+inside.height,`${id} is whole at ${width}.`);}
+    // Both choices are whole and can be pressed, with room to read the question.
+    const choices=async where=>{
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(Promise.all(document.querySelector('#dock').getAnimations({subtree:true}).map(motion=>motion.finished.catch(()=>{}))))))));
+      const inside=await page.locator('#gate').boundingBox(),boxes=[];
+      for(const id of ['#gateBtn','#gateDemo']){const button=page.locator(id),box=await button.boundingBox();assert.ok(box,`${id} shows ${where}.`);assert.equal(box.height,44);assert.ok(box.x>=inside.x&&box.x+box.width<=inside.x+inside.width&&box.y>=inside.y&&box.y+box.height<=inside.y+inside.height,`${id} is whole ${where}.`);await button.click({trial:true});boxes.push(box);}
+      assert.equal(boxes[0].y,boxes[1].y,`Side by side ${where}.`);
+      const text=await page.locator('.gate-text').boundingBox();assert.ok(text.height>=44&&text.width>=140,`The question can be read ${where}: ${JSON.stringify(text)}`);
+    };
+    await choices(`at ${width}`);
     await shot('start');
-    if(phone){await page.setViewportSize({width:320,height:844});const [pick,demo]=await Promise.all(['#gateBtn','#gateDemo'].map(id=>page.locator(id).boundingBox()));assert.equal(pick.y,demo.y,'Side by side on the smallest phone.');await shot('start-320');await page.setViewportSize({width,height:844});}
+    if(phone){
+      for(const [w,h] of [[320,844],[844,390],[568,320]]){await page.setViewportSize({width:w,height:h});await choices(`at ${w} by ${h}`);if(w===844)assert.ok(await page.locator('.gate-text').evaluate(text=>text.clientHeight>=text.scrollHeight),'The whole question is in sight on a phone held sideways.');await shot(`start-${w}x${h}`);}
+      await page.setViewportSize({width,height:844});
+    }
     await page.evaluate(()=>localStorage.setItem('techies-review-cuts','off'));
     const before=await real();asked.length=sockets.length=0;
 
@@ -87,6 +97,11 @@ try{
     await show('text');
     assert.equal(await page.locator('.transcript-word').count(),DEMO.transcript.words.length);
     await shot('transcript');
+    // A note on chosen words says where it went, and waits for no agent.
+    await page.locator('.transcript-word').nth(3).click();await page.locator('#transcriptNote').fill('A note on one word');await page.locator('#transcriptNote').press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#barStatus').textContent);
+    assert.equal(await page.locator('#barStatus').innerText(),'Your note is saved in this demo.');await shot('note');
+    await page.keyboard.press('Escape');
     await page.locator('#libraryBtn').click();await page.locator('#librarySearch').fill('bounces twice');
     await page.locator('.library-snippet',{hasText:'bounces twice'}).waitFor();
     for(const selector of ['.library-remove','.library-footer'])assert.equal(await page.locator(selector).filter({visible:true}).count(),0,`${selector} has no use in the demo.`);
@@ -116,6 +131,12 @@ try{
     await more('#openDemo');await ready();assert.equal(await page.locator('body').getAttribute('data-mode'),'demo','The More menu opens it too.');
     assert.deepEqual(errors,[]);
     await context.close();
+
+    // A first visit straight to the demo does not even make the real library in this browser.
+    const first=await browser.newContext({viewport:{width,height:844}}),direct=await first.newPage();
+    await direct.goto(base+'/?demo');await direct.locator('.transcript-word').first().waitFor({state:'attached'});
+    assert.deepEqual(await direct.evaluate(async()=>(await indexedDB.databases()).map(db=>db.name)),[]);
+    await first.close();
     console.log(`PASS the demo, ${mode==='local'?'on this computer':'hosted'}, at ${width}`);
   }
 }finally{await browser?.close();server.kill();await rm(temp,{recursive:true,force:true});}

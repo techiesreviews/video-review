@@ -25,16 +25,7 @@ try {
         window.names = [text.match(/http (video-review-\w+)/)[1], text.match(/mcp_servers\.(\w+)/)[1]];
       };
     });
-    await page.goto('https://' + host);
-    await page.getByRole('button', {name:'Connect agent'}).waitFor();
-    assert.equal(await page.locator('.preview-version').count(), Number(preview));
-    if (preview) {
-      // The fullest top bar: every button shown, a long title and a long version name.
-      await page.evaluate(() => {
-        for (const button of document.querySelectorAll('.header-actions > button, .header-actions > .menu-wrap > button')) button.hidden = false;
-        document.querySelector('#videoTitle').textContent = 'A long video title '.repeat(30);
-        Object.assign(document.querySelector('#libraryLabel'), {textContent:'A long version name', hidden:false});
-      });
+    const fits = async name => {
       for (const width of [320, 375, 390, 650, 651, 780, 781, 900, 1280]) {
         await page.setViewportSize({width, height:800});
         const problems = await page.evaluate(() => {
@@ -48,19 +39,37 @@ try {
             .filter(element => element.checkVisibility({visibilityProperty:true}) && overlaps(box(element)))
             .map(element => 'label covers ' + (element.id || element.className));
           if (label.top < header.top || label.bottom > header.bottom) found.push('label leaves the top bar');
-          for (const button of document.querySelectorAll('header button')) {
+          for (const button of document.querySelectorAll('header button, header #leaveDemo')) {
             const edge = box(button);
             if (edge.width && !button.closest('#libraryMenu') && (edge.top < header.top || edge.bottom > header.bottom || edge.right > innerWidth)) found.push(button.id + ' leaves the top bar');
           }
           return found;
         });
-        assert.deepEqual(problems, [], 'Top bar at ' + width);
+        assert.deepEqual(problems, [], name + ' at ' + width);
       }
+    };
+    await page.goto('https://' + host);
+    await page.getByRole('button', {name:'Connect agent'}).waitFor();
+    assert.equal(await page.locator('.preview-version').count(), Number(preview));
+    if (preview) {
+      // The fullest top bar: every button shown, a long title and a long version name.
+      await page.evaluate(() => {
+        for (const button of document.querySelectorAll('.header-actions > button, .header-actions > .menu-wrap > button')) button.hidden = false;
+        document.querySelector('#videoTitle').textContent = 'A long video title '.repeat(30);
+        Object.assign(document.querySelector('#libraryLabel'), {textContent:'A long version name', hidden:false});
+      });
+      await fits('Top bar');
     }
     await page.locator('#agentBtn').click();
     await page.waitForFunction(() => window.names);
     assert.deepEqual(await page.evaluate(() => window.names), preview ?
       ['video-review-preview','video_review_preview'] : ['video-review-web','video_review_web']);
+    if (preview) {
+      await page.goto('https://' + host + '/?demo');
+      await page.getByRole('link', {name:'Leave demo'}).waitFor();
+      await page.evaluate(() => { document.querySelector('#videoTitle').textContent = 'A long video title '.repeat(30); });
+      await fits('Top bar of the demo');
+    }
     await page.close();
   }
   console.log('Header fits and agent names stay separate.');
