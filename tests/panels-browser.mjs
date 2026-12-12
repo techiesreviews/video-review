@@ -274,28 +274,46 @@ try{
   await middle.unroute('**/api/videos');await middle.reload();await ready(middle);
   assert.deepEqual(await onScreen(middle),['timeline','text'],'The video is still hidden afterwards.');
   await middle.locator('#resetLayout').click();
-  // A panel moved onto the question comes in front of it, with the mouse and with the keyboard.
-  for(const move of [()=>drag(middle,'comments','video',.5,.5),async()=>{await middle.locator(tab('comments')).focus();await middle.keyboard.press('Shift+ArrowLeft');}]){
-    await menu('Video');await middle.route('**/api/videos',route=>route.fulfill({json:[]}));await middle.reload();await middle.waitForFunction(()=>!document.querySelector('#gate').hidden);
-    assert.deepEqual(await onScreen(middle),['video','timeline','text','comments']);await move();
-    assert.deepEqual(await onScreen(middle),['timeline','text','comments'],'The moved panel is in front of the question.');
-    assert.equal(await middle.locator(tab('comments')).getAttribute('aria-selected'),'true');
-    await middle.unroute('**/api/videos');await middle.reload();await ready(middle);
-    assert.deepEqual(await onScreen(middle),['timeline','text','comments'],'The video is still hidden after the move.');
-    assert.deepEqual((await saved()).wide.hidden,['video']);await middle.locator('#resetLayout').click();
+  // Listening view, and the browser asks to open the saved recording again. A panel moved onto that question comes in front
+  // of it, with the mouse and with the keyboard, and opening the recording leaves the video hidden.
+  for(const move of [page=>drag(page,'comments','video',.5,.5),async page=>{await page.locator(tab('comments')).focus();await page.keyboard.press('Shift+ArrowLeft');}]){
+    const context=await browser.newContext({viewport:{width:1200,height:800}}),again=await context.newPage();again.on('pageerror',error=>errors.push(error.message));
+    await again.addInitScript(()=>{delete window.showOpenFilePicker;});
+    await again.route('**/api/local',route=>route.fulfill({status:404})); // as on the hosted page: the recording is known, its file is not
+    const asks=title=>again.waitForFunction(text=>!document.querySelector('#gate').hidden&&document.querySelector('#gateTitle').textContent===text,title);
+    await again.goto(base);await asks('Review a video from your computer');
+    await again.evaluate(state=>new Promise((done,fail)=>{const request=indexedDB.open('video-review',1);request.onerror=fail;request.onsuccess=()=>{const write=request.result.transaction('kv','readwrite');write.objectStore('kv').put(state,'state');write.oncomplete=done;write.onerror=fail;};}),
+      {videos:[{id:'panels',title:'Panels test',label:'Panels test · panels.mp4',fileName:'panels.mp4',fps:30,durationMs}],comments:[],appliedOps:[],transcripts:{panels:{words,cuts:[],revision:'synthetic-panels'}}});
+    await again.locator('#panelsBtn').click();await again.locator('#panelsMenu button',{hasText:'Video'}).click();
+    await again.reload();await asks('Open the video');
+    assert.deepEqual(await onScreen(again),['video','timeline','text','comments'],'The question is on screen.');
+    await move(again);
+    assert.deepEqual(await onScreen(again),['timeline','text','comments'],'The moved panel is in front of the question.');
+    assert.equal(await again.locator(tab('comments')).getAttribute('aria-selected'),'true');
+    await again.locator('#libraryBtn').click();await again.locator('.library-open').click();await asks('Open the video');
+    const [chooser]=await Promise.all([again.waitForEvent('filechooser'),again.locator('#gateBtn').click()]);await chooser.setFiles(media);
+    await ready(again);assert.equal(await again.locator('#gate').isVisible(),false);
+    assert.deepEqual(await onScreen(again),['timeline','text','comments'],'The video is hidden again once the recording is open.');
+    assert.deepEqual(await again.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')).wide.hidden),['video']);
+    await context.close();
   }
-  // Two versions with one title: the library marks the open one, also where the top bar has no room for its name.
+  // Two versions with one long title: the library marks the open one and shows the end of both names, also on the smallest phone.
   {const twins=await (await browser.newContext({viewport:{width:320,height:568}})).newPage();twins.on('pageerror',error=>errors.push(error.message));
-    const version=(id,label)=>({id,title:'Panels test',label,path:media,fps:30,durationMs});
-    await twins.route('**/api/videos',route=>route.fulfill({json:[version('panels','cut v2'),version('panels-3','cut v3')]}));
-    await twins.route('**/api/library/search*',route=>route.fulfill({json:[version('panels','cut v2'),version('panels-3','cut v3')]}));
+    const title='A calm walkthrough of every setting in the new version',names=['v2.mp4','v3.mp4'];
+    const versions=names.map((name,at)=>({id:at?'panels-3':'panels',title,label:`${title} · ${name}`,path:media,fps:30,durationMs}));
+    await twins.route('**/api/videos',route=>route.fulfill({json:versions}));
+    await twins.route('**/api/library/search*',route=>route.fulfill({json:versions}));
     await twins.goto(base);await ready(twins);
-    const marked=twins.locator('.library-open[aria-current=true] small');
-    for(const label of ['cut v3','cut v2']){
-      await twins.locator('#libraryBtn').click();await twins.locator('.library-open',{hasText:label}).click();
+    for(const name of ['v3.mp4','v2.mp4']){
+      await twins.locator('#libraryBtn').click();await twins.locator('.library-open',{hasText:name}).click();
       await twins.locator('#libraryBtn').click();await twins.locator('.library-open').nth(1).waitFor();
       // In one step: the list is drawn again when it opens.
-      assert.deepEqual(await marked.evaluateAll(list=>list.map(node=>[getComputedStyle(node,'::before').content.includes('✓'),node.innerText])),[[true,label]]);
+      const rows=await twins.locator('.library-open').evaluateAll(list=>list.map(row=>{
+        const label=row.querySelector('small'),text=label.firstChild,end=document.createRange();end.setStart(text,text.length-6);end.setEnd(text,text.length);
+        const last=end.getBoundingClientRect(),at=document.elementFromPoint(last.x+last.width/2,last.y+last.height/2),box=label.getBoundingClientRect();
+        return {name:end.toString(),open:row.getAttribute('aria-current')==='true'&&getComputedStyle(label,'::before').content.includes('✓'),whole:at===label&&last.width>0&&last.x>=box.x&&last.right<=box.right+.5&&last.bottom<=box.bottom+.5};
+      }));
+      assert.deepEqual(rows,names.map(each=>({name:each,open:each===name,whole:true})));
       await twins.keyboard.press('Escape');
     }
     await twins.close();}
