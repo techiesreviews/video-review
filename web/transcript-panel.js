@@ -39,7 +39,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   if(![250,450,650,1000].includes(pauseThreshold))pauseThreshold=450;
   $('#pauseThreshold').value=String(pauseThreshold);
   function centre(node){if(!node||node.hidden||dragAnchor!=null)return;const rect=node.getBoundingClientRect(),area=body.getBoundingClientRect();body.scrollTop+=rect.top+rect.height/2-area.top-body.clientHeight/2;}
-  function reflow(){const follow=$('#followTranscript').checked;body.classList.toggle('follow-centred',follow);const line=parseFloat(getComputedStyle(body).lineHeight)||32;const panel=$('#transcriptPanel'),siblings=[...panel.children].filter(n=>n!==body&&!n.hidden&&!['absolute','fixed'].includes(getComputedStyle(n).position));const available=Math.max(0,panel.clientHeight-siblings.reduce((sum,n)=>sum+n.getBoundingClientRect().height,0)-2);const pad=Math.max(0,(available-line)/2);body.style.setProperty('--reading-pad',pad+'px');if(follow)centre(currentNode);waveform.reflow();placeBar();}
+  function reflow(){const follow=$('#followTranscript').checked;body.classList.toggle('follow-centred',follow);const line=parseFloat(getComputedStyle(body).lineHeight)||32;const panel=$('#transcriptPanel'),siblings=[...panel.children].filter(n=>n!==body&&!n.hidden&&!['absolute','fixed'].includes(getComputedStyle(n).position));const available=Math.max(parseFloat(getComputedStyle(body).minHeight)||0,panel.clientHeight-siblings.reduce((sum,n)=>sum+n.getBoundingClientRect().height,0)-2);const pad=Math.max(0,(available-line)/2);body.style.setProperty('--reading-pad',pad+'px');if(follow)centre(currentNode);waveform.reflow();placeBar();}
   new ResizeObserver(reflow).observe(body);
   const readingLayout=new ResizeObserver(reflow);for(const node of [$('#transcriptPanel'),$('#waveformPanel'),$('.transcript-tools'),$('#cutPreviewBar')])readingLayout.observe(node);
   $('#followTranscript').onchange=reflow;
@@ -48,7 +48,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function placeBar(){
     if(bar.hidden)return;
     const nodes=[...body.querySelectorAll('.selected')].filter(n=>n.getClientRects().length),anchors=nodes.length?nodes:barTarget?.isConnected?[barTarget]:[];
-    const area=body.getBoundingClientRect(),v=window.visualViewport,seenEnd=v?v.offsetTop+v.height:innerHeight,top=Math.max(area.top,v?.offsetTop||0),end=Math.min(area.bottom,seenEnd);
+    const area=body.getBoundingClientRect(),v=window.visualViewport,seenEnd=v?v.offsetTop+v.height:innerHeight,top=Math.max(area.top,v?.offsetTop||0),end=Math.min(area.bottom,$('#transcriptPanel').getBoundingClientRect().bottom,seenEnd);
     const rects=anchors.map(n=>n.getBoundingClientRect()),first=rects[0]||{top:end,bottom:end,left:area.left,right:area.left},last=rects.at(-1)||first,w=bar.offsetWidth;
     // Lined up within the transcript; on a phone the bar is as wide as the screen, so the screen is its room.
     const inArea=w<=area.width-16,left=inArea?area.left:0,shift=r=>({top:r.top,bottom:r.bottom,left:r.left-left,right:r.right-left});
@@ -56,7 +56,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     bar.style.setProperty('--bar-x',left+x+'px');bar.style.setProperty('--bar-y',y+'px');
   }
   function placeSoon(){if(placeFrame==null)placeFrame=requestAnimationFrame(()=>{placeFrame=null;placeBar();});}
-  body.addEventListener('scroll',placeSoon,{passive:true});addEventListener('resize',placeSoon);window.visualViewport?.addEventListener('resize',placeSoon);window.visualViewport?.addEventListener('scroll',placeSoon);
+  for(const node of [body,$('#transcriptPanel')])node.addEventListener('scroll',placeSoon,{passive:true});addEventListener('resize',placeSoon);window.visualViewport?.addEventListener('resize',placeSoon);window.visualViewport?.addEventListener('scroll',placeSoon);
   new ResizeObserver(placeSoon).observe(bar);
   // A word under "Removed in Resolve" has no note box, so a waiting note stays for the next selection that has one.
   function showBar(target=null){barTarget=target;bar.hidden=false;notice();if(carriedNote&&editing.selection?.kind!=='source'){noteBox.value=carriedNote;carriedNote='';ghostState();}primaryState();placeBar();}
@@ -440,7 +440,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const parsed=normalizeTranscript(JSON.parse(await file.text()),v.durationMs,v.fps);await backend.saveTranscript(v,parsed);if(videoId===v.id)await this.load(v,backend);
     },
     tick,
-    reflow,
+    reflow,placeBar,
     reset:clear,
     focusAt,
     removals,

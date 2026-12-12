@@ -15,15 +15,18 @@ const setBox=(element,{x,y,w,h})=>Object.assign(element.style,{left:`${x}px`,top
 
 /**
  * `dock` holds one .panel[data-panel] per panel, each with a .panel-body. `menu` and `reset` are the two controls in the
- * top bar, `menuButton` opens the menu. `onChange` runs after every draw; `leaveTheater` turns the theater setting off.
+ * top bar, `menuButton` opens the menu. `onChange` runs after every draw, `onMove` on every frame until the panels stand
+ * still again; `leaveTheater` turns the theater setting off.
  */
-export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveTheater}) {
+export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove,leaveTheater}) {
   const narrow=matchMedia('(max-width:820px)'),layouts=readLayouts(storage);
   const panels={},seams=[];
-  let drawn=null,theater=false,needed=null,stopDrag=null;
+  let drawn=null,theater=false,needed=null,stopDrag=null,moving=null;
+  let leaving=false; // full screen takes a moment to close; the panels already show, so one can take the focus
   const mode=()=>narrow.matches?'narrow':'wide';
   const layout=()=>{const own=layouts[mode()];return needed&&!shown(own).includes(needed)?show(own,needed):own;};
-  const focused=()=>document.fullscreenElement===dock||theater&&!narrow.matches;
+  const fullScreen=()=>document.fullscreenElement===dock&&!leaving;
+  const focused=()=>fullScreen()||theater&&!narrow.matches;
   const onScreen=()=>focused()?FOCUS:shown(layout());
   const listed=()=>focused()?FOCUS:visible(layout());
 
@@ -48,7 +51,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveT
     draw({still});
   }
   function leaveFocus() {
-    if(document.fullscreenElement===dock)document.exitFullscreen();
+    if(fullScreen()){leaving=true;document.exitFullscreen().catch(()=>{leaving=false;draw();});}
     if(theater)leaveTheater();
   }
 
@@ -104,6 +107,11 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveT
     drawMenu();
     reset.disabled=!focus&&same(own,FIRST[mode()]);
     onChange();
+    moving??=requestAnimationFrame(trackMove);
+  }
+  function trackMove() {
+    moving=null;onMove();
+    if(dock.getAnimations({subtree:true}).some(({effect})=>effect.target.classList.contains('panel')))moving=requestAnimationFrame(trackMove);
   }
 
   // ---- the Panels menu ----
@@ -131,13 +139,15 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveT
   reset.onclick=()=>change(FIRST[mode()]);
 
   // ---- dragging ----
-  /** Follow one pointer until it lets go. `end(true)` is a normal release, `end(false)` a cancelled one. */
+  /** Follow one pointer until it lets go. `end(true)` is a normal release, `end(false)` a cancelled one: also when the
+      window crossed the phone width, because the drag belongs to the layout it started in. */
   function follow(event,move,end) {
     stopDrag?.(false);
+    const began=mode();
     const stop=done=>{
       stopDrag=null;controller.abort();end(done);
     },controller=new AbortController(),options={signal:controller.signal};
-    const mine=handler=>next=>{if(next.pointerId===event.pointerId)handler(next);};
+    const mine=handler=>next=>{if(next.pointerId===event.pointerId)began===mode()?handler(next):stop(false);};
     stopDrag=stop;
     document.addEventListener('pointermove',mine(move),options);
     document.addEventListener('pointerup',mine(()=>stop(true)),options);
@@ -170,12 +180,13 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveT
     });
   }
   function dragSeam(event,seam) {
-    const from=layout(),line=drawn.seams[seams.indexOf(seam)],row=line.dir==='row';
+    const own=mode(),from=layout(),line=drawn.seams[seams.indexOf(seam)],row=line.dir==='row';
     seam.classList.add('held');document.body.dataset.resizing=line.dir;
     const move=next=>change(resize(from,line,row?next.clientX-event.clientX:next.clientY-event.clientY),{still:true,keep:false});
     follow(event,move,done=>{
       seam.classList.remove('held');delete document.body.dataset.resizing;
-      change(done?layouts[mode()]:from,{still:true});
+      if(done)return change(layouts[own],{still:true});
+      layouts[own]=from;saveLayouts(storage,layouts);draw({still:true});
     });
   }
   dock.addEventListener('pointerdown',event=>{
@@ -218,7 +229,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,leaveT
 
   const redraw=()=>{stopDrag?.(false);draw({still:true});};
   narrow.addEventListener('change',redraw);
-  document.addEventListener('fullscreenchange',redraw);
+  document.addEventListener('fullscreenchange',()=>{leaving=false;redraw();});
   new ResizeObserver(()=>draw({still:true})).observe(dock);
 
   return {
