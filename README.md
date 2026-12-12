@@ -112,7 +112,7 @@ Each entry describes one exact video version:
 - `title` and `label`: the display name and version label.
 - `path`: an absolute path to a local video; Windows JSON paths need escaped backslashes, or use forward slashes.
 - `fps` and `durationMs`: frame rate and duration in milliseconds.
-- `fingerprint`: a version identity or content hash that travels with exported comments.
+- `fingerprint`: the file's SHA-256 hash, or a name of your own for this version. It travels with exported comments. `open_video` with a new duration or `keepRanges` replaces a name with the hash. Leave it out and the app fills in the hash, which also finds a renamed file more reliably.
 - `versionOf` and `version`: only on an older version, the ID of its video and its number. The app writes them when a new render comes in.
 - `keepRanges`: retained `[startFrame, endFrame)` ranges from the original source, in edited playback order. For an uncut 60-second video at 30 fps, use `[[0, 1800]]`.
 
@@ -123,8 +123,8 @@ anchors. Register a new entry only for a genuinely different video. Never replac
 
 The render before it stays in the video's **Versions** list, with its transcript, its preview cuts and the comments marked done on it.
 When the length or cuts changed, send the new render's own transcript with `set_transcript` after `open_video`.
-The app finds its renamed file by fingerprint in the same folder, so keep it there, or pass its new place to
-`open_video` as `previousPath`.
+The app finds its renamed file in the same folder, by its hash or else by its size and time, so keep it there,
+or pass its new place to `open_video` as `previousPath`.
 
 ### Leave comments
 

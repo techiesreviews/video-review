@@ -209,6 +209,84 @@ try{
       assert.deepEqual(app.errors,[]);await app.context.close();
     }
     console.log('PASS the bar keeps room for a long name from 320 pixels up, with an agent connected');
+
+    const said=(state,id)=>(state.transcripts[id]?.words||[]).map(w=>w.text).join(' ');
+    const words=(text,endMs=700)=>({revision:text,fps:entry.fps,words:[{id:'N1',text,startMs:0,endMs}]});
+    const render8={durationMs:8000,keepRanges:entry.keepRanges};
+    const backup=async(page,name)=>{await page.locator('#moreBtn').click();const download=page.waitForEvent('download');await page.locator('#backupBtn').click();const path=join(data,name);await (await download).saveAs(path);return path;};
+    const opened=async path=>{const fresh=await browserApp(size,{empty:true});await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await fresh.page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent.startsWith('Version'));return fresh;};
+    const forget=(page,...keys)=>page.evaluate(keys=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of keys)tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}),keys);
+    const change=(page,id,keys)=>page.evaluate(({id,keys})=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite'),store=tx.objectStore('kv'),get=store.get('state');get.onsuccess=()=>{const state=get.result,v=state.videos.find(x=>x.id===id);for(const key of keys)delete v[key];store.put(state,'state');};tx.oncomplete=()=>{open.result.close();done();};};}),{id,keys});
+    const choose=async(page,name)=>{await page.evaluate(name=>{window.pick=name;},name);await page.locator('#moreBtn').click();await page.locator('#otherFile').click();};
+
+    for(const wordsFirst of [false,true]){// Two renders that look the same and a shorter one, all announced before the file was opened.
+      const app=await begin({words:{...transcript,draftEdits:[cut]}}),{page}=app;await app.locked();
+      const announce=async steps=>{for(const step of wordsFirst?steps.reverse():steps)await app.op(step);};
+      await app.put('edit.wav',other);
+      await announce([{action:'open-video',videoId:'demo',render:render8},{action:'set-transcript',videoId:'demo',transcript:{...words('Second'),keepRanges:entry.keepRanges}}]);
+      let state=await app.state();assert.equal(state.videos.length,1);assert.equal(said(state,'demo'),'Welcome back','the version under review keeps its words');
+      assert.deepEqual(state.transcripts.demo.draftEdits.map(e=>e.id),['cut-1'],'and its cuts');
+      await app.put('edit.wav',third);
+      // A transcript of another length has to come after its render; the app refuses it otherwise.
+      for(const step of [{action:'open-video',videoId:'demo',render},{action:'set-transcript',videoId:'demo',transcript:{...words('Third'),keepRanges:render.keepRanges}}])await app.op(step);
+      await page.locator('#gateBtn').click();await length(page,6);state=await app.state();
+      const say=`${wordsFirst?'transcript':'render'} first`;
+      assert.deepEqual(state.videos.map(v=>[v.id,v.durationMs,said(state,v.id)]),[['demo',6000,'Third'],['demo.v1',8000,'Welcome back'],['demo.v2',8000,'Second']],say);
+      assert.deepEqual(state.transcripts['demo.v1'].draftEdits.map(e=>e.id),['cut-1'],say);assert.deepEqual(state.transcripts['demo.v2'].draftEdits||[],[],say);
+      assert.deepEqual([on(state,'demo'),on(state,'demo.v1'),on(state,'demo.v2')],[['open-late'],['done-early'],[]],say);
+      assert.deepEqual(app.errors,[]);await app.context.close();
+    }
+    console.log('PASS three renders announced before the file was opened each keep their own words and cuts');
+
+    {// The reviewer chooses the old file while a render that looks the same waits, and then the right one.
+      const app=await begin({words:{...transcript,draftEdits:[cut]}}),{page}=app;page.on('dialog',d=>d.accept()); // "You picked edit-v1.wav … Use it anyway?"
+      await app.locked();await app.put('edit-v1.wav',first);await app.put('edit.wav',other);
+      await app.op({action:'open-video',videoId:'demo',render:render8});await app.op({action:'set-transcript',videoId:'demo',transcript:{...words('Second'),keepRanges:entry.keepRanges}});
+      await forget(page,'handle:demo','media:demo');await page.reload();await page.waitForFunction(()=>document.body.dataset.mode==='browser');
+      await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await length(page,8);
+      let state=await app.state();assert.equal(state.videos.length,1);assert.equal(said(state,'demo'),'Welcome back');
+      await choose(page,'edit.wav');await version(page,2);state=await app.state();
+      assert.deepEqual([said(state,'demo'),said(state,'demo.v1')],['Second','Welcome back']);assert.deepEqual([on(state,'demo'),on(state,'demo.v1')],[['open-late'],['done-early']]);
+      await page.locator('#moreBtn').click();assert.equal(await page.locator('#otherFile').isVisible(),false,'nothing left to choose');
+      assert.deepEqual(app.errors,[]);await app.context.close();
+      console.log('PASS the old file chosen first, then the new one');
+    }
+
+    {// A transcript sent twice, with a cut near the end, before a shorter render without source ranges.
+      const app=await begin(),{page}=app;await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);await length(page,6);
+      const late={...words('Late',5900),keepRanges:render.keepRanges,draftEdits:[{id:'cut-late',startMs:5000,endMs:5900,wordIds:['N1'],quote:'Late',kind:'words'}]};
+      for(let i=0;i<2;i++)await app.op({action:'set-transcript',videoId:'demo',transcript:late});
+      await app.put('edit.wav',silence(4,4));await app.op({action:'open-video',videoId:'demo',render:{durationMs:4000}});await version(page,3);await length(page,4);
+      const fresh=await opened(await backup(page,'late.json')),state=await fresh.state();
+      assert.deepEqual(state.videos.map(v=>[v.id,v.durationMs]),[['demo',4000],['demo.v1',8000],['demo.v2',6000]]);assert.equal(said(state,'demo.v2'),'Late');
+      assert.deepEqual([app.errors,fresh.errors],[[],[]]);await app.context.close();await fresh.context.close();
+      console.log('PASS a repeated transcript and a shorter render still make a backup that opens');
+    }
+
+    {// An older version nothing is known about takes the file it is given, and another one after that.
+      const app=await begin(),{page}=app;await app.put('edit-v1.wav',first);await app.put('wrong.wav',unrelated);await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);await length(page,6);
+      const print=async()=>(await app.state()).videos.find(v=>v.id==='demo.v1').fingerprint,right=await print();assert.ok(right);
+      await change(page,'demo.v1',['fingerprint','fileSize','sha256']);await forget(page,'handle:demo.v1','media:demo.v1');await page.reload();await length(page,6);
+      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
+      await page.evaluate(()=>{window.pick='wrong.wav';});await page.locator('#gateBtn').click();await length(page,8);assert.notEqual(await print(),right);
+      await choose(page,'edit-v1.wav');for(let i=0;i<50&&await print()!==right;i++)await page.waitForTimeout(100);
+      assert.equal(await print(),right);await length(page,8);assert.equal((await app.state()).videos.length,2);
+      assert.deepEqual(app.errors,[]);await app.context.close();
+      console.log('PASS an older version without a fingerprint can still get the right file');
+    }
+
+    {// New words from the agent wait for a note the reviewer is typing on the old ones.
+      const app=await begin(),{page}=app,word=i=>page.locator('.transcript-word').nth(i);
+      await word(1).click();await page.locator('#transcriptNote').fill('half a thought');
+      await app.op({action:'set-transcript',videoId:'demo',transcript:{...words('Corrected'),keepRanges:entry.keepRanges}});
+      await page.waitForTimeout(1500);
+      assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');assert.equal((await word(1).innerText()).trim(),'back');
+      assert.equal(await page.locator('.transcript-word.selected').count(),1,'the selection stays');
+      await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>document.querySelector('.transcript-word')?.textContent.trim()==='Corrected');
+      assert.deepEqual(app.errors,[]);await app.context.close();
+      console.log('PASS new words wait for a half-typed note');
+    }
     await stop(server);
   }
 }finally{await browser?.close();for(const s of servers)s.kill();for(const t of temps)await rm(t,{recursive:true,force:true});}

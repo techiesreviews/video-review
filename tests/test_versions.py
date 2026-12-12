@@ -9,6 +9,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import mcp_server  # noqa: E402
 import review_store as store  # noqa: E402
 
 WORDS = {'words': [{'id': 'W1', 'text': 'hello', 'startMs': 0, 'endMs': 500}], 'fps': 30}
@@ -213,6 +214,60 @@ class Versions(unittest.TestCase):
         self.assertEqual(store.videos(self.data), [])
         store.restore_video(self.data, 'cut')
         self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+
+    def test_a_name_instead_of_a_hash_makes_no_version_of_the_same_file(self):
+        for seen in (True, False):
+            with self.subTest(size_and_time_kept=seen):
+                self.setUp()
+                manifest = store.videos(self.data)
+                manifest[0]['fingerprint'] = 'rough-cut-1'
+                if not seen:
+                    del manifest[0]['fileStamp']
+                store.write(self.data / 'manifest.json', manifest)
+                store.save_transcript(self.data, 'cut', dict(WORDS))
+                store.save_transcript(self.data, 'cut', {**WORDS, 'keepRanges': [[10, 130]]})
+                self.assertEqual(store.find_video(self.data, 'cut')['fingerprint'], 'rough-cut-1')
+                store.update_render(self.data, 'cut', 4000, [[10, 130]])
+                self.assertEqual(self.versions(), [('cut', 1, 'cut.mp4')])
+                self.assertEqual(store.find_video(self.data, 'cut')['fingerprint'], store.fingerprint(self.media))
+                self.render(b'second render')
+                store.update_render(self.data, 'cut', 3000, [[30, 120]])
+                self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+                self.assertEqual(store.find_video(self.data, 'cut')['fingerprint'], store.fingerprint(self.media))
+                old = store.find_video(self.data, 'cut.v1')
+                self.assertEqual(store.available_file(old), old['path'])
+
+    def test_another_file_under_a_named_version_is_seen_by_its_size(self):
+        manifest = store.videos(self.data)
+        manifest[0]['fingerprint'] = 'rough-cut-1'
+        store.write(self.data / 'manifest.json', manifest)
+        store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'first'})
+        self.render(b'same cut, other colours')
+        store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'second'})
+        self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+        self.assertEqual(store.get_transcript(self.data, 'cut.v1')['revision'], 'first')
+
+    def test_one_transcript_that_cannot_be_read_does_not_take_the_library_with_it(self):
+        store.save_transcript(self.data, 'cut', dict(WORDS))
+        path = self.data / 'transcripts' / 'cut.json'
+        for broken in ('{"words": [', '[]', '"words"', '{"words": null}'):
+            with self.subTest(broken=broken):
+                path.write_text(broken)
+                store.words_version(self.data, 'cut')
+                self.assertEqual([r['id'] for r in store.search_library(self.data)], ['cut'])
+
+    def test_the_agent_gets_no_path_for_an_older_file_that_is_not_there(self):
+        self.render(b'second render')
+        store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        old = self.folder / 'cut-old.mp4'
+        with mock.patch.object(mcp_server, 'DATA', self.data):
+            def path():
+                return mcp_server.video_info(store.find_video(self.data, 'cut.v1'))['path']
+            self.assertEqual(path(), str(old))
+            old.write_bytes(b'another video that took the name')
+            self.assertIsNone(path())
+            old.unlink()
+            self.assertIsNone(path())
 
 
 if __name__ == '__main__':

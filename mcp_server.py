@@ -47,7 +47,7 @@ def counts(video_id):
 
 def video_info(v):
     older={'versionOf':v['versionOf']} if v.get('versionOf') else {}
-    return {'id':v['id'],'title':v['title'],'label':v['label'],'version':store.version_number(store.videos(DATA),v),**older,'path':v['path'] or None,'fps':v['fps'],'duration':store.timecode(v['durationMs']),'durationMs':v['durationMs'],'fingerprint':v.get('fingerprint')}
+    return {'id':v['id'],'title':v['title'],'label':v['label'],'version':store.version_number(store.videos(DATA),v),**older,'path':store.available_file(v) or None,'fps':v['fps'],'duration':store.timecode(v['durationMs']),'durationMs':v['durationMs'],'fingerprint':v.get('fingerprint')}
 
 def comment_view(cid):
     c=next((x for x in store.comments(DATA) if x['id']==cid),None)

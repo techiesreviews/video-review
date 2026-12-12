@@ -2,7 +2,7 @@
 //  - local:   the Python app (server.py) on this computer stores videos and comments in its data folder.
 //  - browser: the hosted app keeps comments in this browser (IndexedDB) and plays videos straight from disk.
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
-import { applyChange, applyRender, checkVideo, describe, lengthMargin, newestVideos, parseTime, timecode, versionNumber, versionsOf, RULES } from './review-core.js';
+import { applyChange, announceRender,applyRender, checkVideo, describe, lengthMargin, newestVideos, parseTime, timecode, versionNumber, versionsOf, RULES } from './review-core.js';
 import { normalizeTranscript, searchLibrary, storeTranscript } from './transcript-core.js';
 import { envelopeFromBytes } from './cut-boundary.js';
 
@@ -103,7 +103,7 @@ export async function pickVideoFile(){
 async function browserBackend(events){
   let state=(await idbGet('state'))||{videos:[],comments:[],appliedOps:[]};
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
-  const contextState=()=>({videos:state.videos.map(({outgoing,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
+  const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
   async function save(){await idbSet('state',state);channel.postMessage('changed');relay.share();}
   channel.onmessage=async event=>{
     const msg=event.data;
@@ -126,19 +126,38 @@ async function browserBackend(events){
   }
 
   function current(id){const v=state.videos.find(x=>x.id===id);if(!v)throw Error(RULES.messages.unknownVideo);return v;}
-  /** Opens a file for a version and remembers it. An older version takes its own file only. On the newest, another file
-   * than the one reviewed makes the new version the agent announced while this browser could not read the file. */
-  async function openFile({id},file,handle){
+  /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
+  async function isFileOf(video,file,fingerprint){
+    if(video.fingerprint?.startsWith('sample-'))return video.fingerprint===fingerprint;
+    const hash=[video.sha256,video.fingerprint].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
+    if(hash&&file.size<=256*1024*1024)return await sha256(await file.arrayBuffer())===hash.toLowerCase();
+    return video.fileSize&&video.fileSize!==file.size?false:null;
+  }
+  /** Opens a file for a version and remembers it. An older version takes its own file only; when nothing can say which
+   * file that is, the reviewer's choice stays open to change (fileUnsure). On the newest, another file than the one
+   * reviewed makes the new version the agent announced while this browser could not read the file. The same file ends
+   * that announcement, unless words wait for the new render or the reviewer chose the file (chosen): it may be the old
+   * file under its new name. */
+  async function openFile({id},file,handle,chosen=false){
     // The waiting comes first: another tab or the agent can replace the review state meanwhile.
-    const fingerprint=await sampledFingerprint(file),length=await measuredLength(file),v=current(id),number=versionNumber(state.videos,v),other=versionsOf(state.videos,v.id).find(x=>x.id!==v.id&&x.fingerprint===fingerprint);
+    const fingerprint=await sampledFingerprint(file),length=await measuredLength(file),match=await isFileOf(current(id),file,fingerprint);
+    const v=current(id),number=versionNumber(state.videos,v),others=versionsOf(state.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
     if(other)throw Error(`That file is version ${versionNumber(state.videos,other)} of this video. Choose the file of version ${number}.`);
-    const changed=v.fingerprint?.startsWith('sample-')&&v.fingerprint!==fingerprint;
-    if(v.versionOf&&changed)throw Error(`That is another video. Choose the file of version ${number}.`);
+    if(v.versionOf&&match===false&&!v.fileUnsure)throw Error(`That is another video. Choose the file of version ${number}.`);
     checkLength(v,length);
-    const arrived=changed&&v.announced;
+    // Another version had this file only as a guess: it asks for its own file again.
+    for(const x of others){for(const key of ['fingerprint','fileSize','fileUnsure'])delete x[key];files.delete(x.id);await idbDelete('handle:'+x.id);await idbDelete('media:'+x.id);}
+    const arrived=v.announced&&(match===false||match===null&&v.incoming);
     if(arrived){applyRender(state,id,{},{newFile:true,stamp:new Date().toISOString()});v.mediaRevision=crypto.randomUUID();await settleVersion(v,{fingerprint,fileSize:file.size});}
-    else if(!v.fingerprint?.startsWith('sample-'))Object.assign(v,{fingerprint,fileSize:file.size});
-    if(!changed){delete v.announced;delete v.outgoing;}
+    else{
+      if(!v.fingerprint?.startsWith('sample-')||v.versionOf&&v.fileUnsure)Object.assign(v,{fingerprint,fileSize:file.size});
+      if(v.versionOf){if(match===null)v.fileUnsure=true;}
+      else if(match!==false){
+        delete v.outgoing;
+        if(v.announced&&chosen)v.fileUnsure=true;
+        else if(!v.incoming&&!v.fileUnsure)delete v.announced;
+      }
+    }
     const remembered=await rememberFile(v,file,handle),opened={...useFile(id,file,true),remembered,fingerprint};await save();
     if(arrived)events.onExternalChange?.('version');
     return opened;
@@ -161,22 +180,25 @@ async function browserBackend(events){
     if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
     return {newFile:null};
   }
-  /** Saves a new version, which starts without a file. The private copy of the old file goes with the older version, after
-   * the save, so a copy never belongs to a version that is not stored. */
+  /** Saves a new version, which starts without a file. The private copy of the old file goes with the older version it
+   * belongs to, after the save, so a copy never belongs to a version that is not stored. */
   async function settleVersion(v,read){
-    const older=versionsOf(state.videos,v.id)[1];delete v.announced;delete older.announced;
     Object.assign(v,{fingerprint:undefined,fileSize:undefined,...read});files.delete(v.id);await save();
     const copy=await idbGet('media:'+v.id);
-    if(copy){try{if(older.fingerprint?.startsWith('sample-')?await sampledFingerprint(copy.file)===older.fingerprint:copy.key===mediaKey(older))await idbSet('media:'+older.id,{...copy,key:mediaKey(older)});}catch{}await idbDelete('media:'+v.id);}
+    if(copy){try{
+      const sample=await sampledFingerprint(copy.file),owner=versionsOf(state.videos,v.id).slice(1).find(x=>x.fingerprint?.startsWith('sample-')?x.fingerprint===sample:x.fingerprint&&copy.key===mediaKey(x));
+      if(owner)await idbSet('media:'+owner.id,{...copy,key:mediaKey(owner)});
+    }catch{}await idbDelete('media:'+v.id);}
   }
   /** Runs an agent's update of a video. An announced render that looks the same, of a file this browser cannot read, asks
    * the reviewer for the file; openFile then sees whether it is a new version. */
   async function applyUpdate(op,apply){
-    const opening=op.cmd.action==='open-video',{newFile,...read}=await readChange(current(op.cmd.videoId),op.cmd);
-    const v=current(op.cmd.videoId),key=mediaKey(v),count=state.videos.length,result=apply({newFile,stamp:new Date().toISOString()});
+    const opening=op.cmd.action==='open-video',{newFile:changed,...read}=await readChange(current(op.cmd.videoId),op.cmd);
+    // While an announced render waits, the reviewed file being unchanged only says that the render is not here yet.
+    const v=current(op.cmd.videoId),newFile=v.announced&&!changed?null:changed,stamp=new Date().toISOString(),key=mediaKey(v),count=state.videos.length,result=apply({newFile,stamp});
     if(state.videos.length>count){v.mediaRevision=op.id;await settleVersion(v,read);return result;}
-    if(read.fingerprint){delete v.announced;delete v.outgoing;}
-    if(opening&&newFile===null&&v.fingerprint)Object.assign(v,{mediaRevision:op.id,announced:true});
+    if(read.fingerprint)delete v.outgoing;
+    if(opening&&newFile===null&&v.fingerprint){announceRender(state,v,stamp);v.mediaRevision=op.id;}
     else if(mediaKey(v)!==key)v.mediaRevision=key;
     return result;
   }
@@ -187,7 +209,7 @@ async function browserBackend(events){
     try{
       let result;
       if(op.cmd.action==='open-video'){if(Object.keys(op.cmd.render||{}).length)await applyUpdate(op,change=>applyRender(state,op.cmd.videoId,op.cmd.render,change));current(op.cmd.videoId);await events.onOpenVideo?.(op.cmd);const v=current(op.cmd.videoId),fileOpen=files.get(v.id)?.key===mediaKey(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
-      else if(op.cmd.action==='set-transcript'){const transcript=await applyUpdate(op,change=>storeTranscript(state,op.cmd.videoId,op.cmd.transcript,change));result={videoId:op.cmd.videoId,words:transcript.words.length,revision:transcript.revision};}
+      else if(op.cmd.action==='set-transcript'){const transcript=await applyUpdate(op,change=>storeTranscript(state,op.cmd.videoId,op.cmd.transcript,change));result={videoId:op.cmd.videoId,words:transcript.words.length,revision:transcript.revision,...(current(op.cmd.videoId).incoming?{note:'These words wait for the new render. The reviewer still has the version before it open.'}:{})};}
       else if(op.cmd.action==='get-transcript'){result={videoId:op.cmd.videoId,transcript:state.transcripts?.[op.cmd.videoId]??null};}
       else if(op.cmd.action==='register-video'){const v=checkVideo(op.cmd.video,state.videos);state.videos.push(v);result={video:v,note:'The reviewer is asked to open the file to review it.'};}
       else{const c=applyChange(state,op.cmd);result=c?{comment:describe(state.videos.find(v=>v.id===c.videoId),c)}:{};}
@@ -253,7 +275,7 @@ async function browserBackend(events){
     },
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */
     async attach(v,file,handle){
-      const opened=await openFile(v,file,handle);
+      const opened=await openFile(v,file,handle,true);
       current(v.id).fileName=file.name;await save();
       return opened;
     },

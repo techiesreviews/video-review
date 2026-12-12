@@ -178,13 +178,20 @@ def transcript_path(directory,video_id):
 def get_transcript(directory,video_id):
     return read(transcript_path(directory,video_id),None)
 
+def library_transcript(directory,video_id):
+    """A video's transcript for the lists that go over every video: one that cannot be read counts as none, so it does
+    not take the rest of the library with it. Opening that video still says what is wrong."""
+    try:saved=get_transcript(directory,video_id)
+    except (ValueError,OSError):return {}
+    return saved if isinstance(saved,dict) else {}
+
 def words_version(directory,video_id):
     """Changes when the transcript is replaced, so the page loads the new words; a save of its preview cuts alone leaves
     it as it is. None while there is no transcript."""
     path=directory/'transcripts'/(video_id+'.json');stamp=file_version(path)
     if stamp is None:return None
     if WORDS_SEEN.get(path,('',''))[0]!=stamp:
-        saved={k:v for k,v in (read(path,None) or {}).items() if k!='draftEdits'}
+        saved={k:v for k,v in library_transcript(directory,video_id).items() if k!='draftEdits'}
         WORDS_SEEN[path]=(stamp,hashlib.sha256(json.dumps(saved,sort_keys=True).encode('utf-8')).hexdigest()[:16])
     return WORDS_SEEN[path][1]
 WORDS_SEEN={}
@@ -192,7 +199,7 @@ WORDS_SEEN={}
 def search_library(directory,query=''):
     term=query.strip().casefold()[:200];results=[]
     for video in newest_videos(videos(directory)):
-        words=(get_transcript(directory,video['id']) or {}).get('words',[])
+        words=library_transcript(directory,video['id']).get('words') or []
         text=' '.join(w['text'] for w in words);position=text.casefold().find(term) if term else -1
         at=None;snippet=''
         if position>=0:
@@ -449,6 +456,11 @@ def fingerprint(path):
         for chunk in iter(lambda:f.read(8*1024*1024),b''):digest.update(chunk)
     return digest.hexdigest()
 
+def is_hash(value):
+    """Whether a stored fingerprint is the file's own hash. An agent may register a video under a name of its own for
+    the version instead; that says nothing about the file, so the size and time saved with it decide."""
+    return bool(re.fullmatch('[0-9a-f]{64}',str(value or '')))
+
 def file_version(path):
     """Changes when the file is replaced, so the page reloads it; None while it is missing."""
     if not path:return None  # an older version whose file was not found
@@ -465,6 +477,7 @@ def available_file(video):
     if stamp is None or stamp==video.get('fileStamp'):return path if stamp else ''
     # Moved or copied, or another video: the size rules most of those out, and the fingerprint decides.
     if stamp.split('-')[0]!=str(video.get('fileStamp')).split('-')[0]:return ''
+    if not is_hash(video.get('fingerprint')):return ''
     if HASHED.get(path,('',''))[0]!=stamp:HASHED[path]=(stamp,fingerprint(path))
     return path if HASHED[path][1]==video.get('fingerprint') else ''
 HASHED={}
@@ -480,7 +493,7 @@ def previous_file(item,media,given=None):
         path=path.resolve()
         if path==Path(media).resolve():raise ValueError('The previous file is the new render; give the path the reviewed file was renamed to')
         digest=fingerprint(path)
-        if known and digest!=known:raise ValueError('That is not the file that was reviewed; leave it out if it is gone')
+        if is_hash(known) and digest!=known:raise ValueError('That is not the file that was reviewed; leave it out if it is gone')
         return str(path),digest
     name=Path(media);folder=name.parent;stamp=item.get('fileStamp')
     if not known or not folder.is_dir():return '',None
@@ -488,6 +501,9 @@ def previous_file(item,media,given=None):
     # The size tells a renamed file from most other videos here. An entry saved before sizes were kept looks at the
     # files with the old name in theirs first, then at the rest.
     if stamp:others=[p for p in others if str(p.stat().st_size)==stamp.split('-')[0]]
+    if not is_hash(known):  # a renamed file keeps its size and time
+        others=[p for p in others if stamp and file_version(p)==stamp]
+        return (str(others[0].resolve()),fingerprint(others[0])) if len(others)==1 else ('',None)
     for path in sorted(others,key=lambda p:name.stem not in p.name):
         if fingerprint(path)==known:return str(path.resolve()),known
     return '',None
@@ -503,11 +519,12 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_
     path=directory/'manifest.json';media=video.get('path');known=video.get('fingerprint')
     stamp=file_version(media) if media and not video.get('versionOf') and Path(media).is_file() else None
     # A transcript for the file as it was last seen needs no hash of the whole video.
-    if correction and stamp and known and stamp==video.get('fileStamp'):digest=known
+    unchanged=bool(stamp and known and stamp==video.get('fileStamp'))
+    if correction and unchanged:digest=known
     # Hashing a long video can take a while; it happens before the lock, so nobody waits for it.
     else:digest=fingerprint(media) if stamp else None
-    if correction and not changes and (digest is None or digest==known and stamp==video.get('fileStamp')):return video
-    old_file=previous_file(video,media,previous_path) if digest!=known or not known else ('',None)
+    if correction and not changes and (digest is None or unchanged):return video
+    old_file=previous_file(video,media,previous_path) if digest!=known and (is_hash(known) or not unchanged) or not known else ('',None)
     # The comments stay locked until the new mapping is saved, so a comment added meanwhile is mapped with it.
     with locked(path),locked(directory/'comments.json'),locked(directory/'transcripts'/(video_id+'.json')):
         manifest=read(path,[]);item=next((x for x in manifest if x['id']==video_id),None)
@@ -515,7 +532,11 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_
         same_path=item.get('path')==media
         ranges=changes.get('keepRanges',item.get('keepRanges'));duration=changes.get('durationMs',item['durationMs'])
         recut=duration!=item['durationMs'] or ranges!=item.get('keepRanges')
-        if digest and same_path and item.get('fingerprint'):new_version=digest!=item['fingerprint']
+        saved=item.get('fingerprint');seen=item.get('fileStamp')
+        if digest and same_path and saved and (is_hash(saved) or digest==saved):new_version=digest!=saved
+        # A name the agent gave cannot be compared with the file: the same size and time mean the same file, another
+        # size means another file.
+        elif digest and same_path and saved and seen and (seen==stamp or seen.split('-')[0]!=stamp.split('-')[0]):new_version=seen!=stamp
         else:new_version=not correction and recut
         data=read(directory/'comments.json',{'comments':[]})
         if new_version:
@@ -523,7 +544,7 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_
         if ranges!=item.get('keepRanges'):_rebase(data['comments'],item,ranges,duration)
         if new_version:_bring_open_comments(manifest,item,data['comments'],ranges,duration)
         item.update(changes)
-        if digest is not None and same_path:item.update(fingerprint=digest,fileStamp=stamp)
+        if digest is not None and same_path:item.update(fingerprint=saved if correction and not new_version and saved and not is_hash(saved) else digest,fileStamp=stamp)
         elif new_version and same_path:
             for key in ('fingerprint','fileStamp'):item.pop(key,None)
         if new_version:manifest.append(kept)
