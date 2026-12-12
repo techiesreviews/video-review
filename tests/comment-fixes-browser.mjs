@@ -217,10 +217,13 @@ for(const where of ['the tab the agent uses','another tab'])await check(`a promp
   await choose(fiveSeconds);await plays(tab);
   assert.equal(await tab.locator('#gate').isVisible(),false);
   await plays(follower);
-  // The transcript knows the new length too: the preview of a cut counts down from five seconds.
-  await show(agent.tab,'text');
-  const last=agent.tab.locator('.transcript-word').last();await last.waitFor();await last.click();await agent.tab.locator('.bar-delete').click();
-  await agent.tab.waitForFunction(()=>/^Preview cut · 0?0:0[34]/.test(document.querySelector('#cutPreviewStatus').textContent));
+  await tab.locator('#bigPlay').click();await tab.waitForFunction(()=>document.querySelector('#video').currentTime>.2);
+  // The transcript knows the new cut too: without the last word it is 4.1 of five seconds, and the export ends with it.
+  await show(tab,'text');
+  const last=tab.locator('.transcript-word').last();await last.waitFor();await last.click();await tab.locator('.bar-delete').click();
+  await tab.locator('#cutPreviewStatus',{hasText:'Preview cut · 0:04.100 · 0.9 s removed'}).waitFor();
+  const [download]=await Promise.all([tab.waitForEvent('download'),tab.locator('#exportTranscriptCut').click()]);
+  assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')).keepRanges,[[0,90],[117,150]]);
 },tenSecondReview);
 
 await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
