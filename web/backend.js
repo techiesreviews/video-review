@@ -73,6 +73,19 @@ function localBackend(events){
 const db=new Promise((resolve,reject)=>{const r=indexedDB.open('video-review',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
 async function idb(mode,fn){const tx=(await db).transaction('kv',mode),store=tx.objectStore('kv');return new Promise((resolve,reject)=>{let result;const r=fn(store);r.onsuccess=()=>{result=r.result;};tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error||r.error);tx.onabort=()=>reject(tx.error||Error('Browser storage was interrupted.'));});}
 const idbGet=key=>idb('readonly',s=>s.get(key)), idbSet=(key,value)=>idb('readwrite',s=>s.put(value,key)), idbDelete=key=>idb('readwrite',s=>s.delete(key));
+const emptyReview=()=>({videos:[],comments:[],appliedOps:[]});
+/**
+ * Reads the saved review, lets edit change it and saves it, in one transaction. Another tab may have saved something this one
+ * has not heard of yet, so a change never starts from this tab's own copy. When edit throws, nothing is saved.
+ */
+async function changeReview(edit){
+  const tx=(await db).transaction('kv','readwrite'),store=tx.objectStore('kv');
+  return new Promise((resolve,reject)=>{
+    let review,result,refused;const read=store.get('state');
+    read.onsuccess=()=>{try{review=read.result||emptyReview();result=edit(review);store.put(review,'state');}catch(error){refused=error;tx.abort();}};
+    tx.oncomplete=()=>resolve({review,result});tx.onabort=()=>reject(refused||tx.error||Error('Browser storage was interrupted.'));
+  });
+}
 
 async function sha256(data){const bytes=typeof data==='string'?new TextEncoder().encode(data):data;return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');}
 /** sha256 over "<size>:" + the first and last MiB: identifies a file without reading all of it. */
@@ -96,10 +109,10 @@ export async function pickVideoFile(){
 }
 
 async function browserBackend(events){
-  let state=(await idbGet('state'))||{videos:[],comments:[],appliedOps:[]};
+  let state=(await idbGet('state'))||emptyReview();
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
   const contextState=()=>({videos:state.videos.map(v=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
-  async function save(){await idbSet('state',state);channel.postMessage('changed');relay.share();}
+  async function change(edit){const {review,result}=await changeReview(edit);state=review;channel.postMessage('changed');relay.share();return result;}
   channel.onmessage=async event=>{
     const msg=event.data;
     if(msg?.type==='relay-status'){if(!relay.owner){relay.status=msg.status;events.onAgentStatus?.(msg.status);}return;}
@@ -121,15 +134,21 @@ async function browserBackend(events){
 
   // Applies a change the agent queued, exactly once even if it is delivered twice.
   async function applyAgentOp(op){
-    if(state.appliedOps?.includes(op.id))return {ok:true,result:{note:'Already applied'}};
     try{
-      let result;
-      if(op.cmd.action==='open-video'){const v=state.videos.find(x=>x.id===op.cmd.videoId);if(!v)throw Error(RULES.messages.unknownVideo);if(Object.keys(op.cmd.render||{}).length){applyRender(state,v.id,op.cmd.render);v.mediaRevision=op.id;}await events.onOpenVideo?.(op.cmd);const fileOpen=files.get(v.id)?.key===mediaKey(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
-      else if(op.cmd.action==='set-transcript'){const transcript=storeTranscript(state,op.cmd.videoId,op.cmd.transcript);result={videoId:op.cmd.videoId,words:transcript.words.length,revision:transcript.revision};}
-      else if(op.cmd.action==='get-transcript'){result={videoId:op.cmd.videoId,transcript:state.transcripts?.[op.cmd.videoId]??null};}
-      else if(op.cmd.action==='register-video'){const v=checkVideo(op.cmd.video,state.videos);state.videos.push(v);result={video:v,note:'The reviewer is asked to open the file to review it.'};}
-      else{const c=applyChange(state,op.cmd);result=c?{comment:describe(state.videos.find(v=>v.id===c.videoId),c)}:{};}
-      state.appliedOps=[...(state.appliedOps||[]).slice(-99),op.id];await save();events.onExternalChange?.('agent',op.cmd);
+      const {action,videoId}=op.cmd;let again=false;
+      let result=await change(saved=>{
+        if(saved.appliedOps?.includes(op.id)){again=true;return {note:'Already applied'};}
+        const find=id=>saved.videos.find(v=>v.id===id);
+        saved.appliedOps=[...(saved.appliedOps||[]).slice(-99),op.id];
+        if(action==='open-video'){const v=find(videoId);if(!v)throw Error(RULES.messages.unknownVideo);if(Object.keys(op.cmd.render||{}).length){applyRender(saved,v.id,op.cmd.render);v.mediaRevision=op.id;}return v;}
+        if(action==='set-transcript'){const transcript=storeTranscript(saved,videoId,op.cmd.transcript);return {videoId,words:transcript.words.length,revision:transcript.revision};}
+        if(action==='get-transcript')return {videoId,transcript:saved.transcripts?.[videoId]??null};
+        if(action==='register-video'){const v=checkVideo(op.cmd.video,saved.videos);saved.videos.push(v);return {video:v,note:'The reviewer is asked to open the file to review it.'};}
+        const c=applyChange(saved,op.cmd);return c?{comment:describe(find(c.videoId),c)}:{};
+      });
+      if(again)return {ok:true,result};
+      if(action==='open-video'){const v=result;await events.onOpenVideo?.(op.cmd);const fileOpen=files.get(v.id)?.key===mediaKey(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
+      events.onExternalChange?.('agent',op.cmd);
       return {ok:true,result};
     }catch(e){return {ok:false,error:e.message};}
   }
@@ -166,10 +185,10 @@ async function browserBackend(events){
     mode:'browser',
     async load(){relay.start();},
     videos:()=>state.videos, comments:()=>state.comments,
-    async apply(cmd){applyChange(state,{...cmd,author:RULES.pageAuthor});await save();return state.comments;},
+    async apply(cmd){await change(saved=>applyChange(saved,{...cmd,author:RULES.pageAuthor}));return state.comments;},
     async refresh(){return state.comments;},
     async transcript(v){return state.transcripts?.[v.id]??null;},
-    async saveTranscript(v,data,{editsOnly=false}={}){const transcript=storeTranscript(state,v.id,data,{editsOnly});await save();return transcript;},
+    async saveTranscript(v,data,{editsOnly=false}={}){return change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));},
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
     async media(v){
@@ -191,30 +210,32 @@ async function browserBackend(events){
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */
     async attach(v,file,handle){
       await checkMediaDuration(v,file);const remembered=await rememberFile(v,file,handle);
-      v.fileSize=file.size;v.fingerprint=await sampledFingerprint(file);v.fileName=file.name;await save();
+      const details={fileSize:file.size,fingerprint:await sampledFingerprint(file),fileName:file.name};
+      Object.assign(v,details);await change(saved=>{const video=saved.videos.find(x=>x.id===v.id);if(video)Object.assign(video,details);});
       return {...useFile(v.id,file),remembered};
     },
     async addVideo({file,handle,title,fps,durationMs}){
       const id=(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'video')+'-'+randomKey().slice(0,5).toLowerCase().replace(/[^a-z0-9]/g,'x');
-      const v=checkVideo({id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:await sampledFingerprint(file)},state.videos);
-      state.videos.push(v);const mediaRemembered=await rememberFile(v,file,handle);useFile(id,file);await save();return {...v,mediaRemembered};
+      const entry={id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:await sampledFingerprint(file)};
+      const v=await change(saved=>{const video=checkVideo(entry,saved.videos);saved.videos.push(video);return video;}),mediaRemembered=await rememberFile(v,file,handle);useFile(id,file);return {...v,mediaRemembered};
     },
     /** Keeps the duration the browser measured, e.g. after the file was re-rendered. */
-    async updateVideo(id,changes){const v=state.videos.find(x=>x.id===id);if(v){Object.assign(v,changes);await save();}},
+    async updateVideo(id,changes){await change(saved=>{const v=saved.videos.find(x=>x.id===id);if(v)Object.assign(v,changes);});},
     async searchVideos(query){return searchLibrary(state.videos,state.transcripts||{},query);},
     async removedVideos(){return (state.archivedVideos||[]).map(x=>x.video);},
-    async removeVideo(id){const video=state.videos.find(v=>v.id===id);if(!video)throw Error('Unknown video');(state.archivedVideos||(state.archivedVideos=[])).push({video,comments:state.comments.filter(c=>c.videoId===id),transcript:state.transcripts?.[id]});state.videos=state.videos.filter(v=>v.id!==id);state.comments=state.comments.filter(c=>c.videoId!==id);if(state.transcripts)delete state.transcripts[id];await save();},
-    async restoreVideo(id){const archive=state.archivedVideos?.find(v=>v.video.id===id);if(!archive)throw Error('No archived video found');if(!state.videos.some(v=>v.id===id))state.videos.push(archive.video);for(const c of archive.comments)if(!state.comments.some(x=>x.id===c.id))state.comments.push(c);if(archive.transcript)(state.transcripts||(state.transcripts={}))[id]=archive.transcript;state.archivedVideos=state.archivedVideos.filter(v=>v.video.id!==id);await save();},
+    async removeVideo(id){await change(saved=>{const video=saved.videos.find(v=>v.id===id);if(!video)throw Error('Unknown video');(saved.archivedVideos||(saved.archivedVideos=[])).push({video,comments:saved.comments.filter(c=>c.videoId===id),transcript:saved.transcripts?.[id]});saved.videos=saved.videos.filter(v=>v.id!==id);saved.comments=saved.comments.filter(c=>c.videoId!==id);if(saved.transcripts)delete saved.transcripts[id];});},
+    async restoreVideo(id){await change(saved=>{const archive=saved.archivedVideos?.find(v=>v.video.id===id);if(!archive)throw Error('No archived video found');if(!saved.videos.some(v=>v.id===id))saved.videos.push(archive.video);for(const c of archive.comments)if(!saved.comments.some(x=>x.id===c.id))saved.comments.push(c);if(archive.transcript)(saved.transcripts||(saved.transcripts={}))[id]=archive.transcript;saved.archivedVideos=saved.archivedVideos.filter(v=>v.video.id!==id);});},
     async importState(data){
       if(!Array.isArray(data?.videos)||!Array.isArray(data?.comments))throw Error('That file is not a Video Review backup.');
       // Checked before anything is added: labels the list cannot show would break it on every visit. Older comments have none.
       const archives=data.archivedVideos||[];
       for(const c of [...data.comments,...archives.flatMap(archive=>archive?.comments??[])])if(c?.labels!=null)checkLabels(c.labels);
-      for(const v of data.videos)if(!state.videos.some(x=>x.id===v.id))state.videos.push(v);
-      for(const c of data.comments)if(!state.comments.some(x=>x.id===c.id))state.comments.push(c);
-      for(const [id,transcript] of Object.entries(data.transcripts||{})){const v=state.videos.find(v=>v.id===id);if(v)(state.transcripts||(state.transcripts={}))[id]=normalizeTranscript(transcript,v.durationMs);}
-      for(const archive of archives)if(archive?.video?.id&&!state.videos.some(v=>v.id===archive.video.id)&&!(state.archivedVideos||[]).some(v=>v.video.id===archive.video.id))(state.archivedVideos||(state.archivedVideos=[])).push(archive);
-      await save();
+      await change(saved=>{
+        for(const v of data.videos)if(!saved.videos.some(x=>x.id===v.id))saved.videos.push(v);
+        for(const c of data.comments)if(!saved.comments.some(x=>x.id===c.id))saved.comments.push(c);
+        for(const [id,transcript] of Object.entries(data.transcripts||{})){const v=saved.videos.find(v=>v.id===id);if(v)(saved.transcripts||(saved.transcripts={}))[id]=normalizeTranscript(transcript,v.durationMs);}
+        for(const archive of archives)if(archive?.video?.id&&!saved.videos.some(v=>v.id===archive.video.id)&&!(saved.archivedVideos||[]).some(v=>v.video.id===archive.video.id))(saved.archivedVideos||(saved.archivedVideos=[])).push(archive);
+      });
     },
     backup:()=>({schemaVersion:2,exportedAt:new Date().toISOString(),videos:state.videos,comments:state.comments,transcripts:state.transcripts||{},archivedVideos:state.archivedVideos||[]}),
     agent:relay,

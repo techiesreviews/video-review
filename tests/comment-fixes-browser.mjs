@@ -1,6 +1,7 @@
 // Markers, Undo, labels changed in another tab, malformed backups, keyboard focus and touch sizes (TOOLS-608).
 // Synthetic backups in fresh browsers, with no network or real review data. Every check runs, so one failure does not hide another.
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 
 const video={id:'v',title:'Review',label:'Cut',durationMs:7200000,fps:30};
@@ -9,8 +10,10 @@ const agents={...mine,id:'agents',author:'ai',startMs:0,text:'From the agent'};
 const browser=await chromium.launch();
 let failed=0;
 
-async function open(context,relay=()=>{}){
+// A deaf tab does not hear what the other tabs save: the moment before their message arrives, made to last.
+async function open(context,relay=()=>{},{deaf=false}={}){
   const page=await context.newPage();
+  if(deaf)await page.addInitScript(()=>{window.BroadcastChannel=class{postMessage(){}close(){}};});
   page.setDefaultTimeout(5000);
   page.errors=[];page.on('pageerror',error=>page.errors.push(error.message));
   await page.route('**/*',route=>{
@@ -142,6 +145,66 @@ await check('labels picked in two tabs at once are both kept',[{...mine,labels:[
   }
 });
 
+// One tab holds the connection to the agents for all of them, so the first page closes before this one opens.
+async function watched(page,context){
+  await page.close();
+  const agent={heard:[],ws:null,answers:new Map()};
+  agent.tab=await open(context,ws=>{agent.ws=ws;
+    ws.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='context')agent.heard.push(text);else if(msg.type==='op-result')agent.answers.get(msg.id)(msg);});
+    ws.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));});
+  await showComments(agent.tab);
+  agent.send=(id,cmd)=>new Promise(done=>{agent.answers.set(id,done);agent.ws.send(JSON.stringify({type:'op',op:{id,cmd}}));});
+  return agent;
+}
+
+await check('Undo keeps an agent’s reply this tab had not heard of yet',[mine],async(page,context)=>{
+  const agent=await watched(page,context);
+  const other=await open(context,()=>{throw Error('A second tab must not connect');},{deaf:true});await showComments(other);
+  const reply={action:'reply',id:'mine',author:'ai',text:'Fixed in the new cut',status:'done'};
+  assert.equal((await agent.send('op1',reply)).ok,true);
+  assert.equal(await card(other,'mine').locator('.reply').count(),0,'The other tab has not heard of the reply');
+  const box=card(other,'mine');
+  await box.hover();await button(box,'Delete').click();await box.waitFor({state:'detached'});
+  await other.locator('#toastAction').click();
+  await other.waitForTimeout(300);await other.reload();await showComments(other);
+  await other.locator('[data-filter=done]').click();
+  await box.waitFor();assert.deepEqual(await box.locator('.reply p').allTextContents(),['Fixed in the new cut']);
+  // The tab that holds the connection did not hear of the Undo either: the next change there keeps everything too.
+  assert.equal((await agent.send('op1',reply)).result.note,'Already applied');
+  assert.equal((await agent.send('op2',{...reply,text:'Second'})).ok,true);
+  await other.reload();await showComments(other);await other.locator('[data-filter=done]').click();
+  await box.waitFor();assert.deepEqual(await box.locator('.reply p').allTextContents(),['Fixed in the new cut','Second']);
+});
+
+await check('labels saved in two tabs before either hears of the other are both kept',[mine],async(page,context)=>{
+  const tabs=[await open(context,undefined,{deaf:true}),await open(context,undefined,{deaf:true})];
+  for(const tab of tabs){await showComments(tab);await openLabels(card(tab,'mine'));}
+  for(const [i,label] of ['Music','SFX'].entries()){
+    const box=card(tabs[i],'mine');
+    await button(box,label).click();await button(box,'Save').click();await box.locator('.comment-labels').waitFor();
+  }
+  await tabs[0].reload();await showComments(tabs[0]);
+  assert.equal(await card(tabs[0],'mine').locator('.comment-labels').innerText(),'Music · SFX');
+});
+
+await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
+  const agent=await watched(page,context),tab=agent.tab,box=card(tab,'agents');
+  await box.waitFor();await tab.waitForTimeout(400);
+  assert.match(agent.heard.at(-1),/Gone for good/);
+  await box.hover();await button(box,'Delete').click();await box.waitFor({state:'detached'});
+  await tab.waitForTimeout(500);
+  assert.doesNotMatch(agent.heard.at(-1),/Gone for good/);
+  assert.equal(JSON.parse(agent.heard.at(-1)).state.deleted,undefined);
+  const answer=JSON.stringify(await agent.send('op1',{action:'reply',id:'agents',author:'ai',text:'Still there?'}));
+  assert.match(answer,/"ok":false/);assert.doesNotMatch(answer,/Gone for good/);
+  await tab.reload();await showComments(tab);await card(tab,'mine').waitFor();
+  for(const filter of ['done','open']){await tab.locator(`[data-filter=${filter}]`).click();assert.doesNotMatch(await tab.locator('body').textContent(),/Gone for good/);}
+  await tab.locator('#moreBtn').click();
+  const download=tab.waitForEvent('download');await tab.locator('#backupBtn').click();
+  const backup=await readFile(await (await download).path(),'utf8');
+  assert.match(backup,/"Mine"/);assert.doesNotMatch(backup,/Gone for good/);assert.equal(JSON.parse(backup).deleted,undefined);
+});
+
 await check('a watching agent hears about labels changed in another tab',[mine],async(page,context)=>{
   // One tab holds the connection to the agents for all of them: the first one here.
   await page.close();
@@ -194,7 +257,16 @@ await check('a marker in a crowd at the end works with the keyboard and a press,
   const letter=page.locator('.pin.range .pin-author');
   await page.locator('.pin.range').focus();
   assert.equal(await letter.evaluate(n=>getComputedStyle(n).outlineStyle),'solid');
+  assert.equal(await page.locator('.pin.range').evaluate(n=>getComputedStyle(n).outlineColor),'rgba(0, 0, 0, 0)','Only the letters show where the keyboard is');
   if(process.env.FIX_SHOTS)await page.screenshot({path:`${process.env.FIX_SHOTS}/range-focus-${width}.png`});
+});
+
+await check('a range whose letters had to move shows the focus line on the letters only',[{...mine,startMs:3600000,endMs:5400000},{...agents,startMs:3600500},{...mine,id:'third',startMs:3601000}],async page=>{
+  const pin=page.locator('.pin.range');
+  await page.locator('body').press('Tab');await pin.focus();
+  const look=await pin.evaluate(n=>{const letter=n.querySelector('.pin-author');return {moved:Math.abs(letter.getBoundingClientRect().left-n.getBoundingClientRect().left),bar:getComputedStyle(n).outlineColor,letter:getComputedStyle(letter).outlineStyle};});
+  assert.ok(look.moved>5,`The letters moved ${look.moved}px`);
+  assert.deepEqual([look.bar,look.letter],['rgba(0, 0, 0, 0)','solid']);
 });
 
 await check('the keyboard keeps its place when the label editor closes',[{...mine,labels:['Music']},{...agents,labels:['Music']}],async page=>{

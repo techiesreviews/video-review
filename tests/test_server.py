@@ -167,6 +167,14 @@ class ReviewServerTests:
         assert (saved['author'],saved['status'],saved['replies'][0]['text'])==('ai','done','Fixed')
         server.store.apply(self.data,{'action':'delete','id':added['id']})
 
+    def test_a_deleted_comment_shows_nowhere_in_the_page(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        added=server.store.apply(self.data,{'action':'add','videoId':'example-v1','startMs':1000,'text':'Gone for good'})[1]
+        with self.request('/api/comments',{'action':'delete','id':added['id']},headers) as r:
+            assert b'Gone for good' not in r.read()
+        with self.request('/api/comments') as r:
+            assert b'Gone for good' not in r.read()
+
     def test_the_browser_cannot_restore_a_comment_that_was_never_deleted(self):
         headers={'Content-Type':'application/json','Origin':self.origin}
         before=server.store.comments(self.data)
