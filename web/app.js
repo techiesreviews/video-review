@@ -207,13 +207,15 @@ $('#addDialog').addEventListener('close',async()=>{const item=pendingAdd;pending
 
 // Agent connection (hosted app): the same flow as the Native Site Editor's Connect with MCP.
 let agentStatus={connected:false,agents:[],waiting:false};
-function connectionPrompt(token){const url=location.origin+'/mcp';return `Connect to my Video Review so you can read and answer my timestamped video comments.
+function connectionPrompt(token){
+  const url=location.origin+'/mcp',target=$('.preview-version')?'preview':'web';
+  return `Connect to my Video Review so you can read and answer my timestamped video comments.
 
 Claude Code:
-claude mcp add --transport http video-review-web ${url} --header "Authorization: Bearer ${token}"
+claude mcp add --transport http video-review-${target} ${url} --header "Authorization: Bearer ${token}"
 
 Codex (~/.codex/config.toml):
-[mcp_servers.video_review_web]
+[mcp_servers.video_review_${target}]
 url = "${url}"
 http_headers = { Authorization = "Bearer ${token}" }
 

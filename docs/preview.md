@@ -1,6 +1,6 @@
 # Video Review preview and release
 
-[Preview](https://preview-video.techies.tools/) shows the first eight characters of its Git commit above the title. Hover over the label for the full ID. Record the full ID when the owner tries a change. The preview has its own browser storage and its own ReviewSession objects on `video-review-preview`. Keep the live machine key off it. Anyone with the link can open the page. Search engines get `X-Robots-Tag: noindex`.
+[Preview](https://preview-video.techies.tools/) shows the first eight characters of its Git commit above the title. Hover for the full ID. On a phone, note the eight characters. Before sign-off, the lead runs `git rev-parse --verify "SHORT^{commit}"` with that short ID and records the full result. Stop if the ID is ambiguous. The preview has its own browser storage and its own ReviewSession objects on `video-review-preview`. Keep the live machine key off it. Anyone with the link can open the page. Search engines get `X-Robots-Tag: noindex`.
 
 ## Update preview
 
@@ -9,10 +9,12 @@ The checks workflow runs the tests on each push to `dev`. Only a passing push ca
 If GitHub reports missing secrets, add the named values under repository Settings, Secrets and variables, Actions. Use a dedicated Cloudflare API token for the account and its account ID. Rerun the failed job on the current push. For a manual preview update from a clean, tested checkout of that push, run:
 
 ```sh
+(
 set -e
 sha=$(git rev-parse HEAD)
 npx wrangler@4.173.1 deploy --env preview --message "$sha"
 node scripts/preview.mjs check "$sha"
+)
 ```
 
 ## Release by hand, only after the owner's explicit go
@@ -22,6 +24,7 @@ node scripts/preview.mjs check "$sha"
 3. Deploy from a clean archive of the approved commit. Open the live page, check the library and record the new Worker version ID alongside the commit.
 
 ```sh
+(
 set -euo pipefail
 scripts/agents/kit release-check
 test "$(git rev-parse "$tried^{commit}")" = "$tried"
@@ -30,6 +33,7 @@ npx wrangler@4.173.1 deployments status --env "" --name video-review
 release=$(mktemp -d)
 git archive "$tried" | tar -x -C "$release"
 (cd "$release" && npx wrangler@4.173.1 deploy --env "" --name video-review --message "$tried")
+)
 ```
 
 ## Restore a version

@@ -6,8 +6,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 ## The video and the library
 
-- **Preview** followed by eight characters above the title identifies the test site and the exact code it runs. The video version and preview cuts are separate.
-
+- **Preview** — the test site, shown with the first eight characters of its Git commit. *Not:* video version, preview cut. `code:` `preview-version`.
 - **video** — one recording in the library, shown under its title. *Not:* file, project, media (in screens and messages). `code:` `video`, `videoId`.
 - **version** — one exact edit of a video (a new render is a new version). The comments belong to the version they were made on. *Not:* revision, copy, build. `code:` `version`, the video's `id` and `label`. Careful: `revision` in the code is the transcript's, not the video's.
 - **library** — the list of videos under the video's title ("Choose a video"). It searches titles and transcript words. *Not:* catalog, gallery, list of projects. `code:` `library`, `library-panel.js`.
