@@ -76,7 +76,15 @@ try{
         context.createMediaStreamSource(video.captureStream()).connect(analyser);await context.resume();
       }
       await new Promise(resolve=>setTimeout(resolve,150));
-      const pcm=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(pcm);
+      // The browser's recorder can drop in a stretch of silence (1024 samples) as it starts, which is not the app's
+      // sound. So measure the first full window without a stretch of zeros; silent playback never gives one, and is
+      // measured as it is after 2 s.
+      const pcm=new Float32Array(analyser.fftSize),silentStretch=()=>{let run=0;return pcm.some(value=>(run=value===0?run+1:0)>=64);};
+      for(const until=performance.now()+2000;;){
+        analyser.getFloatTimeDomainData(pcm);
+        if(!silentStretch()||performance.now()>until)break;
+        await new Promise(resolve=>setTimeout(resolve,20));
+      }
       const rms=Math.sqrt(pcm.reduce((sum,value)=>sum+value*value,0)/pcm.length);
       await context?.close();return {rms,paused:video.paused,muted:video.muted,volume:video.volume};
     });
