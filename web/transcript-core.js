@@ -51,7 +51,8 @@ export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
  * render or an import came in). newFile and stamp are applyRender's: a transcript alone corrects the version it is for, so
  * it makes a new version only when the video's file is known to have changed. With newFile null nobody can tell yet: the
  * video then remembers the transcript and mapping it had (outgoing), for the older version if a new file does turn up.
- * Once a render is announced that cannot be read yet, the words are that render's and wait with it (incoming). */
+ * Once a render is announced that cannot be read yet, the words are that render's and wait with it (incoming). A version
+ * nobody has opened yet can be announced twice, so the same words again are still its own. */
 export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=false,stamp}={}){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(RULES.messages.unknownVideo);
   if(editsOnly){
@@ -61,15 +62,18 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
     if(!Array.isArray(data?.words))throw Error('A word-timed transcript is required');
     const saved=state.transcripts?.[video.id];
     if(!sameWords(saved,data))throw Error(RULES.messages.transcriptChanged);
+    // The reviewer went on cutting the same words the agent sent again, so these cuts are the newer ones.
+    if(sameWords(video.outgoing?.transcript,data))delete video.outgoing;
     return state.transcripts[video.id]={...saved,draftEdits:normalizeTranscript(data,video.durationMs,video.fps).draftEdits};
   }
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
   const saved=state.transcripts?.[video.id]??null;
-  if(newFile===null&&video.announced){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
+  const waits=newFile===null&&video.announced;
+  if(waits&&(video.incoming||video.fingerprint||!sameWords(saved,transcript))){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
   if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
   const outgoing=video.outgoing??(newFile===null&&JSON.stringify(saved)!==JSON.stringify(transcript)?{transcript:saved,keepRanges:video.keepRanges}:undefined);
   applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:false,stamp});
-  if(outgoing)video.outgoing=outgoing;
+  if(outgoing&&!waits)video.outgoing=outgoing;
   (state.transcripts||(state.transcripts={}))[video.id]=transcript;return transcript;
 }
 /** True when the saved transcript has the words (ids, text and times) and the source mapping transcript was made on,

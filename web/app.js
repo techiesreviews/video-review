@@ -288,7 +288,7 @@ async function openFromAgent({videoId,atMs=null,commentId=null}){
 // The agent replaced the open video's file under the same name: play the new render from the same moment.
 async function reloadIfChanged(){if(!active)return;const id=active.id,media=await backend.media(active);if(active.id!==id)return;
   if(!media.url){if(media.newRender&&video.getAttribute('src')){video.pause();video.removeAttribute('src');video.load();offerMedia(active,media);}return;}if(media.url===video.getAttribute('src'))return;
-  pendingSeek=currentMs();$('#loading').textContent='Loading the new render…';$('#loading').style.display='grid';announceReload=true;if(backend.wordsVersion(active)!==wordsShown)refreshWords();play(media.url);}
+  pendingSeek=currentMs();$('#loading').textContent='Loading the new render…';$('#loading').style.display='grid';announceReload=true;if(backend.wordsVersion(active)!==wordsShown)refreshWords();transcriptPanel.mediaReplaced(active);play(media.url);}
 function play(url){$('#gate').hidden=true;panels.need(null);video.src=url;video.load();$('#bigPlay').hidden=false;}
 async function attachFile(v){try{const {file,handle}=await pickVideoFile();if(v.fileName&&!v.versionOf&&file.name!==v.fileName&&!confirm(`You picked ${file.name}, but this version is ${v.fileName}. Use it anyway?`))return;const media=await backend.attach(v,file,handle);if(active?.id===v.id)play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}catch(e){if(e.name!=='AbortError')showToastError(e.message);}}
 
@@ -336,8 +336,9 @@ function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu')
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};
 $('#agentCopy').onclick=()=>{toggleMenu($('#agentMenu'),false);connectAgent();};
 $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{await backend.agent.disconnect();toast('Disconnected. Agents can no longer read your comments.');}catch(error){showToastError(error.message);}};
-// The file that is open can be the wrong one only when the reviewer chose it and nothing could check it.
-$('#moreBtn').onclick=e=>{e.stopPropagation();$('#otherFile').hidden=!active?.fileUnsure;toggleMenu($('#moreMenu'));};
+// The file that is open can be the wrong one when the reviewer chose it and nothing could check it, and when a new render
+// was announced that this browser cannot tell from it.
+$('#moreBtn').onclick=e=>{e.stopPropagation();$('#otherFile').hidden=!(active?.fileUnsure||active?.announced);toggleMenu($('#moreMenu'));};
 $('#otherFile').onclick=()=>{toggleMenu(null,false);attachFile(active);};
 // The Panels menu stays open while panels are ticked on and off; opened from the keyboard, it takes the focus.
 $('#panelsBtn').onclick=e=>{const menu=$('#panelsMenu');openPlayerMenu(e,menu);if(!menu.hidden&&e.detail===0)menu.querySelector('button').focus();};

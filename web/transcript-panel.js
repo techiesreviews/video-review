@@ -449,6 +449,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const transcript=data?normalizeTranscript(data,v.durationMs):null;
       videoRef=v;showInPlace(transcript,v);focusPending();return true;
     },
+    /** The open video plays another file now (a new render): the waveform and the loudness that cuts snap to follow it. What
+     *  is selected, cut or being typed stays. */
+    mediaReplaced(v){if(v.id!==videoId)return;videoRef=v;waveform.renew(v);if(backendRef.loudness)editing.setLoudness(v.id,backendRef.loudness(v));},
     async import(v,backend,file){
       if(!v)throw Error('Open a video first.');if(file.size>8*1024*1024)throw Error('Transcript files must be under 8 MB.');
       const parsed=normalizeTranscript(JSON.parse(await file.text()),v.durationMs,v.fps);await backend.saveTranscript(v,parsed);if(videoId===v.id)await this.load(v,backend);

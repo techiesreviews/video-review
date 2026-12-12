@@ -89,7 +89,8 @@ function fits(transcript,durationMs,fps){
 
 /** Keeps the reviewed version of a video as an entry of its own, before a new render takes over the video's id: its
  * length, its own transcript and source mapping, and the comments marked done on it. What identifies the file goes with
- * it, so the video knows nothing about the new render's file until that is read. */
+ * it, so the video knows nothing about the new render's file until that is read. The hash the video was registered with
+ * is the first version's: it stays listed under the video's id as well, and later versions do not get it. */
 function keepVersion(state,video,{transcript,keepRanges}){
   const taken=id=>[...state.videos,...(state.archivedVideos||[]).map(x=>x.video)].some(v=>v.id===id);
   const version=versionNumber(state.videos,video),base=`${video.id.slice(0,80)}.v${version}`;
@@ -97,8 +98,9 @@ function keepVersion(state,video,{transcript,keepRanges}){
   const {outgoing,incoming,announced,fileUnsure,...entry}=video,done=state.comments.filter(c=>c.videoId===video.id&&c.status!=='open');
   rebaseComments(video,done,keepRanges,video.durationMs);for(const comment of done)comment.videoId=id;
   if(transcript)state.transcripts[id]=structuredClone(transcript);
+  if(version>1)delete entry.sha256;
   state.videos.push({...entry,keepRanges,id,versionOf:video.id,version});
-  for(const key of ['outgoing','incoming','announced','fingerprint','fileSize','sha256','fileUnsure'])delete video[key];
+  for(const key of ['outgoing','incoming','announced','fingerprint','fileSize','fileUnsure'])delete video[key];
 }
 
 /** Brings the comments still open on older versions to the newest one, each from its own version's source mapping. */
@@ -120,10 +122,11 @@ function nextVersion(state,video,{keepRanges,durationMs},{reviewed,transcript,st
 
 /** Records that the agent announced a render which looks the same as the version under review, while its file cannot be
  * read. The version under review stays as it is until the file is open (announced). A transcript that came in ahead of
- * the announcement is the render's, so it waits too (incoming), and the reviewed version gets its own back. */
+ * the announcement is the render's, so it waits too (incoming), and the reviewed version gets its own back, with the
+ * preview cuts made on it. */
 export function announceRender(state,video,stamp){
   const {outgoing}=video,sent=state.transcripts?.[video.id];delete video.outgoing;
-  if(outgoing?.transcript&&spoken(outgoing.transcript)!==spoken(sent)){
+  if(outgoing?.transcript){
     video.incoming={transcript:sent,keepRanges:video.keepRanges};
     rebaseComments(video,state.comments,outgoing.keepRanges,video.durationMs);
     video.keepRanges=outgoing.keepRanges;state.transcripts[video.id]=outgoing.transcript;
@@ -155,9 +158,10 @@ export function applyRender(state,videoId,render,{newFile,stamp,transcript}={}){
   }
   const {keepRanges,durationMs}={...video,...changes},{outgoing}=video,recut=durationMs!==video.durationMs||!sameMapping(keepRanges,video.keepRanges);
   // Words that came in before the render are the render's own only when they are new, have its mapping and fit in it.
-  const ahead=!!outgoing&&spoken(outgoing.transcript)!==spoken(live.transcript)&&sameMapping(keepRanges,video.keepRanges)&&durationMs<=video.durationMs+lengthMargin(video)&&fits(live.transcript,durationMs,video.fps);
+  // The same words sent again still took the reviewed version's preview cuts with them, so it gets those back.
+  const same=!!outgoing&&spoken(outgoing.transcript)===spoken(live.transcript),ahead=!!outgoing&&!same&&sameMapping(keepRanges,video.keepRanges)&&durationMs<=video.durationMs+lengthMargin(video)&&fits(live.transcript,durationMs,video.fps);
   if(newFile??(recut||!!outgoing&&!sameMapping(keepRanges,outgoing.keepRanges)))
-    return nextVersion(state,video,{keepRanges,durationMs},{reviewed:(ahead||transcript)&&outgoing||live,transcript:transcript??(ahead||!recut?live.transcript:undefined),stamp});
+    return nextVersion(state,video,{keepRanges,durationMs},{reviewed:(ahead||same||transcript)&&outgoing||live,transcript:transcript??(ahead||!recut?live.transcript:undefined),stamp});
   rebaseComments(video,state.comments,keepRanges,durationMs);return Object.assign(video,changes);
 }
 

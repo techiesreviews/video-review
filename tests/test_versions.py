@@ -237,10 +237,35 @@ class Versions(unittest.TestCase):
                 old = store.find_video(self.data, 'cut.v1')
                 self.assertEqual(store.available_file(old), old['path'])
 
-    def test_another_file_under_a_named_version_is_seen_by_its_size(self):
+    def name_it(self):
+        """Registers the video under a name instead of a hash."""
         manifest = store.videos(self.data)
         manifest[0]['fingerprint'] = 'rough-cut-1'
         store.write(self.data / 'manifest.json', manifest)
+
+    def test_another_file_of_the_same_size_under_a_named_version_is_a_new_version(self):
+        self.name_it()
+        done = self.comment(1000, done=True)
+        self.render(b'other render')
+        self.assertEqual(self.media.stat().st_size, (self.folder / 'cut-old.mp4').stat().st_size)
+        os.utime(self.media, (1_900_000_000, 1_900_000_000))
+        store.update_render(self.data, 'cut', 4000, [[0, 120]])
+        self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+        self.assertEqual(self.places()[done][0], 'cut.v1')
+
+    def test_a_wrong_previous_file_is_refused_for_a_named_version(self):
+        self.name_it()
+        self.render(b'second render')
+        wrong = self.folder / 'other.mp4'
+        wrong.write_bytes(b'a different video')
+        with self.assertRaisesRegex(ValueError, 'not the file that was reviewed'):
+            store.update_render(self.data, 'cut', 3000, [[30, 120]], previous_path=str(wrong))
+        self.assertEqual(self.versions(), [('cut', 1, 'cut.mp4')])
+        store.update_render(self.data, 'cut', 3000, [[30, 120]], previous_path=str(self.folder / 'cut-old.mp4'))
+        self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
+
+    def test_another_file_under_a_named_version_is_seen_by_its_transcript(self):
+        self.name_it()
         store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'first'})
         self.render(b'same cut, other colours')
         store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'second'})
@@ -250,7 +275,8 @@ class Versions(unittest.TestCase):
     def test_one_transcript_that_cannot_be_read_does_not_take_the_library_with_it(self):
         store.save_transcript(self.data, 'cut', dict(WORDS))
         path = self.data / 'transcripts' / 'cut.json'
-        for broken in ('{"words": [', '[]', '"words"', '{"words": null}'):
+        for broken in ('{"words": [', '[]', '"words"', '{"words": null}', '{"words": "x"}', '{"words": [1]}',
+                       '{"words": [{}]}', '{"words": [{"text": "a"}]}'):
             with self.subTest(broken=broken):
                 path.write_text(broken)
                 store.words_version(self.data, 'cut')

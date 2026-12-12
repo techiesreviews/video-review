@@ -5,6 +5,7 @@
 import { applyChange, announceRender,applyRender, checkVideo, describe, lengthMargin, newestVideos, parseTime, timecode, versionNumber, versionsOf, RULES } from './review-core.js';
 import { normalizeTranscript, searchLibrary, storeTranscript } from './transcript-core.js';
 import { envelopeFromBytes } from './cut-boundary.js';
+import { fileSha256 } from './sha256.js';
 
 async function api(route,body,signal){const r=await fetch(route,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'}),...(signal?{signal}:{})});const result=await r.json();if(!r.ok)throw Error(result.error||'Could not save.');return result;}
 // The agent-status and open-video polls give up after three seconds, so a stalled server cannot hold them open. Comment refresh has no such deadline.
@@ -129,8 +130,12 @@ async function browserBackend(events){
   /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
   async function isFileOf(video,file,fingerprint){
     if(video.fingerprint?.startsWith('sample-'))return video.fingerprint===fingerprint;
-    const hash=[video.sha256,video.fingerprint].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
-    if(hash&&file.size<=256*1024*1024)return await sha256(await file.arrayBuffer())===hash.toLowerCase();
+    // The hash a video was registered with is its first version's.
+    const hash=[versionNumber(state.videos,video)===1?video.sha256:null,video.fingerprint].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
+    if(hash){
+      if(file.size>256*1024*1024)events.onMediaNotice?.('Checking that this is the right file. A long video can take a minute.');
+      return await fileSha256(file)===hash.toLowerCase();
+    }
     return video.fileSize&&video.fileSize!==file.size?false:null;
   }
   /** Opens a file for a version and remembers it. An older version takes its own file only; when nothing can say which
@@ -140,8 +145,10 @@ async function browserBackend(events){
    * file under its new name. */
   async function openFile({id},file,handle,chosen=false){
     // The waiting comes first: another tab or the agent can replace the review state meanwhile.
-    const fingerprint=await sampledFingerprint(file),length=await measuredLength(file),match=await isFileOf(current(id),file,fingerprint);
-    const v=current(id),number=versionNumber(state.videos,v),others=versionsOf(state.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
+    const fingerprint=await sampledFingerprint(file),length=await measuredLength(file),asked=current(id);
+    // Reading a whole file takes a while, so only where there is more than one file it can be.
+    const match=asked.versionOf||asked.announced||asked.outgoing?await isFileOf(asked,file,fingerprint):null;
+    const v=current(id),unopened=!v.fingerprint,number=versionNumber(state.videos,v),others=versionsOf(state.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
     if(other)throw Error(`That file is version ${versionNumber(state.videos,other)} of this video. Choose the file of version ${number}.`);
     if(v.versionOf&&match===false&&!v.fileUnsure)throw Error(`That is another video. Choose the file of version ${number}.`);
     checkLength(v,length);
@@ -154,7 +161,8 @@ async function browserBackend(events){
       if(v.versionOf){if(match===null)v.fileUnsure=true;}
       else if(match!==false){
         delete v.outgoing;
-        if(v.announced&&chosen)v.fileUnsure=true;
+        // Nobody opened a file of this version before, so the one that is open now is its own.
+        if(v.announced&&chosen&&!unopened)v.fileUnsure=true;
         else if(!v.incoming&&!v.fileUnsure)delete v.announced;
       }
     }
@@ -198,7 +206,7 @@ async function browserBackend(events){
     const v=current(op.cmd.videoId),newFile=v.announced&&!changed?null:changed,stamp=new Date().toISOString(),key=mediaKey(v),count=state.videos.length,result=apply({newFile,stamp});
     if(state.videos.length>count){v.mediaRevision=op.id;await settleVersion(v,read);return result;}
     if(read.fingerprint)delete v.outgoing;
-    if(opening&&newFile===null&&v.fingerprint){announceRender(state,v,stamp);v.mediaRevision=op.id;}
+    if(opening&&newFile===null&&(v.fingerprint||state.transcripts?.[v.id])){announceRender(state,v,stamp);v.mediaRevision=op.id;}
     else if(mediaKey(v)!==key)v.mediaRevision=key;
     return result;
   }

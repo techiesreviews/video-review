@@ -183,7 +183,9 @@ def library_transcript(directory,video_id):
     not take the rest of the library with it. Opening that video still says what is wrong."""
     try:saved=get_transcript(directory,video_id)
     except (ValueError,OSError):return {}
-    return saved if isinstance(saved,dict) else {}
+    words=saved.get('words') if isinstance(saved,dict) else 0
+    readable=words is None or isinstance(words,list) and all(isinstance(w,dict) and isinstance(w.get('text'),str) and isinstance(w.get('startMs'),(int,float)) for w in words)
+    return saved if readable else {}
 
 def words_version(directory,video_id):
     """Changes when the transcript is replaced, so the page loads the new words; a save of its preview cuts alone leaves
@@ -492,8 +494,8 @@ def previous_file(item,media,given=None):
         if not path.is_file():raise ValueError('The previous file was not found')
         path=path.resolve()
         if path==Path(media).resolve():raise ValueError('The previous file is the new render; give the path the reviewed file was renamed to')
-        digest=fingerprint(path)
-        if is_hash(known) and digest!=known:raise ValueError('That is not the file that was reviewed; leave it out if it is gone')
+        digest=fingerprint(path);stamp=item.get('fileStamp')
+        if digest!=known if is_hash(known) else known and stamp and file_version(path)!=stamp:raise ValueError('That is not the file that was reviewed; leave it out if it is gone')
         return str(path),digest
     name=Path(media);folder=name.parent;stamp=item.get('fileStamp')
     if not known or not folder.is_dir():return '',None
@@ -534,9 +536,9 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_
         recut=duration!=item['durationMs'] or ranges!=item.get('keepRanges')
         saved=item.get('fingerprint');seen=item.get('fileStamp')
         if digest and same_path and saved and (is_hash(saved) or digest==saved):new_version=digest!=saved
-        # A name the agent gave cannot be compared with the file: the same size and time mean the same file, another
-        # size means another file.
-        elif digest and same_path and saved and seen and (seen==stamp or seen.split('-')[0]!=stamp.split('-')[0]):new_version=seen!=stamp
+        # A name the agent gave cannot be compared with the file: the same size and time mean the same file, anything
+        # else means another file.
+        elif digest and same_path and saved and seen:new_version=seen!=stamp
         else:new_version=not correction and recut
         data=read(directory/'comments.json',{'comments':[]})
         if new_version:
