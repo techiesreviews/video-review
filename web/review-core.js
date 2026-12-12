@@ -64,13 +64,49 @@ export function rebaseComments(video,comments,keepRanges,durationMs){
   }
 }
 
-/** Records a re-rendered video's new length and source mapping, after moving its comments to their places in the new
- * cut. Nothing else runs in between (the local app holds the comments' lock for this), so a comment added next is
- * mapped with the new frames. */
-export function applyRender(state,videoId,render){
+/** The newest version of every video. An older version is an entry of its own whose versionOf names the video it was. */
+export const newestVideos=videos=>videos.filter(v=>!v.versionOf);
+/** Every version of one video, newest first, from the id of any of them. */
+export function versionsOf(videos,id){
+  const main=videos.find(v=>v.id===id)?.versionOf??id;
+  return [...videos.filter(v=>v.id===main),...videos.filter(v=>v.versionOf===main).sort((a,b)=>b.version-a.version)];
+}
+/** 1 for the first version of a video, counting up. The newest has no number of its own: it is one past the older ones. */
+export const versionNumber=(videos,video)=>video.version??1+(versionsOf(videos,video.id)[1]?.version??0);
+
+/** Keeps the outgoing version of a video as an entry of its own, before a new render takes over the video's id: its
+ * length, source mapping and transcript as they are, and the comments marked done on it. */
+function keepVersion(state,video){
+  const taken=id=>[...state.videos,...(state.archivedVideos||[]).map(x=>x.video)].some(v=>v.id===id);
+  const version=versionNumber(state.videos,video),base=`${video.id.slice(0,80)}.v${version}`;
+  let id=base;for(let n=2;taken(id);n++)id=`${base}-${n}`;
+  for(const comment of state.comments)if(comment.videoId===video.id&&comment.status!=='open')comment.videoId=id;
+  if(state.transcripts?.[video.id])state.transcripts[id]=structuredClone(state.transcripts[video.id]);
+  state.videos.push({...video,id,versionOf:video.id,version});
+}
+
+/** Brings the comments still open on older versions to the newest one, each from its own version's source mapping. */
+function bringOpenComments(state,video,keepRanges,durationMs){
+  for(const older of versionsOf(state.videos,video.id).slice(1)){
+    const open=state.comments.filter(c=>c.videoId===older.id&&c.status==='open');
+    rebaseComments(older,open,keepRanges,durationMs);for(const comment of open)comment.videoId=video.id;
+  }
+}
+
+/** Records a render under a video's id: its new length and source mapping, after moving the comments to their places in
+ * the new cut. A render in a new file is a new version, and the outgoing one is kept as an older version. newFile says
+ * whether the file changed; left out when nobody can tell, a new length or mapping counts as a new file. stamp is when
+ * the new version came in. Nothing else runs in between (the local app holds the comments' lock for this), so a comment
+ * added next is mapped with the new frames. */
+export function applyRender(state,videoId,render,{newFile,stamp}={}){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(M.unknownVideo);
-  const changes=checkRender(render);
-  if(changes.keepRanges)rebaseComments(video,state.comments,changes.keepRanges,changes.durationMs??video.durationMs);
+  const changes=checkRender(render);if(!Object.keys(changes).length)return video;
+  if(video.versionOf&&newFile!==false)throw Error(M.olderVersion);
+  const {keepRanges,durationMs}={...video,...changes};
+  const newVersion=newFile??(durationMs!==video.durationMs||JSON.stringify(keepRanges)!==JSON.stringify(video.keepRanges));
+  if(newVersion){keepVersion(state,video);if(stamp)changes.arrivedAt=stamp;}
+  rebaseComments(video,state.comments,keepRanges,durationMs);
+  if(newVersion)bringOpenComments(state,video,keepRanges,durationMs);
   return Object.assign(video,changes);
 }
 
