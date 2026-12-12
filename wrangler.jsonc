@@ -13,5 +13,22 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReviewSession"] }],
   "routes": [{ "pattern": "video.techies.tools", "custom_domain": true }],
-  "observability": { "enabled": false }
+  "observability": { "enabled": false },
+  "env": {
+    "preview": {
+      "name": "video-review-preview",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "preview-video.techies.tools", "custom_domain": true }],
+      "durable_objects": {
+        "bindings": [{ "name": "SESSIONS", "class_name": "ReviewSession" }]
+      },
+      "build": { "command": "node scripts/preview.mjs build" },
+      "assets": {
+        "directory": "./.wrangler/preview-assets",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api/*", "/mcp"]
+      }
+    }
+  }
 }
