@@ -27,7 +27,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // What is selected and what an edit does live in transcript-editing.js; this file draws it and passes clicks in.
   const editing=createTranscriptEditing({saveTranscript:(v,data,options)=>backendRef.saveTranscript(v,data,options),request,updateRequest,cancelRequest,onError:error=>showError(error.message),onLoudnessChange:showCutAgain});
   // The local app measures each video's loudness on the server (backend.loudness); online, or when the server has no
-  // ffmpeg, the waveform's own decode gives it once Build waveform has read the audio. A decode that is in while the
+  // ffmpeg, the waveform's own decode gives it as the browser reads the audio. A decode that is in while the
   // server still measures stands in until the server's result arrives (setLoudness). Without either, cuts fall back to
   // the transcript's word times. A decode's loudness goes when a new render replaces the file (the next decode measures it).
   // A decode that is not needed for the loudness only draws the bars, at a lower rate (decodeRate in cut-boundary.js).

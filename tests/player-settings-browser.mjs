@@ -2,7 +2,7 @@
 // Comments panel coming back for a comment, and that the choices come back after a reload. Creates synthetic media; never opens real reviews.
 import {chromium} from 'playwright';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,dirname,basename} from 'node:path';
 import assert from 'node:assert/strict';
@@ -22,6 +22,7 @@ try{
  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
  browser=await chromium.launch({headless:true});
  // Start with a clean browser, then try the old saved "on" setting. Without server loudness, cuts use word times.
+ const comments=await readFile(join(temp,'comments.json'));
  for(const width of [1440,390]){
   const p=await browser.newPage({viewport:{width,height:width===390?844:900},isMobile:width===390,hasTouch:width===390});
   p.on('pageerror',e=>errors.push(e.message));
@@ -75,6 +76,7 @@ try{
   await retry.click();await built(attempts+1);
   await p.reload();await built(1);
   await p.close();
+  await writeFile(join(temp,'comments.json'),comments);
   console.log('PASS timeline, markers, old setting, text cut, automatic waveform, second video, retry and reload at '+width);
  }
  const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
