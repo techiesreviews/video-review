@@ -21,6 +21,62 @@ let browser;
 try{
  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
  browser=await chromium.launch({headless:true});
+ // Start with a clean browser, then try the old saved "on" setting. Without server loudness, cuts use word times.
+ for(const width of [1440,390]){
+  const p=await browser.newPage({viewport:{width,height:width===390?844:900},isMobile:width===390,hasTouch:width===390});
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/api/loudness/**',route=>route.fulfill({status:503,body:''}));
+  await p.addInitScript(()=>{
+   window.decodes=[];
+   const decode=OfflineAudioContext.prototype.decodeAudioData;
+   OfflineAudioContext.prototype.decodeAudioData=function(...args){
+    window.decodes.push(document.querySelector('video').currentSrc);
+    if(window.failDecode)throw new DOMException('Cannot decode','EncodingError');
+    return decode.apply(this,args);
+   };
+  });
+  const toggle=p.locator('#waveformToggle'),retry=p.locator('#buildWaveform');
+  const timeline=async()=>{
+   await p.waitForFunction(()=>document.querySelector('video').readyState>=1);
+   assert.equal(await toggle.getAttribute('aria-pressed'),'false','Waveform starts off');
+   assert.ok(await p.locator('#seek').isVisible());
+   await p.locator('.track .pin-author').waitFor();
+   assert.ok(await p.locator('#waveformPanel').isHidden());
+   assert.deepEqual(await p.evaluate(()=>window.decodes),[]);
+  };
+  const built=async count=>{
+   await p.waitForFunction(n=>window.decodes.length>=n&&!document.querySelector('#waveformStatus').textContent,count);
+   assert.equal(await p.evaluate(()=>window.decodes.length),count);
+   assert.ok(await p.locator('#waveformCanvas').isVisible());
+   assert.ok(await retry.isHidden());
+  };
+  await p.goto(base);await timeline();
+  if(process.env.WAVEFORM_SHOTS)await p.screenshot({path:process.env.WAVEFORM_SHOTS+'/timeline-'+width+'.png'});
+  await p.evaluate(()=>localStorage.setItem('techies-review-waveform','true'));
+  await p.reload();await timeline();
+  const word=p.locator('.transcript-word').nth(3);
+  await word.click();await p.locator('.bar-delete').click();
+  await p.locator('.removed-word').waitFor();
+  assert.deepEqual(await p.evaluate(()=>window.decodes),[],'Deleting a word needs no waveform');
+  await p.locator('#undoTranscriptCut').click();await p.locator('.removed-word').waitFor({state:'detached'});
+  await p.keyboard.press('Escape');
+  await toggle.click();await built(1);
+  assert.ok(await p.locator('#waveformPanel .pin-author').first().isVisible());
+  if(process.env.WAVEFORM_SHOTS)await p.screenshot({path:process.env.WAVEFORM_SHOTS+'/waveform-'+width+'.png'});
+  await toggle.click();await p.locator('.track .pin-author').first().waitFor();
+  await toggle.click();await built(1);
+  await p.locator('#videoSelect').selectOption('second',{force:true});await built(2);
+  assert.match(await p.evaluate(()=>window.decodes.at(-1)),/\/media\/second/);
+  await p.evaluate(()=>window.failDecode=true);
+  await p.locator('#videoSelect').selectOption('player',{force:true});await retry.waitFor();
+  assert.equal(await retry.innerText(),'Retry');
+  assert.match(await p.locator('#waveformStatus').innerText(),/could not read the audio/);
+  const attempts=await p.evaluate(()=>{window.failDecode=false;return window.decodes.length;});
+  await retry.click();await built(attempts+1);
+  await p.reload();await built(1);
+  await p.close();
+  console.log('PASS timeline, markers, old setting, text cut, automatic waveform, second video, retry and reload at '+width);
+ }
  const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const ready=async()=>{await page.waitForSelector('.transcript-word',{state:'attached'});await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
  await page.goto(base);await ready();
@@ -39,7 +95,6 @@ const panel=key=>`.panel[data-panel=${key}]`;
  const inView=async selector=>{const box=await page.locator(selector).boundingBox();return box&&box.x>=0&&box.y>=0&&box.x+box.width<=1440&&box.y+box.height<=900;};
 
  // The seek bar stays in place after a marker click. Space should play from there.
- await page.locator('#waveformToggle').click();
  await page.locator('.pin').click();await page.keyboard.press('Space');
  assert.equal(await page.locator('video').evaluate(v=>v.paused),false,'Space plays after clicking a marker');
  await page.keyboard.press('Space');await page.locator('#waveformToggle').click();
@@ -104,7 +159,7 @@ const panel=key=>`.panel[data-panel=${key}]`;
  assert.equal(await page.locator('#nextFrame').getAttribute('title'),'Next frame (.)');
  before=await ms();await page.locator('#transcriptText').focus();await page.keyboard.press('ArrowRight');
  assert.equal(await ms(),before,'Arrow keys inside the transcript are left to the transcript.');
- // The waveform is shown by default.
+ // The waveform choice survives a reload.
  assert.equal(await page.locator('#waveformCanvas').isVisible(),true,'The waveform is on screen for the arrow check.');
  before=await ms();await page.locator('#waveformCanvas').focus();await page.keyboard.press('ArrowRight');
  assert.ok(Math.abs(await ms()-before-33)<=2,'The waveform steps its own frame, without the player adding a second.');
