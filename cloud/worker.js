@@ -4,7 +4,7 @@
 // in their browser. Only while an agent is connected does the tab share its comments with this session's
 // Durable Object, so the agent can read them; the agent's changes are queued here and applied by the tab.
 import { DurableObject } from 'cloudflare:workers';
-import { describe, reviewerStamp, parseTime, timecode, checkVideo, checkRender, RULES } from '../web/review-core.js';
+import { describe, reviewerStamp, parseTime, timecode, checkVideo, checkRender, checkLabels, RULES } from '../web/review-core.js';
 
 const HEX64=/^[0-9a-f]{64}$/;
 const TOKEN=/^Bearer vr_([0-9a-f]{64})_([A-Za-z0-9_-]{32,64})$/;
@@ -77,6 +77,7 @@ function randomKey(){const bytes=crypto.getRandomValues(new Uint8Array(32));retu
 
 const obj=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const TIME={type:['string','integer'],description:'Milliseconds, seconds ("201.5"), or a timecode such as "3:21.133" / "00:03:21.133".'};
+const LABELS={type:'array',items:{type:'string',enum:RULES.labels}};
 const TOOLS=[
   {name:'get_transcript',description:'Read the existing word-timed transcript from the reviewer’s open tab. No transcription or credit spending. Stable word IDs support text-based review of the Resolve cut. draftEdits lists the reviewer\'s current preview removals: {id,startMs,endMs,wordIds,quote,kind,commentId}, in review-file milliseconds. A cut\'s optional takenIn lists earlier cuts it replaced, kept only for Undo; they remove nothing.',inputSchema:obj({videoId:{type:'string'}},['videoId'])},
   {name:'set_transcript',description:'Attach existing word timings to a video version: {words:[{id,text,startMs,endMs}],revision,label,cuts:[{id,atMs,risk}]}. Times are milliseconds in this exact cut. Derive from the original transcript and actual cut list; never retranscribe a cut.',inputSchema:obj({videoId:{type:'string'},transcript:{type:'object'}},['videoId','transcript'])},
@@ -87,7 +88,8 @@ const TOOLS=[
   {name:'reply_to_comment',description:'Reply in a comment thread, e.g. to ask the reviewer a question or report progress. The comment stays open; the reply shows under it at once.',inputSchema:obj({commentId:{type:'string'},text:{type:'string'}},['commentId','text'])},
   {name:'resolve_comment',description:'Mark a comment done after applying it, with a one-line summary of what changed, shown as your reply.',inputSchema:obj({commentId:{type:'string'},summary:{type:'string'}},['commentId','summary'])},
   {name:'reopen_comment',description:'Reopen a resolved comment, optionally explaining why.',inputSchema:obj({commentId:{type:'string'},reason:{type:'string'}},['commentId'])},
-  {name:'add_comment',description:'Leave your own comment on a moment or range, e.g. to flag something for the reviewer to check.',inputSchema:obj({videoId:{type:'string'},start:TIME,end:{...TIME,description:'Optional range end. '+TIME.description},text:{type:'string'}},['videoId','start','text'])},
+  {name:'add_comment',description:'Leave your own comment on a moment or range, e.g. to flag something for the reviewer to check.',inputSchema:obj({videoId:{type:'string'},start:TIME,end:{...TIME,description:'Optional range end. '+TIME.description},text:{type:'string'},labels:LABELS},['videoId','start','text'])},
+  {name:'set_comment_labels',description:'Replace the labels on a comment. Send an empty list to clear them.',inputSchema:obj({commentId:{type:'string'},labels:LABELS},['commentId','labels'])},
   {name:'register_video',description:'Announce a different video. The reviewer is asked to open the file from their computer, then can comment on it. Not for a render of review fixes: save that under the reviewed file\'s name (rename the old file first) so the comments stay on it.',inputSchema:obj({
     id:{type:'string',description:'New unique id, e.g. "episode-1-v4".'},title:{type:'string'},label:{type:'string',description:'Version label shown in the picker, e.g. "Episode 1 · v4 (review fixes)".'},
     fileName:{type:'string',description:'The rendered file\'s name, so the reviewer picks the right one.'},fps:{type:'number'},durationMs:{type:'integer'},
@@ -230,11 +232,14 @@ export class ReviewSession extends DurableObject{
       case 'reply_to_comment':this.commentView(await this.context(),args.commentId);return this.enqueue({action:'reply',id:args.commentId,author:RULES.agentAuthor,text:args.text});
       case 'resolve_comment':this.commentView(await this.context(),args.commentId);return this.enqueue({action:'reply',id:args.commentId,author:RULES.agentAuthor,text:args.summary,status:'done'});
       case 'reopen_comment':this.commentView(await this.context(),args.commentId);return this.enqueue(args.reason?{action:'reply',id:args.commentId,author:RULES.agentAuthor,text:args.reason,status:'open'}:{action:'update',id:args.commentId,status:'open'});
+      case 'set_comment_labels':
+        this.commentView(await this.context(),args.commentId);
+        return this.enqueue({action:'update',id:args.commentId,labels:checkLabels(args.labels)});
       case 'add_comment':{
         const context=await this.context(),video=this.video(context,args.videoId),start=parseTime(args.start),end=parseTime(args.end);
         if(start===null||start<0||start>video.durationMs)throw Error(RULES.messages.timestampOutside);
         if(end!==null&&(end<=start||end>video.durationMs))throw Error(RULES.messages.rangeEnd);
-        return this.enqueue({action:'add',videoId:video.id,startMs:start,endMs:end,text:args.text,author:RULES.agentAuthor});
+        return this.enqueue({action:'add',videoId:video.id,startMs:start,endMs:end,text:args.text,labels:checkLabels('labels' in args?args.labels:[]),author:RULES.agentAuthor});
       }
       case 'open_video':{
         const context=await this.context(),video=this.video(context,args.videoId),render=checkRender(args),durationMs=render.durationMs??video.durationMs;let at=parseTime(args.at);

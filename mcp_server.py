@@ -19,6 +19,7 @@ A comment with an agentRequest field is a free-text change the reviewer asked fo
 def obj(properties,required=()):
     return {'type':'object','properties':properties,'required':list(required),'additionalProperties':False}
 TIME={'type':['string','integer'],'description':'Milliseconds, seconds ("201.5"), or a timecode such as "3:21.133" / "00:03:21.133".'}
+LABELS={'type':'array','items':{'type':'string','enum':store.RULES['labels']}}
 TOOLS=[
     {'name':'get_transcript','description':'Read the existing word-timed transcript for a video version. No transcription or credit spending. Words include stable IDs and review times; a transcript is not proof that a cut sounds natural. draftEdits lists the reviewer\'s current preview removals: {id,startMs,endMs,wordIds,quote,kind,commentId}, in review-file milliseconds. A cut\'s optional takenIn lists earlier cuts it replaced, kept only for Undo; they remove nothing.','inputSchema':obj({'videoId':{'type':'string'}},['videoId'])},
     {'name':'set_transcript','description':'Attach an existing word-timed transcript to a video version. Supply {words:[{id,text,startMs,endMs}],revision,label,cuts:[{id,atMs,risk}]}. Times are milliseconds in this exact rendered version. Derive recut timings from the raw transcript and actual Resolve cut list; never buy a new transcription.','inputSchema':obj({'videoId':{'type':'string'},'transcript':{'type':'object'}},['videoId','transcript'])},
@@ -28,7 +29,8 @@ TOOLS=[
     {'name':'reply_to_comment','description':'Reply in a comment thread, for example to ask the reviewer a question or report progress. The comment stays open.','inputSchema':obj({'commentId':{'type':'string'},'text':{'type':'string'}},['commentId','text'])},
     {'name':'resolve_comment','description':'Mark a comment done after applying it, with a short summary of what changed. The summary appears as your reply under the comment.','inputSchema':obj({'commentId':{'type':'string'},'summary':{'type':'string','description':'What you changed, e.g. "Removed 0.4 s pause at 1:12.300."'}},['commentId','summary'])},
     {'name':'reopen_comment','description':'Reopen a resolved comment, optionally explaining why.','inputSchema':obj({'commentId':{'type':'string'},'reason':{'type':'string'}},['commentId'])},
-    {'name':'add_comment','description':'Leave your own comment on a moment or range, e.g. to flag something for the reviewer to check.','inputSchema':obj({'videoId':{'type':'string'},'start':TIME,'end':{**TIME,'description':'Optional range end. '+TIME['description']},'text':{'type':'string'}},['videoId','start','text'])},
+    {'name':'add_comment','description':'Leave your own comment on a moment or range, e.g. to flag something for the reviewer to check.','inputSchema':obj({'videoId':{'type':'string'},'start':TIME,'end':{**TIME,'description':'Optional range end. '+TIME['description']},'text':{'type':'string'},'labels':LABELS},['videoId','start','text'])},
+    {'name':'set_comment_labels','description':'Replace the labels on a comment. Send an empty list to clear them.','inputSchema':obj({'commentId':{'type':'string'},'labels':LABELS},['commentId','labels'])},
     {'name':'open_video','description':'Show a video version in the reviewer’s open Video Review page, optionally at a time or on a comment: for example the new cut you registered, or the moment you changed. The page switches within a few seconds. list_videos says which version the reviewer has open (selected) and where their playhead is. After re-rendering the file at the same path, pass its new durationMs and keepRanges: the page reloads the file.','inputSchema':obj({'videoId':{'type':'string'},'at':{**TIME,'description':'Optional time to jump to. '+TIME['description']},'commentId':{'type':'string','description':'Optional comment to show; jumps to its start unless at is given.'},
         'durationMs':{'type':'integer','description':'The re-rendered file\'s duration, if you replaced the file.'},'keepRanges':{'type':'array','items':{'type':'array','items':{'type':'number'},'minItems':2,'maxItems':2},'description':'The re-rendered file\'s retained [startFrame, endFrame) ranges of the original footage, if you replaced the file.'}},['videoId'])},
     {'name':'register_video','description':'Add a different video to the review library so the reviewer can watch and comment on it. Use a new id for every video. Not for a render of review fixes: save that at the reviewed file\'s path (rename the old file first) so the comments stay on it.','inputSchema':obj({
@@ -77,9 +79,12 @@ def call(name,args):
         if args.get('reason'):store.apply(DATA,{'action':'reply','id':args['commentId'],'author':store.RULES['agentAuthor'],'text':args['reason'],'status':'open'})
         else:store.apply(DATA,{'action':'update','id':args['commentId'],'status':'open'})
         return comment_view(args['commentId'])
+    if name=='set_comment_labels':
+        store.apply(DATA,{'action':'update','id':args['commentId'],'labels':args['labels']})
+        return comment_view(args['commentId'])
     if name=='add_comment':
         start=store.parse_time(args['start']);end=store.parse_time(args.get('end'))
-        _,c=store.apply(DATA,{'action':'add','videoId':args['videoId'],'startMs':start,'endMs':end,'text':args['text'],'author':store.RULES['agentAuthor']})
+        _,c=store.apply(DATA,{'action':'add','videoId':args['videoId'],'startMs':start,'endMs':end,'text':args['text'],'labels':args.get('labels',[]),'author':store.RULES['agentAuthor']})
         return comment_view(c['id'])
     if name=='open_video':
         store.update_render(DATA,args['videoId'],args.get('durationMs'),args.get('keepRanges'))
