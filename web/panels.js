@@ -21,12 +21,12 @@ const setBox=(element,{x,y,w,h})=>Object.assign(element.style,{left:`${x}px`,top
 export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove,leaveTheater}) {
   const narrow=matchMedia('(max-width:820px)'),layouts=readLayouts(storage);
   const panels={},seams=[];
-  let drawn=null,theater=false,needed=null,stopDrag=null,moving=null;
+  let drawn=null,theater=false,needed=null,asking=null,stopDrag=null,moving=null;
   let leaving=false; // full screen takes a moment to close; the panels already show, so one can take the focus
   const mode=()=>narrow.matches?'narrow':'wide';
   const saved=()=>layouts[mode()];
-  /** The layout on screen: the saved one, with the needed panel brought up. */
-  const layout=()=>needed&&!shown(saved()).includes(needed)?show(saved(),needed):saved();
+  /** The layout on screen: the saved one, with the needed panel brought up and room for the question in it. */
+  const layout=()=>({...(needed&&!shown(saved()).includes(needed)?show(saved(),needed):saved()),asking});
   const isLast=key=>visible(saved()).every(other=>other===key);
   const fullScreen=()=>document.fullscreenElement===dock&&!leaving;
   const focused=()=>fullScreen()||theater&&!narrow.matches;
@@ -104,6 +104,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     const w=dock.clientWidth,h=dock.clientHeight,focus=focused(),own=layout(),showing=onScreen();
     dock.classList.toggle('still',still||focus||dock.classList.contains('focus'));
     dock.classList.toggle('focus',focus);
+    dock.classList.toggle('sliding',!still);
     drawn=arrange(own,w,h);
     for(const key of PANELS){
       const {element,body,close}=panels[key],stack=drawn.stacks.find(({tabs})=>tabs.includes(key));
@@ -123,7 +124,9 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   }
   function trackMove() {
     moving=null;onMove();
-    if(dock.getAnimations({subtree:true}).some(({effect})=>effect.target.classList.contains('panel')))moving=requestAnimationFrame(trackMove);
+    const sliding=dock.getAnimations({subtree:true}).some(({effect})=>effect.target.classList.contains('panel'));
+    dock.classList.toggle('sliding',sliding);
+    if(sliding)moving=requestAnimationFrame(trackMove);
   }
 
   // ---- the Panels menu ----
@@ -250,7 +253,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     show(key) {if(!onScreen().includes(key))showPanel(key);},
     isOnScreen:key=>onScreen().includes(key),
     /** Show a panel for as long as something in it needs an answer, without changing the saved layout. Null ends it. */
-    need(key) {if(needed!==key){needed=key;draw();}},
+    need(key) {if(needed!==key||asking!==key){needed=asking=key;draw();}},
     setTheater(on) {if(theater!==on){theater=on;draw();}},
   };
 }

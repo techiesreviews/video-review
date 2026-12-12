@@ -151,6 +151,19 @@ test('a line next to a panel that is held at its least size starts where it is d
   assert.equal(after.text.w,120);assert.equal(after.video.w,before.video.w-50);
 });
 
+test('a panel with a question in it is high enough to answer it, and gets its own height back afterwards',()=>{
+  const low=resize(WIDE,arrange(WIDE,W,H).seams.find(({a})=>a==='video'),-5000);
+  assert.equal(on(low).video.h,72);
+  const asking={...low,asking:'video'};
+  assert.equal(on(asking).video.h,264);assertRoomy(asking);
+  assert.equal(on(show(asking,'video')).video.h,264);
+  assert.equal(on({...asking,asking:null}).video.h,72);
+  // Already high enough: nothing moves. Behind another tab: the panel in front keeps its own least height.
+  assert.deepEqual(on({...WIDE,asking:'video'}),on(WIDE));
+  const covered=drop(low,'comments',{key:'video',side:'tab'});
+  assert.deepEqual(on({...covered,asking:'video'}),on(covered));
+});
+
 test('a dock too small for every least size is still filled',()=>{
   assertFlush(WIDE,200,150);for(const box of Object.values(on(WIDE,200,150)))assert.ok(box.w>0&&box.h>0);
 });
