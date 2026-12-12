@@ -1,11 +1,12 @@
 // Where the panels sit: a tree of rows and columns with a stack of tabs at each end (docs/adr/0008). Everything here is
 // plain data in, plain data out; web/panels.js draws it. A hidden panel stays in the tree, so it comes back where it was.
-//   layout  {root, hidden:[key]}
+//   layout  {root, hidden:[key], asking?:key}   asking: the panel with a question in it, for as long as it is open
 //   split   {dir:'row'|'col', sizes:[share], children:[split|stack]}
 //   stack   {tabs:[key], active:key}
 export const PANELS=['video','timeline','text','comments'];
 
 const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
+const ASKING=264;           // px: the least height of a panel with a question in it, so the words and the button fit
 const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
 const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
 const OUTER_SHARE=.3;
@@ -51,7 +52,7 @@ export const shown=layout=>stacksOf(layout.root).map(node=>front(node,layout.hid
 const front=({tabs,active},hidden)=>hidden.includes(active)?tabs.find(key=>!hidden.includes(key)):active;
 
 /** Bring a panel on screen: no longer hidden, and in front of the other tabs. */
-export const show=(layout,key)=>({root:replaceStack(layout.root,key,node=>({...node,active:key})),hidden:layout.hidden.filter(other=>other!==key)});
+export const show=(layout,key)=>({...layout,root:replaceStack(layout.root,key,node=>({...node,active:key})),hidden:layout.hidden.filter(other=>other!==key)});
 /** Hide a panel. The last one stays: an empty dock has nothing to drag or close. */
 export function hide(layout,key) {
   const left=visible(layout);
@@ -66,15 +67,18 @@ export function drop(layout,key,target) {
   return {...layout,root:tidy(root)};
 }
 
-/** The least room a part of the tree needs along `dir`. */
-function least(node,dir,hidden) {
-  if(node.tabs)return front(node,hidden)?MIN[dir]:0;
-  const parts=node.children.map(child=>least(child,dir,hidden));
+/** The least room a part of the layout needs along `dir`. */
+function least(node,dir,layout) {
+  if(node.tabs){
+    const key=front(node,layout.hidden);
+    return !key?0:dir==='col'&&key===layout.asking?ASKING:MIN[dir];
+  }
+  const parts=node.children.map(child=>least(child,dir,layout));
   return node.dir===dir?sum(parts):Math.max(...parts);
 }
 
 /** Whether every panel gets its least size in a dock of w by h pixels. */
-const fits=({root,hidden},w,h)=>least(root,'row',hidden)<=w&&least(root,'col',hidden)<=h;
+const fits=(layout,w,h)=>least(layout.root,'row',layout)<=w&&least(layout.root,'col',layout)<=h;
 
 /** `room` pixels divided by share, each part at least its own least; without room for that, divided by those leasts. */
 function divide(room,shares,leasts) {
@@ -89,8 +93,8 @@ function divide(room,shares,leasts) {
 }
 
 /** Every panel's, stack's and seam's place in a dock of w by h pixels, on whole pixels and without gaps. */
-export function arrange({root,hidden},w,h) {
-  const panels={},stacks=[],seams=[];
+export function arrange(layout,w,h) {
+  const {root,hidden}=layout,panels={},stacks=[],seams=[];
   const place=(node,box,path)=>{
     if(node.tabs){
       const active=front(node,hidden);
@@ -99,7 +103,7 @@ export function arrange({root,hidden},w,h) {
     }
     const row=node.dir==='row',start=row?box.x:box.y,room=row?box.w:box.h;
     const drawn=node.children.map((child,i)=>({child,i})).filter(({child})=>stacksOf(child).some(part=>front(part,hidden)));
-    const leasts=drawn.map(({child})=>least(child,node.dir,hidden)),sizes=divide(room,drawn.map(({i})=>node.sizes[i]),leasts);
+    const leasts=drawn.map(({child})=>least(child,node.dir,layout)),sizes=divide(room,drawn.map(({i})=>node.sizes[i]),leasts);
     let end=0,from=start,before=null;
     const keys=[],parts=[];
     for(const [at,{child,i}] of drawn.entries()){

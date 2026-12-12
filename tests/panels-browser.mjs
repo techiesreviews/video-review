@@ -203,7 +203,57 @@ try{
       assert.ok(seen.whole&&seen.hit&&seen.bottom<=end,`${selector} ${message} ${JSON.stringify(seen)}`);
     }
   };
+  /** On a touch screen every line has a place where a finger gets 44 px of it, and no control near a line loses its press. */
+  const touchLines=async(page,message)=>{
+    await settled(page,'#dock');
+    const {lines,lost}=await page.evaluate(()=>{
+      const at=(x,y)=>document.elementFromPoint(x,y),lines={},lost=[];
+      for(const line of document.querySelectorAll('.seam')){
+        const b=line.getBoundingClientRect(),row=line.dataset.dir==='row';let long=0,best=0;
+        for(let along=2;along<(row?b.height:b.width);along+=4){
+          let across=0;for(let d=-50;d<=50;d++)if(at(row?b.x+d:b.x+along,row?b.y+along:b.y+d)===line)across++;
+          long=across>=44?long+4:0;best=Math.max(best,long);
+        }
+        lines[line.getAttribute('aria-label')]=best;
+      }
+      for(const control of document.querySelectorAll('.panel[data-on] :is(button,input,select,label,[tabindex="0"]):not(.transcript-text)')){
+        const b=control.getBoundingClientRect(),p=control.closest('.panel').getBoundingClientRect();
+        const left=Math.max(b.left,p.left),right=Math.min(b.right,p.right),top=Math.max(b.top,p.top),end=Math.min(b.bottom,p.bottom);
+        if(right-left<4||end-top<4||getComputedStyle(control).visibility==='hidden')continue;
+        const x=(left+right)/2,y=(top+end)/2;
+        if([[x,y],[left+2,y],[right-2,y],[x,top+2],[x,end-2]].some(place=>at(...place)?.matches('.seam')))lost.push(control.id||control.className);
+      }
+      return {lines,lost};
+    });
+    assert.ok(Object.keys(lines).length);
+    for(const [name,long] of Object.entries(lines))assert.ok(long>=44,`${message}: ${name} has a place of 44 by 44 px for a finger (${long}).`);
+    assert.deepEqual(lost,[],`${message}: the lines leave the controls near them alone.`);
+  };
   const selectedWord=page=>page.locator('.transcript-word.selected').first().boundingBox();
+
+  // Touch: the lines on the first phone layout, with two panels beside each other, and on a tablet.
+  await phone.setViewportSize({width:390,height:844});await touchLines(phone,'Phone');
+  await phone.locator(tab('comments')).focus();await phone.keyboard.press('Shift+ArrowLeft');
+  assert.deepEqual(await onScreen(phone),['video','timeline','text','comments']);await touchLines(phone,'Two panels beside each other');
+  {const before=await box(phone,'text'),line=await settled(phone,'.seam[data-dir=row]'),y=line.y+line.height-30;
+    await point('touchStart',line.x-18,y);await point('touchMove',line.x-30,y);await point('touchMove',line.x-48,y);await point('touchEnd');
+    assert.notEqual((await box(phone,'text')).width,before.width,'A finger 18 px beside a line takes it.');}
+  await phone.setViewportSize({width:1024,height:768});await touchLines(phone,'Tablet');
+
+  // Video at its least height, and then the page has no recording: the question gets the room it needs, until it is answered.
+  for(const width of [390,320]){
+    const asks=await open({viewport:{width,height:844},hasTouch:true,isMobile:true});
+    const line=asks.locator('.seam[aria-label="Resize Video and Timeline"]');await line.focus();
+    for(let press=0;press<40;press++)await asks.keyboard.press('ArrowUp');
+    assert.equal((await box(asks,'video')).height,72);
+    await asks.route('**/api/videos',route=>route.fulfill({json:[]}));await asks.reload();await asks.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    await settled(asks,'#dock');await reachable(asks,['#gateTitle','#gateText','#gateBtn'],`is in sight with Video at its least height, ${width} px wide.`);
+    const text=await asks.locator('.gate-text').evaluate(node=>({all:node.scrollHeight,seen:node.clientHeight}));assert.ok(text.seen>=text.all,`The whole question is in sight at ${width}.`);
+    await asks.locator('#gateBtn').tap();assert.equal(await asks.locator('#localVideoDialog').isVisible(),true);
+    await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
+    assert.equal((await box(asks,'video')).height,72,'Video gets its own height back.');
+    await asks.close();
+  }
 
   // A small phone: the empty library keeps its button whole, and the words stay in sight once there is a cut.
   const small=await (await browser.newContext({viewport:{width:320,height:568},hasTouch:true,isMobile:true})).newPage();
@@ -239,6 +289,7 @@ try{
   await small.setViewportSize({width:320,height:568});
   await small.locator('#panelsBtn').tap();
   await reachable(small,[1,2,3,4].map(n=>`#panelsMenu button:nth-child(${n})`),'is on the screen.');
+  for(const height of await small.locator('#panelsMenu button').evaluateAll(list=>list.map(row=>row.getBoundingClientRect().height)))assert.ok(height>=44,`A row of the Panels menu is ${height} px high.`);
 
   // A narrow window beside the video: the comment form wraps, and both ways to save a range can be pressed.
   const middle=await open({viewport:{width:1024,height:700}});
