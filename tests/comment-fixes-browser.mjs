@@ -1,12 +1,24 @@
 // Markers, Undo, labels changed in another tab, malformed backups, keyboard focus and touch sizes (TOOLS-608).
-// Synthetic backups in fresh browsers, with no network or real review data. Every check runs, so one failure does not hide another.
+// Synthetic backups in fresh browsers, with no network or real review data. Needs Playwright and ffmpeg. Every check runs, so one failure does not hide another.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {chromium} from 'playwright';
 
 const video={id:'v',title:'Review',label:'Cut',durationMs:7200000,fps:30};
 const mine={id:'mine',videoId:'v',startMs:1000,endMs:null,category:'edit',status:'open',text:'Mine',createdAt:'2026-01-01T00:00:00Z',replies:[]};
 const agents={...mine,id:'agents',author:'ai',startMs:0,text:'From the agent'};
+const temp=await mkdtemp(join(tmpdir(),'video-comment-fixes-'));
+/** A tiny made-up video of this many seconds, offered under the name the review knows. */
+async function clip(seconds){
+  const path=join(temp,`${seconds}.mp4`);
+  const made=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i',`color=c=0x1b1f3b:s=320x180:r=30:d=${seconds}`,'-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',path],{windowsHide:true,encoding:'utf8'});
+  assert.equal(made.status,0,made.stderr);
+  return {name:'cut.mp4',mimeType:'video/mp4',buffer:await readFile(path)};
+}
+const tenSeconds=await clip(10),fiveSeconds=await clip(5);
 const browser=await chromium.launch();
 let failed=0;
 
@@ -14,6 +26,8 @@ let failed=0;
 async function open(context,relay=()=>{},{deaf=false}={}){
   const page=await context.newPage();
   if(deaf)await page.addInitScript(()=>{window.BroadcastChannel=class{postMessage(){}close(){}};});
+  // Playwright can answer a plain file input, not the browser's own file picker.
+  await page.addInitScript(()=>{delete window.showOpenFilePicker;});
   page.setDefaultTimeout(5000);
   page.errors=[];page.on('pageerror',error=>page.errors.push(error.message));
   await page.route('**/*',route=>{
@@ -178,14 +192,36 @@ await check('Undo keeps an agent’s reply this tab had not heard of yet',[mine]
 
 await check('labels saved in two tabs before either hears of the other are both kept',[mine],async(page,context)=>{
   const tabs=[await open(context,undefined,{deaf:true}),await open(context,undefined,{deaf:true})];
-  for(const tab of tabs){await showComments(tab);await openLabels(card(tab,'mine'));}
-  for(const [i,label] of ['Music','SFX'].entries()){
-    const box=card(tabs[i],'mine');
-    await button(box,label).click();await button(box,'Save').click();await box.locator('.comment-labels').waitFor();
-  }
+  const boxes=tabs.map(tab=>card(tab,'mine'));
+  for(const [i,label] of ['Music','SFX'].entries()){await showComments(tabs[i]);await openLabels(boxes[i]);await button(boxes[i],label).click();}
+  await Promise.all(boxes.map(box=>button(box,'Save').evaluate(save=>save.click())));
+  for(const box of boxes)await box.locator('.comment-labels').waitFor();
   await tabs[0].reload();await showComments(tabs[0]);
-  assert.equal(await card(tabs[0],'mine').locator('.comment-labels').innerText(),'Music · SFX');
+  assert.equal(await boxes[0].locator('.comment-labels').innerText(),'Music · SFX');
 });
+
+const words=[0,1,2,3].map(i=>({id:'W'+i,text:'word'+i,startMs:i*1000+50,endMs:i*1000+900}));
+const tenSecondReview={videos:[{...video,durationMs:10000,fileName:'cut.mp4',keepRanges:[[0,300]]}],transcripts:{v:{words,cuts:[],revision:'synthetic'}}};
+for(const where of ['the tab the agent uses','another tab'])await check(`a prompt open in ${where} takes the file of the agent’s new cut, not the old one`,[mine],async(page,context,width)=>{
+  const agent=await watched(page,context),other=await open(context,()=>{throw Error('A second tab must not connect');});
+  const [tab,follower]=where==='another tab'?[other,agent.tab]:[agent.tab,other];
+  const show=(page,name)=>width===390?page.locator(`.panel[data-on] [data-tab=${name}]`).tap():null;
+  const choose=async file=>{const [chooser]=await Promise.all([tab.waitForEvent('filechooser'),tab.locator('#gateBtn').click()]);await chooser.setFiles(file);};
+  const plays=page=>page.waitForFunction(()=>{const v=document.querySelector('#video');return v.readyState>=1&&Math.round(v.duration)===5;});
+  await show(tab,'video');await tab.locator('#gateBtn').waitFor();
+  assert.equal((await agent.send('op1',{action:'open-video',videoId:'v',render:{durationMs:5000,keepRanges:[[0,150]]}})).ok,true);
+  await tab.waitForFunction(()=>document.querySelector('#seek').max==='5');
+  await choose(tenSeconds);
+  await tab.locator('#toast.show.error',{hasText:'That file is a different cut'}).waitFor();
+  assert.equal(await tab.locator('#video').getAttribute('src'),null,'The old cut does not play');
+  await choose(fiveSeconds);await plays(tab);
+  assert.equal(await tab.locator('#gate').isVisible(),false);
+  await plays(follower);
+  // The transcript knows the new length too: the preview of a cut counts down from five seconds.
+  await show(agent.tab,'text');
+  const last=agent.tab.locator('.transcript-word').last();await last.waitFor();await last.click();await agent.tab.locator('.bar-delete').click();
+  await agent.tab.waitForFunction(()=>/^Preview cut · 0?0:0[34]/.test(document.querySelector('#cutPreviewStatus').textContent));
+},tenSecondReview);
 
 await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
   const agent=await watched(page,context),tab=agent.tab,box=card(tab,'agents');
@@ -295,5 +331,5 @@ await check('Save and Cancel are easy to tap and fit a narrow panel',[mine],asyn
   assert.ok(await box.locator('.edit-row').evaluate(row=>row.scrollWidth<=row.clientWidth&&row.children[0].getBoundingClientRect().bottom<=row.children[1].getBoundingClientRect().top),'The buttons wrap when there is no room beside each other');
 });
 
-await browser.close();
+await browser.close();await rm(temp,{recursive:true,force:true});
 process.exitCode=failed?1:0;

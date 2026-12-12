@@ -112,7 +112,14 @@ async function browserBackend(events){
   let state=(await idbGet('state'))||emptyReview();
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
   const contextState=()=>({videos:state.videos.map(v=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
-  async function change(edit){const {review,result}=await changeReview(edit);state=review;channel.postMessage('changed');relay.share();return result;}
+  // The page holds on to its videos, e.g. in the prompt that asks for a file, so a change updates those same objects.
+  async function change(edit){
+    const {review,result}=await changeReview(edit);
+    review.videos=review.videos.map(v=>{const held=state.videos.find(x=>x.id===v.id);return held?Object.assign(held,v):v;});
+    state=review;channel.postMessage('changed');relay.share();return result;
+  }
+  // After a change in another tab the page may still ask for a file with its older copy of the video.
+  const latest=v=>state.videos.find(x=>x.id===v.id)||v;
   channel.onmessage=async event=>{
     const msg=event.data;
     if(msg?.type==='relay-status'){if(!relay.owner){relay.status=msg.status;events.onAgentStatus?.(msg.status);}return;}
@@ -204,12 +211,12 @@ async function browserBackend(events){
       }}catch{staleHandle=true;}}
       if(old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
       if(cached?.key===key&&cached.file instanceof Blob)return useFile(v.id,cached.file);
-      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');const file=await handle.getFile();await checkMediaDuration(v,file);await rememberFile(v,file,handle);return useFile(v.id,file);}};
+      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');const file=await handle.getFile();v=latest(v);await checkMediaDuration(v,file);await rememberFile(v,file,handle);return useFile(v.id,file);}};
       return {needsFile:true,newRender:!!v.mediaRevision,fileName:v.fileName};
     },
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */
     async attach(v,file,handle){
-      await checkMediaDuration(v,file);const remembered=await rememberFile(v,file,handle);
+      v=latest(v);await checkMediaDuration(v,file);const remembered=await rememberFile(v,file,handle);
       const details={fileSize:file.size,fingerprint:await sampledFingerprint(file),fileName:file.name};
       Object.assign(v,details);await change(saved=>{const video=saved.videos.find(x=>x.id===v.id);if(video)Object.assign(video,details);});
       return {...useFile(v.id,file),remembered};
