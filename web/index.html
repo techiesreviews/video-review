@@ -6,7 +6,7 @@
   <div class="menu-wrap library-wrap"><h1><button id="libraryBtn" type="button" aria-haspopup="dialog" aria-expanded="false"><span id="videoTitle">Video Review</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></h1><div id="libraryMenu" class="menu library-menu" role="dialog" aria-label="Video library" hidden><input id="librarySearch" type="search" aria-label="Search videos and transcripts" placeholder="Search titles, transcripts…"><div id="libraryResults" class="library-results"></div><div class="library-footer"><button id="libraryAdd" type="button">＋ Add video</button><button id="libraryRemoved" type="button" class="link">Removed videos</button></div></div></div>
   <select id="videoSelect" class="internal-video-select" aria-label="Video version" aria-hidden="true" tabindex="-1"></select><span id="saveState" role="status"></span>
   <div class="header-actions">
-    <div class="menu-wrap"><button id="panelsBtn" class="ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="panelsMenu">Panels<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div id="panelsMenu" class="menu panels-menu" role="menu" aria-label="Panels" hidden></div></div>
+    <div class="menu-wrap"><button id="panelsBtn" class="ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="panelsMenu">Panels<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div id="panelsMenu" class="menu player-menu panels-menu" role="menu" aria-label="Panels" hidden></div></div>
     <button id="resetLayout" class="ghost" type="button" aria-label="Reset layout" title="Reset layout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4.2h4.2"/></svg><span>Reset layout</span></button>
     <span id="libraryLabel" class="version" hidden></span>
     <button id="addVideo" class="ghost" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add video</button>
@@ -18,7 +18,7 @@
 </header>
 <main id="dock">
   <section class="panel dark" data-panel="video"><div class="panel-body">
-      <div class="screen"><video id="video" preload="metadata" playsinline></video><div id="loading" class="loading">Loading your video…</div><div id="gate" class="gate" hidden><strong id="gateTitle"></strong><p id="gateText"></p><button id="gateBtn" class="primary" type="button"></button></div><button id="bigPlay" class="big-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
+      <div class="screen"><video id="video" preload="metadata" playsinline></video><div id="loading" class="loading">Loading your video…</div><div id="gate" class="gate" hidden><div class="gate-text"><strong id="gateTitle"></strong><p id="gateText"></p></div><button id="gateBtn" class="primary" type="button"></button></div><button id="bigPlay" class="big-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
   </div></section>
   <section class="panel dark" data-panel="timeline"><div class="panel-body"><div class="controls">
         <div class="control-row">

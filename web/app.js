@@ -61,7 +61,8 @@ video.addEventListener('pause',()=>{if(readingClock!==null)cancelAnimationFrame(
 // The panels (web/panels.js). While the Video panel is off screen, the reading clock above keeps the words with the sound.
 const panels=createPanels({dock:$('#dock'),menu:$('#panelsMenu'),menuButton:$('#panelsBtn'),reset:$('#resetLayout'),storage:settingsStore,
   leaveTheater:()=>{settings.theater=false;applySettings();},
-  onChange:()=>{startReadingClock();transcriptPanel.reflow();requestAnimationFrame(placeOpenMenus);}});
+  onChange:()=>{startReadingClock();transcriptPanel.reflow();},
+  onMove:()=>{transcriptPanel.placeBar();placeOpenMenus();}});
 video.addEventListener('loadedmetadata',()=>{$('#loading').style.display='none';if(!syncDuration())return;renderTime();if(announceReload){announceReload=false;toast(`Loaded the new render of ${active.title}.`);}if(pendingSeek!==null){const ms=pendingSeek;pendingSeek=null;seek(ms);}});
 video.addEventListener('pause',()=>reportView());video.addEventListener('seeked',()=>reportView());
 // A file replaced on disk stops playing; reloadIfChanged then picks up the new render.
@@ -229,13 +230,13 @@ function renderAgent(status){agentStatus=status;const btn=$('#agentBtn'),names=[
   $('#agentInfo').textContent=names.length?`${names.join(', ')} can read your comments in this browser and reply. Keep this tab open while it works.`:'Paste the copied prompt into Claude Code or Codex. This button changes once the agent connects.';}
 async function connectAgent(){try{const token=await backend.agent.connect();await copy(connectionPrompt(token));toast('Copied a prompt to connect your agent. Paste it into Claude Code or Codex.');}catch(e){showToastError(e.message);}}
 function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu'))if(m!==menu)m.hidden=true;if(menu)menu.hidden=show===undefined?!menu.hidden:!show;$('#libraryBtn').setAttribute('aria-expanded',String(!$('#libraryMenu').hidden));
-  for(const m of document.querySelectorAll('.player-menu,#panelsMenu'))$(`[aria-controls="${m.id}"]`).setAttribute('aria-expanded',String(!m.hidden));}
+  for(const m of document.querySelectorAll('.player-menu'))$(`[aria-controls="${m.id}"]`).setAttribute('aria-expanded',String(!m.hidden));}
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};
 $('#agentCopy').onclick=()=>{toggleMenu($('#agentMenu'),false);connectAgent();};
 $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{await backend.agent.disconnect();toast('Disconnected. Agents can no longer read your comments.');}catch(error){showToastError(error.message);}};
 $('#moreBtn').onclick=e=>{e.stopPropagation();toggleMenu($('#moreMenu'));};
 // The Panels menu stays open while panels are ticked on and off; opened from the keyboard, it takes the focus.
-$('#panelsBtn').onclick=e=>{e.stopPropagation();const menu=$('#panelsMenu');toggleMenu(menu);if(!menu.hidden&&e.detail===0)menu.querySelector('button').focus();};
+$('#panelsBtn').onclick=e=>{const menu=$('#panelsMenu');openPlayerMenu(e,menu);if(!menu.hidden&&e.detail===0)menu.querySelector('button').focus();};
 document.addEventListener('click',e=>{if(!e.target.closest('.menu'))toggleMenu(null,false);});
 
 // Wiring
@@ -254,16 +255,16 @@ $('#mute').onclick=()=>{video.muted=!video.muted;$('#mute').textContent=video.mu
 function toggleFullscreen(){document.fullscreenElement?document.exitFullscreen():$('#dock').requestFullscreen();}
 $('#fullscreen').onclick=toggleFullscreen;
 
-// Player menus: speed and settings. Fixed to the screen above their button, so the Timeline panel and full screen
-// do not clip them; each shows its state on its own buttons.
+// Player menus: speed, settings and Panels. Fixed to the screen above or below their button, so no panel, full screen
+// or screen edge clips them; each shows its state on its own buttons.
 function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8,edge=document.documentElement.clientWidth;menu.style.right=`${Math.max(8,Math.min(edge-r.right,edge-w-8))}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
 const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);};
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
-// Escape closes an open player menu or the Panels menu from anywhere (Safari does not focus a clicked button). It is caught first and
+// Escape closes an open player menu from anywhere (Safari does not focus a clicked button). It is caught first and
 // goes no further, so that one Escape never also leaves the transcript's edit bar or reaches the player shortcuts.
-document.addEventListener('keydown',e=>{const menu=e.key==='Escape'&&document.querySelector(':is(.player-menu,#panelsMenu):not([hidden])');if(!menu)return;
+document.addEventListener('keydown',e=>{const menu=e.key==='Escape'&&document.querySelector('.player-menu:not([hidden])');if(!menu)return;
   e.preventDefault();e.stopPropagation();const inside=menu.parentElement.contains(document.activeElement);toggleMenu(null,false);if(inside)$(`[aria-controls="${menu.id}"]`).focus();},true);
 document.addEventListener('scroll',placeOpenMenus,{capture:true,passive:true});
 addEventListener('resize',placeOpenMenus);document.addEventListener('fullscreenchange',()=>toggleMenu(null,false));

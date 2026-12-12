@@ -66,6 +66,8 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
 @media(pointer:coarse){#libraryBtn,.header-actions :is(.ghost,.primary){position:relative}#libraryBtn::after,.header-actions :is(.ghost,.primary)::after{content:'';position:absolute;inset:-9px -3px}main{--bar:44px}.panel-tab{padding-inline:12px;font-size:13px}.panel-close{width:44px;height:44px}.seam[data-dir=row]::after{inset-inline:-12px}.seam[data-dir=col]::after{inset-block:-10px}}
 @media(prefers-reduced-motion:no-preference){
  .panel{transition:left .24s var(--settle),top .24s var(--settle),width .24s var(--settle),height .24s var(--settle),visibility .24s}
+ /* A panel that comes on screen is visible at once: something inside it may take the focus right away. */
+ .panel[data-on]{transition-property:left,top,width,height}
  main.still .panel,[data-resizing] .panel{transition:none}
  .drop-place{transition:left .12s ease-out,top .12s ease-out,width .12s ease-out,height .12s ease-out}
  .panel-close{transition:opacity .12s ease-out,scale .12s ease-out}
@@ -105,12 +107,13 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .ask-where{margin:2px 0 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 #askAgentNote{height:30px;padding:0 13px;font-size:13px}#askAgentNote:disabled{opacity:.5}
 .spacer{flex:1}
-#transcriptPanel{display:flex;flex-direction:column;height:100%}.transcript-tools,.transcript-selection,.transcript-notice{flex-shrink:0}
+/* A small Text panel scrolls as a whole, and the words always keep the room of one line. */
+#transcriptPanel{display:flex;flex-direction:column;height:100%;overflow:auto}.transcript-tools,.transcript-selection,.transcript-notice{flex-shrink:0}
 .transcript-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px 10px}.transcript-heading h2{font-size:17px;margin:0;letter-spacing:-.2px}.transcript-heading p{font-size:12px;color:var(--muted);margin:3px 0 0}.transcript-heading .ghost{height:32px;font-size:12px;padding:0 12px}
 .transcript-tools{display:flex;align-items:center;gap:14px;padding:8px 20px;flex-wrap:wrap}.transcript-search{display:flex;align-items:center;flex:1;min-width:160px;font-size:12px;color:var(--muted)}.transcript-search input{width:100%;min-width:80px;border:1px solid var(--line);border-radius:7px;padding:6px 9px;background:var(--canvas);font-size:13px}.follow-words{display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;color:var(--muted)}.follow-words input{accent-color:var(--accent)}.transcript-tools>.ghost{height:32px;font-size:12px;padding:0 12px}
 /* The words grow with their panel, from small beside the picture to large when the panel has the window. */
 [data-panel=text]>.panel-body{--reading-size:clamp(16px,min(10px + var(--h,0px)*.03,8px + var(--w,0px)*.03),28px)}
-.transcript-help{font-size:12px;color:var(--muted);margin:0;padding:0 20px 12px;line-height:1.5}.transcript-text{border-top:1px solid var(--line);padding:1em 20px;flex:1 1 0;min-height:0;container-type:inline-size;overflow:auto;line-height:1.85;font-size:var(--reading-size);scroll-padding:20px}.transcript-empty{font-size:14px;color:var(--muted);max-width:560px;margin:8px 0;line-height:1.65}.transcript-paragraph{margin:0 0 1em;padding-left:72px;position:relative}.paragraph-time{position:absolute;left:0;top:calc(.925*var(--reading-size) - 12px);font:10px var(--mono);line-height:24px;color:var(--faint)}.paragraph-time:hover{color:var(--accent)}.transcript-word{border-radius:3px;padding:2px 1px;cursor:pointer}.transcript-word:hover{background:var(--canvas)}.transcript-word.spoken{background:#ddd9ff;box-shadow:0 2px 0 var(--accent)}.transcript-word.selected{background:var(--accent-soft);color:var(--accent);box-shadow:0 1px 0 #c7c3fd}.transcript-word.found{background:#fff0b3}
+.transcript-help{font-size:12px;color:var(--muted);margin:0;padding:0 20px 12px;line-height:1.5}.transcript-text{border-top:1px solid var(--line);padding:1em 20px;flex:1 0 0;min-height:4em;container-type:inline-size;overflow:auto;line-height:1.85;font-size:var(--reading-size);scroll-padding:20px}.transcript-empty{font-size:14px;color:var(--muted);max-width:560px;margin:8px 0;line-height:1.65}.transcript-paragraph{margin:0 0 1em;padding-left:72px;position:relative}.paragraph-time{position:absolute;left:0;top:calc(.925*var(--reading-size) - 12px);font:10px var(--mono);line-height:24px;color:var(--faint)}.paragraph-time:hover{color:var(--accent)}.transcript-word{border-radius:3px;padding:2px 1px;cursor:pointer}.transcript-word:hover{background:var(--canvas)}.transcript-word.spoken{background:#ddd9ff;box-shadow:0 2px 0 var(--accent)}.transcript-word.selected{background:var(--accent-soft);color:var(--accent);box-shadow:0 1px 0 #c7c3fd}.transcript-word.found{background:#fff0b3}
 .transcript-join{font:500 10px var(--mono);border:1px solid #dfdce9;background:var(--canvas);color:var(--muted);border-radius:5px;padding:3px 5px;vertical-align:middle;white-space:nowrap}.transcript-join.risky{background:#fff4df;border-color:#f1d296;color:#835414}.transcript-join:hover{border-color:var(--accent);color:var(--accent)}
 @container (width < 560px){.transcript-paragraph{padding-left:0;padding-top:20px}.paragraph-time{top:-5px}}
 .pill{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 20px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-weight:600;font-size:15px;box-shadow:0 1px 2px rgba(20,20,40,.04)}.pill:hover{border-color:#cfcfda}
@@ -118,15 +121,16 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .shortcuts{margin:0;color:var(--faint);font-size:12px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}.shortcuts kbd{margin-left:6px}.shortcuts kbd+kbd{margin-left:0}
 
 /* Sidebar */
-.sidebar{display:flex;flex-direction:column;height:100%}
-.composer{margin:12px 12px 4px;border:1px solid var(--line);border-radius:22px;padding:8px 10px 8px 8px;transition:border-color .15s,box-shadow .15s,border-radius .15s}
+.sidebar{display:flex;flex-direction:column;height:100%;overflow:auto}
+.composer{flex:none;margin:12px 12px 4px;border:1px solid var(--line);border-radius:22px;padding:8px 10px 8px 8px;transition:border-color .15s,box-shadow .15s,border-radius .15s}
 .composer.open,.composer:focus-within{border:2px solid var(--accent);padding:7px 9px 9px 7px;border-radius:14px;box-shadow:0 0 0 4px var(--accent-soft)}
 .composer-input{display:flex;gap:10px;align-items:flex-start}
 .avatar{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:#ffe8d6;color:#c2622a;font-size:12px;font-weight:700}
 .avatar.ai{background:var(--accent-soft);color:var(--accent);font-size:10px}
 #noteText{flex:1;border:0;outline:0;resize:none;background:none;padding:3px 0;min-height:26px;line-height:1.45;font-size:14px}
 #noteText::placeholder{color:var(--faint)}
-.composer-tools{display:none;align-items:center;gap:8px;margin-top:10px;padding-left:2px}
+.composer-tools{display:none;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px;padding-left:2px}
+.composer-tools>.spacer{margin-inline-start:-8px} /* no double gap around it, so the buttons fit on one line sooner */
 .composer.open .composer-tools,.composer:focus-within .composer-tools{display:flex}
 .stamp{height:28px;padding:0 9px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font:500 12px var(--mono)}.stamp:hover{background:#e4e2ff}
 #saveNote{height:34px;padding:0 15px;font-size:13px}
@@ -135,11 +139,11 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .range-editor input{display:block;width:100%;margin-top:4px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;font:12px var(--mono);background:var(--canvas)}
 .range-editor p{grid-column:1/3;margin:0;color:var(--faint);font-size:11px}
 #error{margin:8px 2px 0;color:#d03b3b;font-size:12px}#error:empty{display:none}
-.list-head{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 8px 16px;margin:0 0 0;border-bottom:1px solid var(--line)}
+.list-head{display:flex;flex:none;align-items:center;justify-content:space-between;padding:10px 12px 8px 16px;margin:0 0 0;border-bottom:1px solid var(--line)}
 .list-head h2{margin:0;font-size:16px;font-weight:600}
 .filters{display:flex;gap:2px;background:var(--canvas);border-radius:9px;padding:3px}
 .filters button{padding:4px 11px;border-radius:7px;font-size:12px;font-weight:500;color:var(--muted)}.filters button.active{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(20,20,40,.08)}
-.comments{flex:1;overflow:auto;padding:8px 8px 24px}
+.comments{flex:1 0 0;min-height:120px;overflow:auto;padding:8px 8px 24px}
 .comment{display:flex;gap:10px;padding:12px;border-radius:12px;position:relative;transition:background .15s}
 .comment:hover{background:#fafafc}.comment.active{background:var(--accent-soft)}.comment.flash{animation:flash .9s}
 @keyframes flash{0%,40%{background:#dcd9ff}}
@@ -188,7 +192,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .menu button[hidden]{display:none}
 .menu .danger{color:#c03535}
 .menu p{margin:4px 11px 8px;color:var(--muted);font-size:12px;line-height:1.5}
-/* Player menus (speed, settings): fixed to the screen so the Timeline panel does not cut them; app.js places them. */
+/* Player menus (speed, settings, Panels): fixed to the screen so no panel or screen edge cuts them; app.js places them. */
 .player-menu{position:fixed;top:auto;right:auto;min-width:190px;max-height:calc(100dvh - 16px);overflow:auto;color:var(--text);font-weight:500;text-align:left}
 .player-menu button[aria-pressed],.panels-menu button{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .player-menu button[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
@@ -212,11 +216,13 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 #agentLabel{position:absolute;width:1px;height:1px;overflow:clip;clip-path:inset(50%);white-space:nowrap}}
 
 /* The player asks for the file when the browser does not have it (yet) */
-.gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px;text-align:center;color:#ececf2;background:radial-gradient(circle at 50% 40%,#1d1c2b,#0c0c0f 70%)}
+.gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(6px,var(--h,400px)*.04,18px);padding:clamp(8px,var(--h,400px)*.08,32px);text-align:center;color:#ececf2;background:radial-gradient(circle at 50% 40%,#1d1c2b,#0c0c0f 70%)}
 .gate[hidden]{display:none}
-.gate strong{font-size:20px;font-weight:600}
-.gate p{margin:0 0 8px;max-width:440px;color:#a9a9b8;font-size:14px}
-.gate .primary{height:44px;padding:0 22px;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* In a low Video panel the message scrolls and the button stays whole. */
+.gate-text{min-height:0;overflow:auto}
+.gate strong{display:block;font-size:clamp(15px,var(--h,400px)*.1,20px);font-weight:600;line-height:1.25}
+.gate p{margin:10px auto 0;max-width:440px;color:#a9a9b8;font-size:14px}
+.gate .primary{flex:none;height:44px;padding:0 22px;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 
 /* Add a video */
 .dialog{border:0;border-radius:16px;padding:24px;width:min(440px,calc(100vw - 32px));box-shadow:0 24px 60px rgba(20,20,40,.25)}
