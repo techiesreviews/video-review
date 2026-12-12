@@ -343,6 +343,73 @@ try{
     assert.ok(room.high>=40&&room.last,`The question can be read to its end on a low screen ${JSON.stringify(room)}.`);
     await low.locator('#gateBtn').tap();assert.equal(await low.locator('#localVideoDialog').isVisible(),true);await low.context().close();}
 
+  // A phone on its side with all four panels above each other: the question gets the whole dock, the user can still open
+  // another panel and come back, and every panel is where it was once the question is answered.
+  {const four={root:{dir:'col',sizes:[1,1,1,1],children:['video','timeline','text','comments'].map(key=>({tabs:[key],active:key}))},hidden:[]};
+    const low=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    await low.evaluate(four=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:four,narrow:four})),four);
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    assert.deepEqual(await onScreen(low),four.root.children.map(({active})=>active));
+    await low.setViewportSize({width:568,height:320});
+    const whole=async message=>{
+      assert.deepEqual(await onScreen(low),['video'],message);await reachable(low,['#gateTitle','#gateText','#gateBtn'],message);
+      assert.equal((await low.locator('#gateBtn').boundingBox()).height,44);
+      assert.ok(await low.locator('.gate-text').evaluate(node=>node.scrollHeight<=node.clientHeight),`${message} Every word is in sight.`);
+    };
+    const choose=async name=>{await low.locator('#panelsBtn').tap();await low.locator('#panelsMenu button',{hasText:name}).tap();await low.keyboard.press('Escape');};
+    await whole('The question has the whole dock.');
+    await choose('Comments');assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'Another panel can be opened.');
+    await low.locator(tab('video')).tap();await whole('A tap on its name gives the question the whole dock again.');
+    await low.setViewportSize({width:390,height:844});
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'Upright there is room for all four.');
+    await reachable(low,['#gateBtn'],'is whole among four panels on an upright phone.');
+    await low.setViewportSize({width:568,height:320});await whole('On its side again.');
+    await low.locator('#gateBtn').tap();assert.equal(await low.locator('#localVideoDialog').isVisible(),true);
+    assert.deepEqual(await low.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')).narrow),four,'The saved layout is the same.');
+    await low.unroute('**/api/videos');await low.reload();await ready(low);
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'All four are back once there is a video.');
+    await low.context().close();}
+
+  // On that phone Comments can go beside Text while the question is open, with a finger and with the keyboard.
+  for(const by of ['finger','keyboard']){
+    const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    await settled(low,'#dock');
+    if(by==='keyboard'){await low.locator(tab('comments')).focus();await low.keyboard.press('Shift+ArrowRight');}
+    else{
+      const touch=await low.context().newCDPSession(low),name=await low.locator(tab('comments')).boundingBox(),text=await box(low,'text');
+      const point=(type,x,y)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+      const x=name.x+name.width/2,y=name.y+name.height/2,to=[text.x+text.width-30,text.y+text.height/2];
+      await point('touchStart',x,y);await point('touchMove',x+20,y);await point('touchMove',...to);await point('touchMove',to[0]+1,to[1]);await point('touchEnd');
+    }
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],`Comments stands beside Text, with the ${by}.`);
+    const [text,comments]=[await box(low,'text'),await box(low,'comments')];
+    assert.equal(text.y,comments.y);assert.ok(comments.x>text.x);
+    await reachable(low,['#gateBtn'],`is whole after the move with the ${by}.`);
+    await low.context().close();
+  }
+
+  // Four above each other and a question that takes its height from the others: a line moves its own two panels only.
+  {const order=['video','comments','timeline','text'],layout={root:{dir:'col',sizes:[72,300,72,300],children:order.map(key=>({tabs:[key],active:key}))},hidden:[]};
+    const asks=await open({viewport:{width:390,height:790}});
+    await asks.evaluate(layout=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:layout,narrow:layout})),layout);
+    await asks.route('**/api/videos',route=>route.fulfill({json:[]}));await asks.reload();await asks.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    const heights=async()=>{await settled(asks,'#dock');const all={};for(const key of order)all[key]=(await box(asks,key)).height;return all;};
+    const before=await heights(),line=await asks.locator('.seam[aria-label="Resize Timeline and Text"]').boundingBox(),x=line.x+200,y=line.y+line.height/2;
+    assert.ok(before.video===264&&before.timeline===72,JSON.stringify(before));
+    await asks.mouse.move(x,y);await asks.mouse.down();
+    for(const by of [1,10,20]){
+      await asks.mouse.move(x,y+by);
+      assert.deepEqual(await heights(),{...before,timeline:72+by,text:before.text-by},`Only the two panels at the line change, ${by} px.`);
+    }
+    await asks.keyboard.press('Escape');assert.deepEqual(await heights(),before,'Escape puts the line back.');await asks.mouse.up();
+    await asks.mouse.move(x,y);await asks.mouse.down();await asks.mouse.move(x,y+20);await asks.mouse.up();
+    assert.deepEqual(await heights(),{...before,timeline:92,text:before.text-20});
+    await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
+    const after=await heights();assert.deepEqual([after.video,after.timeline],[72,92],'Answered: Video is low again, and the line stays moved.');
+    assert.ok(Math.abs(after.comments-after.text-20)<=1,JSON.stringify(after));
+    await asks.context().close();}
+
   // The questions about an updated cut: the whole name of the recording can be read, and the button keeps its short text whole.
   for(const [width,height] of [[320,844],[568,320]]){
     const cut=await open({viewport:{width,height},hasTouch:true,isMobile:true}),end='_the_last_words_of_the_name.mp4';
