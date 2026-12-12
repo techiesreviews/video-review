@@ -1,11 +1,15 @@
 // Where the panels sit: a tree of rows and columns with a stack of tabs at each end (docs/adr/0008). Everything here is
 // plain data in, plain data out; web/panels.js draws it. A hidden panel stays in the tree, so it comes back where it was.
-//   layout  {root, hidden:[key]}
+//   layout  {root, hidden:[key], asking?:key}   asking: the panel with a question in it, for as long as it is open
 //   split   {dir:'row'|'col', sizes:[share], children:[split|stack]}
 //   stack   {tabs:[key], active:key}
 export const PANELS=['video','timeline','text','comments'];
 
 const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
+const PLAYABLE=88;          // px: the same for Video's height: its name bar and a Play button, 44 each under a finger
+const ASKING=264;           // px: the height a panel with a question in it gets, so the words and the button fit
+const READABLE={height:120,narrow:360,tall:200}; // px: a question can still be read and answered from this height; a narrow one, with its button below the words, from `tall`
+const NAME=44,LINE=52;      // px: the width of one name under a finger, and the rest of a name bar with the place of a line in it
 const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
 const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
 const OUTER_SHARE=.3;
@@ -51,7 +55,7 @@ export const shown=layout=>stacksOf(layout.root).map(node=>front(node,layout.hid
 const front=({tabs,active},hidden)=>hidden.includes(active)?tabs.find(key=>!hidden.includes(key)):active;
 
 /** Bring a panel on screen: no longer hidden, and in front of the other tabs. */
-export const show=(layout,key)=>({root:replaceStack(layout.root,key,node=>({...node,active:key})),hidden:layout.hidden.filter(other=>other!==key)});
+export const show=(layout,key)=>({...layout,root:replaceStack(layout.root,key,node=>({...node,active:key})),hidden:layout.hidden.filter(other=>other!==key)});
 /** Hide a panel. The last one stays: an empty dock has nothing to drag or close. */
 export function hide(layout,key) {
   const left=visible(layout);
@@ -66,15 +70,20 @@ export function drop(layout,key,target) {
   return {...layout,root:tidy(root)};
 }
 
-/** The least room a part of the tree needs along `dir`. */
-function least(node,dir,hidden) {
-  if(node.tabs)return front(node,hidden)?MIN[dir]:0;
-  const parts=node.children.map(child=>least(child,dir,hidden));
+/** The least room a part of the layout needs along `dir`; a panel with a question in it needs `asking` px of height. */
+function least(node,dir,layout,asking=ASKING) {
+  if(node.tabs){
+    const key=front(node,layout.hidden);
+    if(!key)return 0;
+    if(dir==='row')return Math.max(MIN.row,LINE+NAME*node.tabs.filter(tab=>!layout.hidden.includes(tab)).length);
+    return Math.max(key==='video'?PLAYABLE:MIN.col,key===layout.asking?asking:0);
+  }
+  const parts=node.children.map(child=>least(child,dir,layout,asking));
   return node.dir===dir?sum(parts):Math.max(...parts);
 }
 
-/** Whether every panel gets its least size in a dock of w by h pixels. */
-const fits=({root,hidden},w,h)=>least(root,'row',hidden)<=w&&least(root,'col',hidden)<=h;
+/** Whether every panel gets its least size in a dock of w by h pixels, and a question in one can still be answered. */
+const fits=(layout,w,h)=>least(layout.root,'row',layout)<=w&&least(layout.root,'col',layout,0)<=h&&!crowded(layout,w,h);
 
 /** `room` pixels divided by share, each part at least its own least; without room for that, divided by those leasts. */
 function divide(room,shares,leasts) {
@@ -89,8 +98,10 @@ function divide(room,shares,leasts) {
 }
 
 /** Every panel's, stack's and seam's place in a dock of w by h pixels, on whole pixels and without gaps. */
-export function arrange({root,hidden},w,h) {
-  const panels={},stacks=[],seams=[];
+export function arrange(layout,w,h) {
+  const {root,hidden}=layout,panels={},stacks=[],seams=[];
+  // In a low dock the question gives up height first, so the other panels keep their least; its words scroll.
+  const asking=ASKING-Math.max(0,least(root,'col',layout)-h);
   const place=(node,box,path)=>{
     if(node.tabs){
       const active=front(node,hidden);
@@ -99,39 +110,61 @@ export function arrange({root,hidden},w,h) {
     }
     const row=node.dir==='row',start=row?box.x:box.y,room=row?box.w:box.h;
     const drawn=node.children.map((child,i)=>({child,i})).filter(({child})=>stacksOf(child).some(part=>front(part,hidden)));
-    const leasts=drawn.map(({child})=>least(child,node.dir,hidden)),sizes=divide(room,drawn.map(({i})=>node.sizes[i]),leasts);
-    let end=0,from=start,before=null;
-    const keys=[],parts=[];
+    const leasts=drawn.map(({child})=>least(child,node.dir,layout,asking));
+    let end=0,last=0;
+    const parts=divide(room,drawn.map(({i})=>node.sizes[i]),leasts).map((size,at)=>{
+      end+=size;
+      const to=Math.round(end),px=to-last;last=to;
+      return {i:drawn[at].i,size:px,held:size<=leasts[at],least:leasts[at]};
+    });
+    let from=start,before=null;
+    const keys=[];
     for(const [at,{child,i}] of drawn.entries()){
-      end+=sizes[at];
-      const to=start+Math.round(end),size=to-from;
-      parts.push({i,size});
+      const {size}=parts[at],to=from+size;
       const part=row?{...box,x:from,w:size}:{...box,y:from,h:size},inside=place(child,part,[...path,i]);
       if(before)seams.push({path,parts,i:before.i,j:i,dir:node.dir,a:before.keys.at(-1),b:inside[0],before:before.size,after:size,
-        leastBefore:leasts[at-1],leastAfter:leasts[at],
+        leastBefore:parts[at-1].least,leastAfter:parts[at].least,
         ...(row?{x:from,y:box.y,w:0,h:box.h}:{x:box.x,y:from,w:box.w,h:0})});
       before={i,size,keys:inside};from=to;keys.push(...inside);
     }
     return keys;
   };
   place(root,{x:0,y:0,w,h},[]);
-  return {panels,stacks,seams};
+  // Outer seams first: where two cross, the inner one is drawn on top, for the outer one is longer and has room elsewhere.
+  return {panels,stacks,seams:seams.sort((a,b)=>a.path.length-b.path.length)};
 }
 
-/** Move a seam by `delta` pixels: the two sides trade room, the rest of the layout stays. */
+/** Whether the panel with a question in it is on screen among others, and too small there to read and answer it. */
+export function crowded(layout,w,h) {
+  const box=visible(layout).length>1&&arrange(layout,w,h).panels[layout.asking];
+  return !!box&&box.h<(box.w<READABLE.narrow?READABLE.tall:READABLE.height);
+}
+
+/** How far a seam goes when it is pulled by `delta` pixels: until one side has its least size. */
+const travel=({before,after,leastBefore,leastAfter},delta)=>clamp(delta,Math.min(0,leastBefore-before),Math.max(0,after-leastAfter));
+
+/** Move a seam by `delta` pixels: the two sides trade room, the rest of the layout stays. The seam is one of `layout`. */
 export function resize(layout,seam,delta) {
-  const room=seam.before+seam.after;
-  const low=Math.min(seam.before,seam.leastBefore),high=room-Math.min(seam.after,seam.leastAfter);
-  const size=clamp(seam.before+delta,low,high);
+  const room=seam.before+seam.after,size=seam.before+travel(seam,delta);
+  if(size===seam.before)return layout;
   const change=(node,path)=>{
     if(path.length)return {...node,children:node.children.map((child,i)=>i===path[0]?change(child,path.slice(1)):child)};
-    // From the sizes on screen: a panel held at its least size is drawn larger than its share.
-    const sizes=[...node.sizes],scale=sum(seam.parts.map(({i})=>node.sizes[i]))/sum(seam.parts.map(part=>part.size));
-    for(const part of seam.parts)sizes[part.i]=scale*part.size;
+    // From the sizes in pixels: a panel held at its least size is drawn larger than its share. One that is not at this
+    // seam keeps that share, so it gets its own size back with more room.
+    const keeps=({i,held})=>held&&i!==seam.i&&i!==seam.j,free=seam.parts.filter(part=>!keeps(part));
+    const sizes=[...node.sizes],scale=sum(free.map(({i})=>node.sizes[i]))/sum(free.map(part=>part.size));
+    for(const part of seam.parts)sizes[part.i]=keeps(part)?Math.min(sizes[part.i],scale*part.size):scale*part.size;
     sizes[seam.i]=scale*size;sizes[seam.j]=scale*(room-size);
     return {...node,sizes};
   };
   return {...layout,root:change(layout.root,seam.path)};
+}
+
+/** The same move in `layout`, the one that comes back once the question is answered. `seam` is the line on screen: here it
+    goes no further than there, and a line that is only there for the question changes nothing. */
+export function resizeBehind(layout,seam,delta,w,h) {
+  const own=arrange(layout,w,h).seams.find(({path,i,j})=>i===seam.i&&j===seam.j&&path.join()===seam.path.join());
+  return own?resize(layout,own,travel(seam,delta)):layout;
 }
 
 /** What a layout looks like without its sizes, to see whether a move changes anything. */

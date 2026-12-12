@@ -1,7 +1,7 @@
 // The four panels on screen: drawing the layout, dragging a panel by its name, the seams, the Panels menu and Reset.
 // The layout itself is plain data in web/panel-layout.js. A panel's element never moves in the page: a <video> that is
 // moved stops playing, and the transcript would lose its place. Only its position and size change.
-import {NARROW,PANELS,WIDE,arrange,drop,hide,keyTarget,pointerTarget,readLayouts,resize,same,saveLayouts,show,shown,visible} from './panel-layout.js';
+import {NARROW,PANELS,WIDE,arrange,crowded,drop,hide,keyTarget,pointerTarget,readLayouts,resize,resizeBehind,same,saveLayouts,show,shown,visible} from './panel-layout.js';
 
 const NAMES={video:'Video',timeline:'Timeline',text:'Text',comments:'Comments'};
 const FIRST={wide:WIDE,narrow:NARROW};
@@ -21,12 +21,18 @@ const setBox=(element,{x,y,w,h})=>Object.assign(element.style,{left:`${x}px`,top
 export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove,leaveTheater}) {
   const narrow=matchMedia('(max-width:820px)'),layouts=readLayouts(storage);
   const panels={},seams=[];
-  let drawn=null,theater=false,needed=null,stopDrag=null,moving=null;
+  let drawn=null,theater=false,needed=null,asking=null,stopDrag=null,moving=null;
+  let lent=null;   // the layout on screen after a line moved with a question open; the saved one has that move in its own sizes
+  let alone=false; // the question has the whole dock, for among the other panels it is too small to answer
+  let left=false;  // the user chose another panel over that, and keeps it until the question has room again
   let leaving=false; // full screen takes a moment to close; the panels already show, so one can take the focus
   const mode=()=>narrow.matches?'narrow':'wide';
   const saved=()=>layouts[mode()];
-  /** The layout on screen: the saved one, with the needed panel brought up. */
-  const layout=()=>needed&&!shown(saved()).includes(needed)?show(saved(),needed):saved();
+  /** A layout with the needed panel brought up. */
+  const raised=own=>needed&&!shown(own).includes(needed)?show(own,needed):own;
+  const among=()=>({...raised(lent??saved()),asking});
+  /** The layout on screen: the saved one, with the needed panel brought up and room for the question in it. */
+  const layout=()=>alone?{...among(),hidden:PANELS.filter(key=>key!==asking)}:among();
   const isLast=key=>visible(saved()).every(other=>other===key);
   const fullScreen=()=>document.fullscreenElement===dock&&!leaving;
   const focused=()=>fullScreen()||theater&&!narrow.matches;
@@ -46,22 +52,39 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   const hint=make('div','drop-place',{hidden:true}),ghost=make('div','panel-ghost',{hidden:true});
   dock.append(hint,ghost);
 
-  function change(next,{still=false,keep=true}={}) {
+  /** Save what `edit` makes of the layout, and draw it. */
+  function change(edit) {
     leaveFocus();
-    layouts[mode()]=next;
-    if(keep)saveLayouts(storage,layouts);
-    draw({still});
+    const next=edit(saved());
+    if(lent&&next!==saved())lent=edit(lent);
+    layouts[mode()]=next;saveLayouts(storage,layouts);
+    giveRoom();draw();
   }
   function hidePanel(key) {
-    if(needed===key)needed=null;
-    change(hide(saved(),key));
+    if(needed===key)needed=lent=null;
+    change(own=>hide(own,key));
   }
   /** Change the layout with `key` in front, also where the needed panel would cover it. */
-  function bringUp(key,next) {
-    if(needed&&!shown(show(next,needed)).includes(key))needed=null;
-    change(next);
+  function bringUp(key,edit) {
+    if(needed&&!shown(show(edit(saved()),needed)).includes(key))needed=lent=null;
+    left=key!==asking;
+    change(edit);
   }
-  const showPanel=key=>bringUp(key,show(saved(),key));
+  const showPanel=key=>bringUp(key,own=>show(own,key));
+  /** Whether the question gets the whole dock. */
+  function giveRoom() {
+    const tight=crowded(among(),dock.clientWidth,dock.clientHeight);
+    left&&=tight;alone=tight&&!left;
+  }
+  /** Move a line by `delta` pixels from where it was in `own`, the saved layout, and in `open`, the one on screen. */
+  function moveLine(line,delta,own=saved(),open=among()) {
+    layouts[mode()]=resizeBehind(own,line,delta,dock.clientWidth,dock.clientHeight);
+    if(asking)lent=resize(open,line,delta);
+    draw({still:true});
+  }
+  /** A line has stopped: save it, and look again whether the question still has room. Not on the way, for then the line
+      would go from under the finger. */
+  function endLine() {saveLayouts(storage,layouts);giveRoom();draw({still:!alone});}
   function leaveFocus() {
     if(fullScreen()){leaving=true;document.exitFullscreen().catch(()=>{leaving=false;draw();});}
     if(theater&&!narrow.matches)leaveTheater();
@@ -88,6 +111,14 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     const free=touches.indexOf(false);
     return {...box,x:box.x+[box.w,-box.w,0,0][free],y:box.y+[0,0,box.h,-box.h][free]};
   }
+  /** The lines that have their place for a finger in this panel's name bar: an upright one where it starts, between two
+      name bars; a flat one in the name bar under it with the most room left beside its names. */
+  function fingerPlaces({x,y,w}) {
+    const lines=dir=>drawn.seams.filter(line=>line.dir===dir&&line.y===y);
+    const start=x=>lines('row').some(line=>line.x===x),room=box=>box.w-22*start(box.x)-22*start(box.x+box.w)-44*box.tabs.length;
+    const roomiest=line=>drawn.stacks.filter(box=>box.y===y&&box.x>=line.x&&box.x<line.x+line.w).reduce((a,b)=>room(b)>room(a)?b:a);
+    return {start:start(x),end:start(x+w),above:lines('col').some(line=>line.x<=x&&x<line.x+line.w&&roomiest(line).x===x)};
+  }
   function drawSeams(list) {
     while(seams.length<list.length){const seam=make('div','seam',{tabIndex:0});seam.setAttribute('role','separator');seams.push(seam);}
     seams.forEach((seam,i)=>{
@@ -101,9 +132,10 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     });
   }
   function draw({still=false}={}) {
-    const w=dock.clientWidth,h=dock.clientHeight,focus=focused(),own=layout(),showing=onScreen();
+    const w=dock.clientWidth,h=dock.clientHeight,focus=focused(),own=layout(),showing=onScreen(),held=dock.contains(document.activeElement)&&document.activeElement;
     dock.classList.toggle('still',still||focus||dock.classList.contains('focus'));
     dock.classList.toggle('focus',focus);
+    dock.classList.toggle('sliding',!still);
     drawn=arrange(own,w,h);
     for(const key of PANELS){
       const {element,body,close}=panels[key],stack=drawn.stacks.find(({tabs})=>tabs.includes(key));
@@ -114,8 +146,13 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       body.style.setProperty('--w',`${box.w}px`);body.style.setProperty('--h',`${box.h}px`);
       drawTabs(key,stack?.tabs||[key]);
       close.hidden=isLast(key);
+      const line=stack&&!focus?fingerPlaces(stack):{},taken=18*!!line.start+18*!!line.end+44*!!line.above;
+      for(const side of ['start','end','above'])element.classList.toggle(`line-${side}`,!!line[side]);
+      element.classList.toggle('tight',taken>0&&box.w<taken+52+90*stack.tabs.length);
     }
     drawSeams(focus?[]:drawn.seams);
+    // Room for the question took away what had the focus: a panel, its name or a line. The question gets it.
+    if(held&&!focus&&showing.includes(asking)&&!(held.isConnected&&held.closest('.panel[data-on],.seam')))focusTab(asking);
     drawMenu();
     reset.disabled=!focus&&same(saved(),FIRST[mode()]);
     onChange();
@@ -123,7 +160,9 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   }
   function trackMove() {
     moving=null;onMove();
-    if(dock.getAnimations({subtree:true}).some(({effect})=>effect.target.classList.contains('panel')))moving=requestAnimationFrame(trackMove);
+    const sliding=dock.getAnimations({subtree:true}).some(({effect})=>effect.target.classList.contains('panel'));
+    dock.classList.toggle('sliding',sliding);
+    if(sliding)moving=requestAnimationFrame(trackMove);
   }
 
   // ---- the Panels menu ----
@@ -148,7 +187,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     if(to===undefined)return;
     event.preventDefault();items.at(to%items.length).focus();
   });
-  reset.onclick=()=>change(FIRST[mode()]);
+  reset.onclick=()=>{lent=null;left=false;change(()=>FIRST[mode()]);};
 
   // ---- dragging ----
   /** Follow one pointer until it lets go. `end(true)` is a normal release, `end(false)` a cancelled one: also when the
@@ -188,17 +227,17 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     follow(event,move,done=>{
       hint.hidden=ghost.hidden=true;
       document.body.classList.remove('moving-panel');event.target.classList.remove('lifted');
-      if(done&&target)bringUp(key,drop(saved(),key,target));
+      if(done&&target)bringUp(key,own=>drop(own,key,target));
     });
   }
   function dragSeam(event,seam) {
-    const own=mode(),from=saved(),line=drawn.seams[seams.indexOf(seam)],row=line.dir==='row';
+    const began=mode(),own=saved(),open=among(),before=lent,line=drawn.seams[seams.indexOf(seam)],row=line.dir==='row';
     seam.classList.add('held');document.body.dataset.resizing=line.dir;
-    const move=next=>change(resize(from,line,row?next.clientX-event.clientX:next.clientY-event.clientY),{still:true,keep:false});
+    const move=next=>moveLine(line,row?next.clientX-event.clientX:next.clientY-event.clientY,own,open);
     follow(event,move,done=>{
       seam.classList.remove('held');delete document.body.dataset.resizing;
-      if(done)return change(layouts[own],{still:true});
-      layouts[own]=from;saveLayouts(storage,layouts);draw({still:true});
+      if(!done){layouts[began]=own;lent=began===mode()?before:null;}
+      endLine();
     });
   }
   dock.addEventListener('pointerdown',event=>{
@@ -211,7 +250,9 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   dock.addEventListener('mousedown',event=>{if(event.target.closest('.panel-tab,.seam'))event.preventDefault();});
   dock.addEventListener('click',event=>{
     const tab=event.target.closest('.panel-tab')?.dataset.tab;
-    if(tab&&!onScreen().includes(tab))showPanel(tab);
+    if(!tab)return;
+    if(!onScreen().includes(tab))showPanel(tab);
+    else if(left&&tab===asking){left=false;giveRoom();draw();} // Back to the question: nothing to save.
   });
 
   // ---- keyboard ----
@@ -223,7 +264,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     if(tab&&event.shiftKey){
       event.preventDefault();
       const target=keyTarget(layout(),tab,side,dock.clientWidth,dock.clientHeight);
-      if(target){bringUp(tab,drop(saved(),tab,target));focusTab(tab);}
+      if(target){bringUp(tab,own=>drop(own,tab,target));focusTab(tab);}
     }else if(tab){
       const list=drawn.stacks.find(({tabs})=>tabs.includes(tab)).tabs;
       if(!row||list.length===1)return;
@@ -235,14 +276,14 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
       if(row!==(line.dir==='row'))return;
       event.preventDefault();
       const step=(event.shiftKey?.1:.02)*(line.before+line.after);
-      change(resize(saved(),line,Math.round(back?-step:step)),{still:true});
+      moveLine(line,Math.round(back?-step:step));endLine();
     }
   });
 
-  const redraw=()=>{stopDrag?.(false);draw({still:true});};
-  narrow.addEventListener('change',redraw);
+  const refit=()=>{giveRoom();draw({still:true});},redraw=()=>{stopDrag?.(false);refit();};
+  narrow.addEventListener('change',()=>{stopDrag?.(false);lent=null;refit();});
   document.addEventListener('fullscreenchange',()=>{leaving=false;redraw();});
-  new ResizeObserver(()=>draw({still:true})).observe(dock);
+  new ResizeObserver(()=>asking?redraw():refit()).observe(dock);
 
   return {
     start:()=>draw({still:true}),
@@ -250,7 +291,11 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     show(key) {if(!onScreen().includes(key))showPanel(key);},
     isOnScreen:key=>onScreen().includes(key),
     /** Show a panel for as long as something in it needs an answer, without changing the saved layout. Null ends it. */
-    need(key) {if(needed!==key){needed=key;draw();}},
+    need(key) {
+      if(needed===key&&asking===key)return;
+      stopDrag?.(false);
+      needed=asking=key;lent=null;left=false;giveRoom();draw();
+    },
     setTheater(on) {if(theater!==on){theater=on;draw();}},
   };
 }

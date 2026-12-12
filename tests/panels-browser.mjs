@@ -31,6 +31,12 @@ try{
     return page;
   };
   const ready=async page=>{await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);};
+  /** Answer the question of an empty library in its own dialog, without a reload. */
+  const answer=async page=>{
+    await page.unroute('**/api/videos');await page.locator('#gateBtn').click();
+    await page.locator('#localVideoPath').fill(media);await page.locator('#localVideoConfirm').click();
+    await ready(page);assert.equal(await page.locator('#gate').isVisible(),false);
+  };
   const panel=key=>`.panel[data-panel=${key}]`,tab=key=>`.panel[data-on] .panel-tab[data-tab=${key}]`;
   /** Where a panel is once it has stopped moving. */
   const settled=async(page,selector)=>{
@@ -203,7 +209,279 @@ try{
       assert.ok(seen.whole&&seen.hit&&seen.bottom<=end,`${selector} ${message} ${JSON.stringify(seen)}`);
     }
   };
+  /** On a touch screen every line has a place where a finger gets 44 px of it, and no control near a line loses its press. */
+  const touchLines=async(page,message)=>{
+    await settled(page,'#dock');
+    const {lines,lost}=await page.evaluate(()=>{
+      const at=(x,y)=>document.elementFromPoint(x,y),lines={},lost=[];
+      for(const line of document.querySelectorAll('.seam')){
+        const b=line.getBoundingClientRect(),row=line.dataset.dir==='row';let long=0,best=0;
+        for(let along=2;along<(row?b.height:b.width);along+=4){
+          let across=0;for(let d=-50;d<=50;d++)if(at(row?b.x+d:b.x+along,row?b.y+along:b.y+d)===line)across++;
+          long=across>=44?long+4:0;best=Math.max(best,long);
+        }
+        lines[line.getAttribute('aria-label')]=best;
+      }
+      for(const control of document.querySelectorAll('.panel[data-on] :is(button,input,select,label,[tabindex="0"]):not(.transcript-text)')){
+        const b=control.getBoundingClientRect(),p=control.closest('.panel').getBoundingClientRect();
+        const left=Math.max(b.left,p.left),right=Math.min(b.right,p.right),top=Math.max(b.top,p.top),end=b.bottom>p.bottom?p.bottom-4:b.bottom; // Scrolled half out of sight: the line has the last 4 px.
+        if(right-left<4||end-top<4||getComputedStyle(control).visibility==='hidden')continue;
+        const x=(left+right)/2,y=(top+end)/2;
+        if([[x,y],[left+2,y],[right-2,y],[x,top+2],[x,end-2]].some(place=>at(...place)?.matches('.seam')))lost.push(control.id||control.className);
+      }
+      return {lines,lost};
+    });
+    assert.ok(Object.keys(lines).length);
+    for(const [name,long] of Object.entries(lines))assert.ok(long>=44,`${message}: ${name} has a place of 44 by 44 px for a finger (${long}).`);
+    assert.deepEqual(lost,[],`${message}: the lines leave the controls near them alone.`);
+  };
   const selectedWord=page=>page.locator('.transcript-word.selected').first().boundingBox();
+
+  // Touch: the lines on the first phone layout, with two panels beside each other, and on a tablet.
+  await phone.setViewportSize({width:390,height:844});await touchLines(phone,'Phone');
+  await phone.locator(tab('comments')).focus();await phone.keyboard.press('Shift+ArrowLeft');
+  assert.deepEqual(await onScreen(phone),['video','timeline','text','comments']);await touchLines(phone,'Two panels beside each other');
+  {const before=await box(phone,'text'),line=await settled(phone,'.seam[data-dir=row]'),y=line.y+line.height-30;
+    await point('touchStart',line.x-18,y);await point('touchMove',line.x-30,y);await point('touchMove',line.x-48,y);await point('touchEnd');
+    assert.notEqual((await box(phone,'text')).width,before.width,'A finger 18 px beside a line takes it.');}
+  await phone.setViewportSize({width:1024,height:768});await touchLines(phone,'Tablet');
+  // Panels at their least width and height: every line keeps its own place, also where an upright and a flat one meet.
+  {const one=(...tabs)=>({tabs,active:tabs[0]}),split=(dir,share,...children)=>({dir,sizes:[1-share,share],children});
+    const pair=dir=>split(dir,.5,one('timeline'),one('comments')),least=.0001;
+    for(const [name,root] of Object.entries({
+      'A thin column on the right':split('row',least,one('text','video'),pair('col')),
+      'A thin column on the left':split('row',1-least,pair('col'),one('text','video')),
+      'Half a column':split('row',.5,one('text','video'),pair('col')),
+      'A low row at the end':split('col',least,one('text','video'),pair('row')),
+      'A low row at the start':split('col',1-least,pair('row'),one('text','video')),
+      'Two by two':split('col',.5,split('row',.5,one('video'),one('text')),pair('row')),
+      'Low rows of two':split('col',least,split('row',.5,one('text'),one('timeline')),split('row',.5,one('video'),one('comments'))),
+      'Two names under a line in a thin column':split('row',least,one('video'),split('col',.5,one('timeline'),one('text','comments'))),
+      'Two names under a line in a thin column on the left':split('row',1-least,split('col',.5,one('timeline'),one('text','comments')),one('video')),
+      'Three in a low row':split('col',least,one('text'),{dir:'row',sizes:[126,129,120],children:[one('video'),one('timeline'),one('comments')]}),
+    }))for(const [width,height] of [[375,812],[390,844],[1024,768]]){
+      const tight=await open({viewport:{width,height},hasTouch:true,isMobile:true});
+      await tight.evaluate(root=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root,hidden:[]},narrow:{root,hidden:[]}})),root);
+      await tight.reload();await ready(tight);await touchLines(tight,`${name} at ${width}`);
+      const names=await tight.locator('.panel[data-on] .panel-tab').evaluateAll(tabs=>tabs.map(tab=>Math.round(tab.getBoundingClientRect().width)));
+      assert.ok(Math.min(...names)>=44,`${name} at ${width}: every name is 44 px wide for a finger (${names}).`);await tight.context().close();
+    }}
+  // A tap while the panels slide reaches the name under the finger, not a line that passes over it.
+  {const quick=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    await settled(quick,'#dock');
+    const seen=await quick.evaluate(async()=>{
+      const slow=()=>document.querySelector('#dock').getAnimations({subtree:true}).forEach(motion=>motion.pause()),next=()=>new Promise(requestAnimationFrame);
+      document.querySelector('[data-panel=video] .panel-close').click();await next();slow();
+      const panels=document.querySelector('#dock').getAnimations({subtree:true}).filter(({effect})=>effect.target.matches('.panel')),taken=[];let looked=0;
+      for(let time=10;time<240;time+=10){
+        for(const motion of panels)motion.currentTime=time;
+        await next();
+        for(const line of document.querySelectorAll('.seam')){const b=line.getBoundingClientRect();for(let y=b.y-4;y<b.y+44;y+=4)for(const x of [20,100,200,370]){looked++;if(document.elementFromPoint(x,y)?.matches('.seam'))taken.push([time,x,y]);}}
+      }
+      const name=document.querySelector('.panel[data-on] [data-tab=comments]').getBoundingClientRect();
+      return {taken,looked,moving:panels.length,x:name.x+name.width/2,y:name.y+name.height/2};
+    });
+    assert.ok(seen.moving>0&&seen.looked>0);assert.deepEqual(seen.taken,[],'No line takes a finger while the panels slide.');
+    await quick.touchscreen.tap(seen.x,seen.y);
+    await quick.evaluate(()=>document.querySelector('#dock').getAnimations({subtree:true}).forEach(motion=>motion.play()));
+    assert.deepEqual(await onScreen(quick),['timeline','comments'],'The panel whose name was tapped opens.');
+    await touchLines(quick,'After the slide');await quick.context().close();}
+  // Halfway from one name to another, the panel that goes lies behind the one that comes: a finger reaches what it sees.
+  {const swap=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    for(const [from,to] of [['comments','text'],['text','comments']]){
+      for(const name of [from,to]){
+        await settled(swap,'#dock');
+        if(!(await onScreen(swap)).includes(name))await swap.locator(`.panel[data-on] [data-tab=${name}]`).tap();
+        if(name===from)assert.ok((await onScreen(swap)).includes(from));
+      }
+      const seen=await swap.evaluate(async([from,to])=>{
+        const leaving=document.querySelector(`[data-panel=${from}]`),motions=leaving.getAnimations();
+        for(const motion of motions){motion.pause();motion.currentTime=120;}
+        await new Promise(requestAnimationFrame);
+        const b=document.querySelector(`[data-panel=${to}]`).getBoundingClientRect(),hits=[];
+        for(let y=b.y+60;y<b.bottom-8;y+=12)for(let x=b.x+30;x<b.right-30;x+=30)hits.push(document.elementFromPoint(x,y)?.closest('.panel')?.dataset.panel);
+        const state={going:motions.length,visible:getComputedStyle(leaving).visibility,hits:[...new Set(hits)]};
+        for(const motion of motions)motion.play();
+        return state;
+      },[from,to]);
+      assert.deepEqual(seen,{going:1,visible:'visible',hits:[to]},`Halfway from ${from} to ${to}, a finger reaches ${to}.`);
+    }
+    await swap.context().close();}
+
+  // Video at its least height, and then the page has no recording: the question gets the room it needs, until it is answered.
+  for(const width of [390,320]){
+    const asks=await open({viewport:{width,height:844},hasTouch:true,isMobile:true});
+    const line=asks.locator('.seam[aria-label="Resize Video and Timeline"]');await line.focus();
+    for(let press=0;press<40;press++)await asks.keyboard.press('ArrowUp');
+    assert.equal((await box(asks,'video')).height,88);
+    await asks.route('**/api/videos',route=>route.fulfill({json:[]}));await asks.reload();await asks.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    await settled(asks,'#dock');await reachable(asks,['#gateTitle','#gateText','#gateBtn'],`is in sight with Video at its least height, ${width} px wide.`);
+    const text=await asks.locator('.gate-text').evaluate(node=>({all:node.scrollHeight,seen:node.clientHeight}));assert.ok(text.seen>=text.all,`The whole question is in sight at ${width}.`);
+    // A long name without spaces, and names in other scripts: all of it can be read, and the button stays.
+    for(const name of ['final_render_of_the_settings_walkthrough_with_the_new_intro_and_outro_'.repeat(3)+'.mp4','مراجعة_النسخة_النهائية_من_الفيديو_'.repeat(5)+'.mp4','最終版のとても長いバージョン名'.repeat(8)+'.mp4']){
+      const read=await asks.evaluate(file=>{
+        const words=document.querySelector('#gateText'),room=document.querySelector('.gate-text');
+        words.textContent=`Choose ${file} once. This browser will remember the review copy for next time.`;document.querySelector('#gateBtn').textContent=`Choose ${file}…`;
+        const seen=room.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(words);
+        const lines=[...range.getClientRects()],ends=[0,room.scrollHeight].map(top=>{room.scrollTop=top;const all=[...range.getClientRects()];return [Math.min(...all.map(b=>b.top)),Math.max(...all.map(b=>b.bottom))];});
+        return {inside:lines.every(b=>b.left>=seen.left-1&&b.right<=seen.right+1),last:ends[1][1]<=seen.bottom+1,wide:room.scrollWidth<=room.clientWidth,high:seen.height};
+      },name);
+      assert.ok(read.inside&&read.last&&read.wide&&read.high>=60,`The whole name can be read at ${width}: ${name.slice(0,20)} ${JSON.stringify(read)}`);
+      await reachable(asks,['#gateBtn'],`stays with a long name at ${width}.`);
+    }
+    // Moving another line while the question is open does not save the height Video has for it.
+    const other=asks.locator('.seam[aria-label="Resize Timeline and Text"]'),timeline=await box(asks,'timeline');await other.focus();
+    for(let press=0;press<3;press++)await asks.keyboard.press('ArrowDown');
+    assert.ok((await box(asks,'timeline')).height>timeline.height);assert.ok((await box(asks,'video')).height>=260);
+    await asks.locator('#gateBtn').tap();assert.equal(await asks.locator('#localVideoDialog').isVisible(),true);
+    await asks.unroute('**/api/videos');await asks.reload();await ready(asks);
+    assert.equal((await box(asks,'video')).height,88,'Video gets its own height back.');
+    // There a finger still gets 44 by 44 px of the big Play button, and a tap plays the recording.
+    const play=await asks.locator('#bigPlay').evaluate(button=>{
+      const b=button.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2,hit=(x,y)=>button.contains(document.elementFromPoint(x,y));
+      let wide=0,high=0;
+      for(let d=-60;d<60;d++){if(hit(x+d+.5,y))wide++;if(hit(x,y+d+.5))high++;}
+      return {wide,high};
+    });
+    assert.ok(play.wide>=44&&play.high>=44,`Play is large enough for a finger at Video's least height ${JSON.stringify(play)}.`);
+    await asks.locator('#bigPlay').tap();await asks.waitForFunction(()=>document.querySelector('video').currentTime>.1);
+    await asks.close();
+  }
+
+  // A phone on its side with a question open: Timeline and Text stay usable, and the question scrolls.
+  {const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    await settled(low,'#dock');
+    for(const name of ['timeline','text']){const {height}=await box(low,name);assert.ok(height>=72,`${name} keeps ${height} px beside a question on a low screen.`);}
+    await reachable(low,['#gateBtn'],'is whole on a low screen.');
+    const room=await low.locator('.gate-text').evaluate(node=>{node.scrollTop=node.scrollHeight;const seen=node.getBoundingClientRect(),end=document.querySelector('#gateText').getBoundingClientRect();return {high:seen.height,last:end.bottom<=seen.bottom+1};});
+    assert.ok(room.high>=40&&room.last,`The question can be read to its end on a low screen ${JSON.stringify(room)}.`);
+    await low.locator('#gateBtn').tap();assert.equal(await low.locator('#localVideoDialog').isVisible(),true);await low.context().close();}
+
+  // A phone on its side with all four panels above each other: the question gets the whole dock, the user can still open
+  // another panel and come back, and every panel is where it was once the question is answered.
+  // With Video hidden the question brings it up, and it is hidden again after that.
+  for(const hidden of [[],['video']]){
+    const four={root:{dir:'col',sizes:[1,1,1,1],children:['video','timeline','text','comments'].map(key=>({tabs:[key],active:key}))},hidden};
+    const low=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    await low.evaluate(four=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:four,narrow:four})),four);
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    assert.deepEqual(await onScreen(low),four.root.children.map(({active})=>active));
+    const focused=()=>low.evaluate(()=>document.activeElement.id||document.activeElement.dataset.tab);
+    await low.locator('#noteText').focus();
+    await low.setViewportSize({width:568,height:320});
+    const whole=async message=>{
+      assert.deepEqual(await onScreen(low),['video'],message);await reachable(low,['#gateTitle','#gateText','#gateBtn'],message);
+      assert.equal((await low.locator('#gateBtn').boundingBox()).height,44);
+      assert.ok(await low.locator('.gate-text').evaluate(node=>node.scrollHeight<=node.clientHeight),`${message} Every word is in sight.`);
+    };
+    const choose=async name=>{await low.locator('#panelsBtn').tap();await low.locator('#panelsMenu button',{hasText:name}).tap();await low.keyboard.press('Escape');};
+    await whole('The question has the whole dock.');
+    assert.equal(await focused(),'video','Comments went away while it had the focus: the question has it now.');
+    await choose('Comments');assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'Another panel can be opened.');
+    await low.locator(tab('video')).tap();await whole('A tap on its name gives the question the whole dock again.');
+    await low.setViewportSize({width:390,height:844});
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'Upright there is room for all four.');
+    await reachable(low,['#gateBtn'],'is whole among four panels on an upright phone.');
+    await low.locator('#panelsBtn').focus();
+    await low.setViewportSize({width:568,height:320});await whole('On its side again.');
+    assert.equal(await focused(),'panelsBtn','A focus outside the panels stays where it is.');
+    await answer(low);
+    const asBefore=async message=>assert.deepEqual(await onScreen(low),['video','timeline','text','comments'].filter(key=>!hidden.includes(key)),message);
+    await asBefore('Every panel is as it was at once when there is a video.');
+    assert.deepEqual(await low.evaluate(()=>JSON.parse(localStorage.getItem('techies-review-panels')).narrow),four,'The saved layout is the same.');
+    await low.reload();await ready(low);await asBefore('And after a reload.');
+    await low.context().close();
+  }
+
+  // On that phone Comments can go beside Text while the question is open, with a finger and with the keyboard.
+  for(const by of ['finger','keyboard']){
+    const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    await settled(low,'#dock');
+    if(by==='keyboard'){await low.locator(tab('comments')).focus();await low.keyboard.press('Shift+ArrowRight');}
+    else{
+      const touch=await low.context().newCDPSession(low),name=await low.locator(tab('comments')).boundingBox(),text=await box(low,'text');
+      const point=(type,x,y)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+      const x=name.x+name.width/2,y=name.y+name.height/2,to=[text.x+text.width-30,text.y+text.height/2];
+      await point('touchStart',x,y);await point('touchMove',x+20,y);await point('touchMove',...to);await point('touchMove',to[0]+1,to[1]);await point('touchEnd');
+    }
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],`Comments stands beside Text, with the ${by}.`);
+    const [text,comments]=[await box(low,'text'),await box(low,'comments')];
+    assert.equal(text.y,comments.y);assert.ok(comments.x>text.x);
+    await reachable(low,['#gateBtn'],`is whole after the move with the ${by}.`);
+    await low.context().close();
+  }
+
+  // Comments along the whole side, and then Video is made too narrow for the question: it gets the whole dock once the line
+  // is let go, and the line has moved once the question is answered.
+  for(const by of ['finger','keyboard']){
+    const side={root:{dir:'row',sizes:[398,170],children:[
+      {dir:'col',sizes:[1,1,1],children:['video','timeline','text'].map(key=>({tabs:[key],active:key}))},{tabs:['comments'],active:'comments'}]},hidden:[]};
+    const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
+    await low.evaluate(side=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:side,narrow:side})),side);
+    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    assert.equal((await box(low,'video')).width,398);await reachable(low,['#gateBtn'],'is whole beside Comments.');
+    const seam=low.locator('.seam[data-dir=row]');
+    if(by==='keyboard'){await seam.focus();await low.keyboard.press('Shift+ArrowLeft');}
+    else{
+      const touch=await low.context().newCDPSession(low),line=await settled(low,'.seam[data-dir=row]'),y=line.y+line.height/2;
+      const point=(type,x)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+      await point('touchStart',line.x);await point('touchMove',line.x-30);await point('touchMove',line.x-66);
+      assert.deepEqual(await onScreen(low),['video','timeline','text','comments'],'The line stays under the finger.');await point('touchEnd');
+    }
+    assert.deepEqual(await onScreen(low),['video'],`A narrow question gets the whole dock, with the ${by}.`);
+    await reachable(low,['#gateTitle','#gateText','#gateBtn'],`can be reached after the ${by}.`);
+    assert.ok(await low.locator('.gate-text').evaluate(node=>node.scrollHeight<=node.clientHeight),'Every word is in sight.');
+    if(by==='keyboard')assert.equal(await low.evaluate(()=>document.activeElement.dataset.tab),'video','The focus goes to the panel that stays.');
+    await low.unroute('**/api/videos');await low.reload();await ready(low);
+    assert.equal((await box(low,'video')).width,by==='finger'?332:341,'Answered: the line is where it was let go.');
+    assert.deepEqual(await onScreen(low),['video','timeline','text','comments']);await low.context().close();
+  }
+
+  // Four above each other and a question that takes its height from the others: a line moves its own two panels only.
+  {const order=['video','comments','timeline','text'],layout={root:{dir:'col',sizes:[72,300,72,300],children:order.map(key=>({tabs:[key],active:key}))},hidden:[]};
+    const asks=await open({viewport:{width:390,height:790}});
+    await asks.evaluate(layout=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:layout,narrow:layout})),layout);
+    await asks.route('**/api/videos',route=>route.fulfill({json:[]}));await asks.reload();await asks.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    const heights=async()=>{await settled(asks,'#dock');const all={};for(const key of order)all[key]=(await box(asks,key)).height;return all;};
+    const before=await heights(),line=await asks.locator('.seam[aria-label="Resize Timeline and Text"]').boundingBox(),x=line.x+200,y=line.y+line.height/2;
+    assert.ok(before.video===264&&before.timeline===72,JSON.stringify(before));
+    await asks.mouse.move(x,y);await asks.mouse.down();
+    for(const by of [1,10,20]){
+      await asks.mouse.move(x,y+by);
+      assert.deepEqual(await heights(),{...before,timeline:72+by,text:before.text-by},`Only the two panels at the line change, ${by} px.`);
+    }
+    await asks.keyboard.press('Escape');assert.deepEqual(await heights(),before,'Escape puts the line back.');await asks.mouse.up();
+    await asks.mouse.move(x,y);await asks.mouse.down();await asks.mouse.move(x,y+20);await asks.mouse.up();
+    assert.deepEqual(await heights(),{...before,timeline:92,text:before.text-20});
+    for(const width of [391,600,390]){
+      await asks.setViewportSize({width,height:790});
+      assert.deepEqual(await heights(),{...before,timeline:92,text:before.text-20},`A window of ${width} px changes no height.`);
+    }
+    await answer(asks);
+    const after=await heights();assert.deepEqual([after.video,after.timeline],[88,92],'Answered: Video is low again, and the line stays moved.');
+    assert.ok(Math.abs(after.comments-after.text-20)<=1,JSON.stringify(after));
+    await asks.reload();await ready(asks);assert.deepEqual(await heights(),after,'And after a reload.');
+    await asks.context().close();}
+
+  // The questions about an updated cut: the whole name of the recording can be read, and the button keeps its short text whole.
+  for(const [width,height] of [[320,844],[568,320]]){
+    const cut=await open({viewport:{width,height},hasTouch:true,isMobile:true}),end='_the_last_words_of_the_name.mp4';
+    await cut.route('**/api/videos',async route=>{const list=await (await route.fetch()).json();await route.fulfill({json:list.map(video=>({...video,durationMs:video.durationMs*2,fileName:'final_render_of_the_settings_walkthrough_'.repeat(4)+end}))});});
+    await cut.reload();await cut.waitForFunction(()=>!document.querySelector('#gate').hidden&&document.querySelector('#gateTitle').textContent==='Choose the updated video');
+    await settled(cut,'#dock');await reachable(cut,['#gateBtn'],`is whole when an updated cut is needed, ${width} px wide.`);
+    const read=await cut.evaluate(end=>{
+      const room=document.querySelector('.gate-text'),button=document.querySelector('#gateBtn'),words=document.querySelector('#gateText').firstChild,at=words.data.indexOf(end),range=document.createRange();
+      if(at<0)return {named:false};
+      range.setStart(words,at);range.setEnd(words,at+end.length);
+      room.scrollTop=0;room.scrollTop=range.getBoundingClientRect().bottom-room.getBoundingClientRect().bottom;
+      const seen=room.getBoundingClientRect(),last=[...range.getClientRects()].at(-1);
+      return {named:true,inside:last.top>=seen.top-1&&last.bottom<=seen.bottom+1&&last.right<=seen.right+1,button:button.scrollWidth<=button.clientWidth};
+    },end);
+    assert.deepEqual(read,{named:true,inside:true,button:true},`The end of a long name can be read when an updated cut is needed, ${width} px wide.`);
+    await cut.context().close();
+  }
 
   // A small phone: the empty library keeps its button whole, and the words stay in sight once there is a cut.
   const small=await (await browser.newContext({viewport:{width:320,height:568},hasTouch:true,isMobile:true})).newPage();
@@ -239,6 +517,7 @@ try{
   await small.setViewportSize({width:320,height:568});
   await small.locator('#panelsBtn').tap();
   await reachable(small,[1,2,3,4].map(n=>`#panelsMenu button:nth-child(${n})`),'is on the screen.');
+  for(const height of await small.locator('#panelsMenu button').evaluateAll(list=>list.map(row=>row.getBoundingClientRect().height)))assert.ok(height>=44,`A row of the Panels menu is ${height} px high.`);
 
   // A narrow window beside the video: the comment form wraps, and both ways to save a range can be pressed.
   const middle=await open({viewport:{width:1024,height:700}});
