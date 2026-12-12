@@ -250,11 +250,13 @@ try{
       'A low row at the start':split('col',1-least,pair('row'),one('text','video')),
       'Two by two':split('col',.5,split('row',.5,one('video'),one('text')),pair('row')),
       'Low rows of two':split('col',least,split('row',.5,one('text'),one('timeline')),split('row',.5,one('video'),one('comments'))),
-      'Three in a low row':split('col',least,one('text'),{dir:'row',sizes:[.33,.33,.33],children:[one('video'),one('timeline'),one('comments')]}),
-    }))for(const [width,height] of [[390,844],[1024,768]]){
+      'Three in a low row':split('col',least,one('text'),{dir:'row',sizes:[126,129,120],children:[one('video'),one('timeline'),one('comments')]}),
+    }))for(const [width,height] of [[375,812],[390,844],[1024,768]]){
       const tight=await open({viewport:{width,height},hasTouch:true,isMobile:true});
       await tight.evaluate(root=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root,hidden:[]},narrow:{root,hidden:[]}})),root);
-      await tight.reload();await ready(tight);await touchLines(tight,`${name} at ${width}`);await tight.context().close();
+      await tight.reload();await ready(tight);await touchLines(tight,`${name} at ${width}`);
+      const names=await tight.locator('.panel[data-on] .panel-tab').evaluateAll(tabs=>tabs.map(tab=>Math.round(tab.getBoundingClientRect().width)));
+      assert.ok(Math.min(...names)>=44,`${name} at ${width}: every name is 44 px wide for a finger (${names}).`);await tight.context().close();
     }}
   // A tap while the panels slide reaches the name under the finger, not a line that passes over it.
   {const quick=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});

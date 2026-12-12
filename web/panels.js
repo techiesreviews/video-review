@@ -89,11 +89,12 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     return {...box,x:box.x+[box.w,-box.w,0,0][free],y:box.y+[0,0,box.h,-box.h][free]};
   }
   /** The lines that have their place for a finger in this panel's name bar: an upright one where it starts, between two
-      name bars; a flat one in the widest name bar under it. */
+      name bars; a flat one in the name bar under it with the most room left. */
   function fingerPlaces({x,y,w}) {
     const lines=dir=>drawn.seams.filter(line=>line.dir===dir&&line.y===y);
-    const widest=line=>drawn.stacks.filter(box=>box.y===y&&box.x>=line.x&&box.x<line.x+line.w).reduce((a,b)=>b.w>a.w?b:a);
-    return {start:lines('row').some(line=>line.x===x),end:lines('row').some(line=>line.x===x+w),above:lines('col').some(line=>line.x<=x&&x<line.x+line.w&&widest(line).x===x)};
+    const start=x=>lines('row').some(line=>line.x===x),room=box=>box.w-22*start(box.x)-22*start(box.x+box.w);
+    const roomiest=line=>drawn.stacks.filter(box=>box.y===y&&box.x>=line.x&&box.x<line.x+line.w).reduce((a,b)=>room(b)>room(a)?b:a);
+    return {start:start(x),end:start(x+w),above:lines('col').some(line=>line.x<=x&&x<line.x+line.w&&roomiest(line).x===x)};
   }
   function drawSeams(list) {
     while(seams.length<list.length){const seam=make('div','seam',{tabIndex:0});seam.setAttribute('role','separator');seams.push(seam);}
