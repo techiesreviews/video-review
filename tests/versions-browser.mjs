@@ -130,6 +130,13 @@ try{
         assert.equal(await wave.getAttribute('aria-valuemax'),'6');assert.equal(await wave.getAttribute('data-end-ms'),'6000');
       }
       await checkVersions(page,{width,name:'offline'});
+      if(wide){
+        await agent.tool('set_transcript',{videoId:'demo',transcript:{fps:30,keepRanges:[[60,240]],words:[{id:'map-new',text:'CorrectedMapping',startMs:0,endMs:700}]}});
+        await page.locator('.transcript-word',{hasText:'CorrectedMapping'}).click();await page.locator('#transcriptNote').fill('range correction note');await page.locator('#transcriptNote').press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');
+        const saved=JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments.find(c=>c.text==='range correction note');assert.equal(saved.sourceSpans[0].sourceStartFrame,60,'a mapping-only correction refreshes the note guard');
+      }
+
       assert.ok((await readFile(join(data,'edit-v1.wav'))).equals(first),'the old file is untouched');
       assert.deepEqual(errors,[]);console.log(`PASS ${width} offline app: list, older version, comments and way back`);
       await agent.stop();await context.close();await stop(server);
@@ -193,6 +200,38 @@ try{
       await page.locator('.transcript-word',{hasText:'Fresh'}).click();assert.equal(await page.locator('#transcriptNote').inputValue(),'keep this thought');await page.locator('#transcriptNote').press('Enter');
       await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');const note=(await app.state()).comments.find(c=>c.text==='keep this thought');assert.equal(note.videoId,'demo');assert.equal(note.sourceSpans[0].sourceStartFrame,30);
       await app.context.close();console.log('PASS a replacement clears stale selection and a newly selected note uses the correct source frame');
+    }
+    {// Seeing a replacement on disk before the agent announcement cannot overwrite the reviewed identity.
+      const app=await begin(),{page}=app,known=(await app.state()).videos[0].fingerprint;
+      await app.put('edit.wav',other);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForTimeout(1000); // Let the visibility refresh inspect the changed disk file before the agent announces it.
+      assert.equal((await app.state()).videos[0].fingerprint,known);
+      await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      assert.equal((await app.state()).videos.length,2);assert.equal((await app.state()).videos.find(v=>v.versionOf).fingerprint,known);
+      await app.context.close();console.log('PASS a disk replacement seen before announcement preserves the reviewed identity');
+    }
+    {// Old disk bytes are not the identity of a waiting render with different words.
+      const app=await begin(),{page}=app,known=(await app.state()).videos[0].fingerprint;await app.locked();
+      await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      const payload=text=>({fps:30,keepRanges:entry.keepRanges,words:[{id:'one',text,startMs:0,endMs:700}]});
+      await app.op({action:'set-transcript',videoId:'demo',transcript:payload('Second')});await page.evaluate(()=>localStorage.removeItem('test-locked'));
+      await app.op({action:'set-transcript',videoId:'demo',transcript:payload('Third')});
+      const state=await app.state();assert.equal(state.videos[0].fingerprint,undefined);assert.equal(state.videos.find(v=>v.versionOf).fingerprint,known);
+      assert.equal(state.transcripts.demo.words[0].text,'Second');assert.equal(state.videos[0].incoming.transcript.words[0].text,'Third');
+      assert.equal(await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const r=open.result.transaction('kv').objectStore('kv').get('media:demo.v1');r.onsuccess=()=>{done(!!r.result);open.result.close();};};})),true,'the old private copy follows its version by full hash');
+      await app.context.close();console.log('PASS waiting render identity stays unknown and the old stored copy follows its full hash');
+    }
+    {// A registered video may receive another same-length render before its first open.
+      const sha256=createHash('sha256').update(first).digest('hex'),app=await browserApp(size,{change:{sha256,addedBy:'ai'},words:null}),{page}=app;
+      await app.put('edit.wav',other);await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      await page.locator('#gateBtn').click();await length(page,8);assert.equal((await app.state()).videos.length,2);
+      assert.equal((await app.state()).videos.find(v=>v.versionOf).sha256,sha256);await app.context.close();
+      console.log('PASS an announced same-length render opens before the registered first file was ever opened');
+    }
+    {// Explicitly choosing a changed file can make a new version without an agent.
+      const app=await begin(),{page}=app;await app.put('manual.wav',other);await page.evaluate(()=>{window.pick='manual.wav';});
+      await page.locator('#moreBtn').click();await page.locator('#otherFile').click();await version(page,2);await length(page,8);
+      assert.equal((await app.state()).videos.length,2);await app.context.close();console.log('PASS a reviewer can choose a same-length replacement as the next version without an agent');
     }
     if(!process.env.VERSIONS_P1_ONLY){
     {// Three renders while the browser may not read the file, each announced twice.

@@ -27,7 +27,7 @@ function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{
 
 let previewStop=null;
 const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.readyState>=1)seek(ms);else pendingSeek=ms;},pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,notify:text=>toast(text),togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
-  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');throw error;}},
+  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');throw error;}},
   updateRequest:async(id,text)=>{const list=await backend.apply({action:'update',id,text});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);},
   cancelRequest:async(id,reason)=>{setNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));}});
 const libraryPanel=createLibraryPanel({getBackend:()=>backend,showError:showToastError,
@@ -126,7 +126,7 @@ async function submit(e,askAgent=false){
     if(!$('#rangeEditor').hidden)readRangeEditor();
     saving=true;updateSend();setSaveState('Saving…');
     const editRequest=askAgent?transcriptPanel.changeContext(startMs(),pinnedEnd):null;
-    setNotes(await backend.apply({action:'add',videoId:active.id,startMs:startMs(),endMs:pinnedEnd,text,labels,editRequest,createdAt:new Date().toISOString()}));
+    setNotes(await backend.apply({action:'add',videoId:active.id,...reviewContext(),startMs:startMs(),endMs:pinnedEnd,text,labels,editRequest,createdAt:new Date().toISOString()}));
     revealComment('open',labels);
     resetComposer();transcriptPanel.reset();$('#noteText').blur();setSaveState(savedLabel());
   }catch(err){showError(err.message);setSaveState('Not saved');}
@@ -263,9 +263,12 @@ function showToastError(text){toast(text);$('#toast').classList.add('error');}
 // Video versions. In the browser the file comes from the reviewer's disk; the gate asks for it when needed.
 function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo(newestVideos(videos)[0].id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration or words.
-function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&Number($('#seek').max)!==v.durationMs/1000;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();forceWords(v);}if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
-let wordsShown=null,refreshingWords=false,wordsTimer;
-function showWords(){wordsShown=backend.wordsVersion(active);return transcriptPanel.load(active,backend);}
+function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&Number($('#seek').max)!==v.durationMs/1000,replaced=v&&mediaStamp(v)!==mediaShown;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(replaced){pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;renderStamp();reviewShown=structuredClone(reviewStamp(v));mediaShown=mediaStamp(v);forceWords(v);}else if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
+const mediaStamp=v=>JSON.stringify([v.id,v.durationMs,v.fileVersion,v.mediaRevision,v.fps,v.keepRanges]);
+const reviewStamp=v=>({durationMs:v.durationMs,fps:v.fps,keepRanges:v.keepRanges??null,fileVersion:v.fileVersion??null});
+const reviewContext=()=>backend.mode==='local'?{reviewContext:reviewShown}:{};
+let mediaShown=null,reviewShown=null,wordsShown=null,refreshingWords=false,wordsTimer;
+function showWords(){reviewShown=structuredClone(reviewStamp(active));mediaShown=mediaStamp(active);wordsShown=backend.wordsVersion(active);return transcriptPanel.load(active,backend);}
 // A new render reloads immediately. New words keep an exact matching selection; a note on changed words waits
 // for the next selection, so it cannot be submitted against words the reviewer did not choose.
 async function forceWords(v){const words=backend.wordsVersion(v);if(await transcriptPanel.reload(v,backend)!==false&&active?.id===v.id)wordsShown=words;}
