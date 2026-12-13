@@ -8,7 +8,7 @@ export const PANELS=['video','timeline','text','comments'];
 const MIN={row:120,col:72}; // px: the smallest a panel gets, as long as the dock has room for it
 const PLAYABLE=88;          // px: the same for Video's height: its name bar and a Play button, 44 each under a finger
 const ASKING=264;           // px: the height a panel with a question in it gets, so the words and the button fit
-const READABLE={width:250,height:120,narrow:360,tall:200}; // px: a question can still be read and answered from this size, with the words on its button whole; a narrow one, with that button below the text, from `tall`
+const READABLE={width:250,height:120,narrow:360,tall:200,twoChoicesNarrow:501,wrappedChoices:300}; // px: a question can still be read and answered from this size, with the words on its button whole; a narrow one, with that button below the text, from `tall`
 const NAME=44,LINE=52;      // px: the width of one name under a finger, and the rest of a name bar with the place of a line in it
 const OUTER=16;             // px from the dock's own edge: the panel takes that whole side
 const NEAR=.28;             // share of a panel from its edge: beside it; further in: as a tab
@@ -135,9 +135,12 @@ export function arrange(layout,w,h) {
 }
 
 /** Whether the panel with a question in it is on screen among others, and too small there to read and answer it. */
-export function crowded(layout,w,h) {
+export function crowded(layout,w,h,{choices=1}={}) {
+  // Two choices stack below the question through 500px, matching the gate container rule in style.css.
+  const narrow=choices>1?READABLE.twoChoicesNarrow:READABLE.narrow;
   const box=visible(layout).length>1&&arrange(layout,w,h).panels[layout.asking];
-  return !!box&&(box.w<READABLE.width||box.h<(box.w<READABLE.narrow?READABLE.tall:READABLE.height));
+  const height=choices>1&&box?.w<READABLE.wrappedChoices?ASKING:box?.w<narrow?READABLE.tall:READABLE.height;
+  return !!box&&(box.w<READABLE.width||box.h<height);
 }
 
 /** How far a seam goes when it is pulled by `delta` pixels: until one side has its least size. */
