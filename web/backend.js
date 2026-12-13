@@ -6,6 +6,7 @@ import { applyChange, announceRender,applyRender, checkVideo, describe, lengthMa
 import { normalizeTranscript, searchLibrary, storeTranscript } from './transcript-core.js';
 import { envelopeFromBytes } from './cut-boundary.js';
 import { fileSha256 } from './sha256.js';
+import {createFileIdentityCache} from './file-identity.js';
 
 async function api(route,body,signal){const r=await fetch(route,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'}),...(signal?{signal}:{})});const result=await r.json();if(!r.ok)throw Error(result.error||'Could not save.');return result;}
 // The agent-status and open-video polls give up after three seconds, so a stalled server cannot hold them open. Comment refresh has no such deadline.
@@ -103,6 +104,7 @@ export async function pickVideoFile(){
 }
 
 async function browserBackend(events){
+  const identity=createFileIdentityCache({onCheck:file=>{if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');}});
   let state=(await idbGet('state'))||{videos:[],comments:[],appliedOps:[]};
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
   const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
@@ -146,11 +148,14 @@ async function browserBackend(events){
    * file under its new name. */
   async function openFile({id},file,handle,chosen=false){
     // The waiting comes first: another tab or the agent can replace the review state meanwhile.
-    if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');
-    const fingerprint=await fileSha256(file),length=await measuredLength(file),asked=current(id);
+    const checked=handle?await identity.read(id,handle):{file,fingerprint:await fileSha256(file)};file=checked.file;
+    const fingerprint=checked.fingerprint,length=await measuredLength(file),asked=current(id);
     // Reading a whole file takes a while, so only where there is more than one file it can be.
     const match=await isFileOf(asked,file,fingerprint);
-    const canIdentify=!asked.fingerprint&&asked.registrationUpdated||match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
+    const legacyChoice=chosen&&!asked.versionOf&&asked.fingerprint?.startsWith('sample-')&&match===false&&await sampledFingerprint(file)===asked.fingerprint;
+    const legacyConfirmed=legacyChoice&&confirm('This looks like the video already reviewed here, but its old file record differs. Keep your notes with this file as the current version?');
+    if(legacyChoice&&!legacyConfirmed)throw new DOMException('File association cancelled','AbortError');
+    const canIdentify=legacyConfirmed||!asked.fingerprint&&asked.registrationUpdated||match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
     const manual=chosen&&!asked.versionOf&&!asked.announced&&!!asked.fingerprint&&!canIdentify;
     if(!asked.fingerprint&&asked.sha256&&!asked.announced&&!asked.registrationUpdated&&match===false)throw Error('That is another video. Choose the registered review file.');
     if(!manual&&!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
@@ -163,6 +168,7 @@ async function browserBackend(events){
     const arrived=manual||v.announced&&(match===false||match===null&&v.incoming);
     if(arrived){applyRender(state,id,{},{newFile:true,stamp:new Date().toISOString()});v.mediaRevision=crypto.randomUUID();await settleVersion(v,{fingerprint,fileSize:file.size});}
     else{
+      if(legacyConfirmed)v.identityCorrections=[...(v.identityCorrections||[]),{fingerprint:asked.fingerprint,sha256:asked.sha256,confirmedAt:new Date().toISOString()}];
       if(canIdentify||v.versionOf&&v.fileUnsure)Object.assign(v,{fingerprint,fileSize:file.size});
       if(v.versionOf){if(match===null)v.fileUnsure=true;}
       else if(match!==false){
@@ -184,7 +190,7 @@ async function browserBackend(events){
     const handle=await idbGet('handle:'+v.id);
     if(v.fingerprint&&handle)try{
       if(await handle.queryPermission({mode:'read'})==='granted'){
-        const file=await handle.getFile(),fingerprint=await fileSha256(file),match=await isFileOf(v,file,fingerprint);
+        const {file,fingerprint}=await identity.read(v.id,handle),match=await isFileOf(v,file,fingerprint);
         if(match===true&&longer)return {newFile:true};
         return {newFile:match===null?null:!match,fingerprint,fileSize:file.size};
       }
@@ -296,7 +302,9 @@ async function browserBackend(events){
     },
     async addVideo({file,handle,title,fps,durationMs}){
       const id=(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'video')+'-'+randomKey().slice(0,5).toLowerCase().replace(/[^a-z0-9]/g,'x');
-      const v=checkVideo({id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:await fileSha256(file)},state.videos);
+      const checked=handle?await identity.read(id,handle):{file,fingerprint:await fileSha256(file)};file=checked.file;
+      checkLength({durationMs,fps},await measuredLength(file));
+      const v=checkVideo({id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:checked.fingerprint},state.videos);
       state.videos.push(v);const mediaRemembered=await rememberFile(v,file,handle);useFile(id,file,true);await save();return {...v,mediaRemembered};
     },
     /** Keeps the duration the browser measured, e.g. after the file was re-rendered. */

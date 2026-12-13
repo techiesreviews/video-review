@@ -99,7 +99,7 @@ let ops=0;
 let browser;const temps=[];
 try{
   browser=await chromium.launch({headless:true});if(shots)await mkdir(shots,{recursive:true});
-  if(!process.env.VERSIONS_P1_ONLY)for(const width of [1440,390]){
+  if(!process.env.VERSIONS_P1_ONLY&&!process.env.VERSIONS_P2_ONLY)for(const width of [1440,390]){
     const size={viewport:{width,height:width===390?844:900},hasTouch:width===390};
     {// Offline app: the agent renames the reviewed file, renders under its name and calls open_video.
       const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);const media=join(data,'edit.wav');
@@ -173,6 +173,22 @@ try{
     const begin=async options=>{const app=await browserApp(size,options);await app.put('edit.wav',first);await app.page.locator('#gateBtn').click();await length(app.page,8);return app;};
     const on=(state,id)=>state.comments.filter(c=>c.videoId===id).map(c=>c.id).sort();
 
+    if(process.env.VERSIONS_P2_CASE!=='cache'){
+      const sha256=createHash('sha256').update(first).digest('hex'),sample='sample-sha256:'+createHash('sha256').update(`${other.length}:`).update(other).digest('hex');
+      const savedWords={...transcript,draftEdits:[{id:'legacy-cut',startMs:0,endMs:900,wordIds:['W1'],quote:'Welcome',kind:'words'}]},app=await browserApp(size,{change:{sha256,fingerprint:sample},words:savedWords}),{page}=app;let confirmations=0;page.on('dialog',dialog=>{confirmations++;dialog.accept();});
+      await app.put('edit.wav',other);await page.locator('#gateBtn').click();await length(page,8);const state=await app.state();
+      assert.equal(state.videos.length,1,'confirmed legacy identity correction is not a new version');assert.equal(state.videos[0].sha256,sha256);assert.equal(state.videos[0].fingerprint,createHash('sha256').update(other).digest('hex'));
+      assert.deepEqual(state.videos[0].identityCorrections.map(c=>[c.fingerprint,c.sha256]),[[sample,sha256]]);assert.deepEqual(state.transcripts.demo.draftEdits.map(c=>c.id),['legacy-cut']);assert.deepEqual(state.comments.map(c=>[c.id,c.videoId]),comments.map(c=>[c.id,c.videoId]));assert.ok(confirmations>0,'the contradictory identity needs explicit confirmation');
+      await app.context.close();console.log('PASS confirmed legacy file association preserves Version1, original registration, cuts and comments');
+    }
+    if(process.env.VERSIONS_P2_CASE!=='legacy'){
+      const app=await begin(),{page}=app;await page.evaluate(()=>{window.hashSlices=0;window.currentReads=0;const slice=Blob.prototype.slice,get=FileSystemFileHandle.prototype.getFile;Blob.prototype.slice=function(...args){if(this instanceof File)window.hashSlices++;return slice.apply(this,args);};FileSystemFileHandle.prototype.getFile=function(...args){window.currentReads++;return get.apply(this,args);};});
+      for(let i=0;i<3;i++)await app.op({action:'set-transcript',videoId:'demo',transcript:{...transcript,revision:'unchanged-file-'+i}});
+      assert.ok(await page.evaluate(()=>window.currentReads)>=3,'every update rereads the current handle');assert.equal(await page.evaluate(()=>window.hashSlices),0,'an unchanged verified handle does not rehash file bytes');
+      await app.put('edit.wav',other);await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});assert.equal((await app.state()).videos.length,2);assert.ok(await page.evaluate(()=>window.hashSlices)>0,'changed metadata gets a new full hash');
+      await app.context.close();console.log('PASS current-handle metadata is read each time; unchanged full hashes are reused and changed files rehash');
+    }
+    if(!process.env.VERSIONS_P2_ONLY){
     {// A cached File is a snapshot, not permission to read the current disk file.
       const app=await begin(),{page}=app;
       await page.evaluate(()=>new Promise(done=>{delete window.showOpenFilePicker;const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').delete('handle:demo');tx.oncomplete=()=>{open.result.close();done();};};}));
@@ -465,6 +481,7 @@ try{
       await page.waitForFunction(()=>document.querySelector('.transcript-word')?.textContent.trim()==='Corrected');
       assert.deepEqual(app.errors,[]);await app.context.close();
       console.log('PASS new words wait for a half-typed note');
+    }
     }
     }
     await stop(server);
