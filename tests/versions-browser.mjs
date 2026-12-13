@@ -249,13 +249,15 @@ try{
     }
     console.log('PASS three renders announced before the file was opened each keep their own words and cuts');
 
-    {// The agent sends the words of the version under review again, for a render that looks the same and is not read yet.
-      const app=await begin({words:{...transcript,draftEdits:[cut]}}),{page}=app;await app.locked();await app.put('edit.wav',other);
-      const same={action:'set-transcript',videoId:'demo',transcript:{...transcript,fps:entry.fps,keepRanges:entry.keepRanges}};
-      for(const step of [same,{action:'open-video',videoId:'demo',render:render8},same])await app.op(step);
-      await page.locator('#gateBtn').click();await version(page,2);await length(page,8);const state=await app.state();
-      assert.deepEqual([said(state,'demo'),said(state,'demo.v1')],['Welcome back','Welcome back']);
-      assert.deepEqual(state.transcripts['demo.v1'].draftEdits?.map(e=>e.id),['cut-1'],'the cuts stay on the version they were made on');
+    {// The agent sends the words of the version under review again, before a render that looks the same and a shorter one
+     // that nobody opened in between.
+      const sent={...transcript,fps:entry.fps,keepRanges:entry.keepRanges},app=await begin({words:{...sent,draftEdits:[cut]}}),{page}=app;await app.locked();await app.put('edit.wav',other);
+      const same={action:'set-transcript',videoId:'demo',transcript:sent};
+      for(const step of [same,{action:'open-video',videoId:'demo',render:render8}])await app.op(step);
+      await app.put('edit.wav',third);await app.op({action:'open-video',videoId:'demo',render});
+      await page.locator('#gateBtn').click();await version(page,3);await length(page,6);const state=await app.state();
+      assert.deepEqual([said(state,'demo.v2'),said(state,'demo.v1')],['Welcome back','Welcome back']);
+      assert.deepEqual(['demo.v1','demo.v2'].map(id=>(state.transcripts[id].draftEdits||[]).map(e=>e.id)),[['cut-1'],[]],'the cuts stay on the version they were made on');
       assert.deepEqual(app.errors,[]);await app.context.close();
       console.log('PASS the same words sent again leave the cuts with the older version');
     }
