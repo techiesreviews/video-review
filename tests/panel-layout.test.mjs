@@ -312,5 +312,5 @@ test('a layout is the first one again after everything is put back',()=>{
 test('a two-choice question gets more room when the buttons must stay below its words',()=>{
   const question={...NARROW,asking:'video'};
   assert.equal(crowded(question,448,275),false);
-  assert.equal(crowded(question,448,275,{narrow:501}),true);
+  assert.equal(crowded(question,448,275,{choices:2}),true);
 });
