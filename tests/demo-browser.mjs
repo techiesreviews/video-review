@@ -17,7 +17,7 @@ const open=DEMO.comments.filter(c=>!c.replies?.some(r=>r.status==='done')),done=
 const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
-  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));} // Connection refusal is expected while the test server starts; the following page navigation fails if startup never succeeds.
   browser=await chromium.launch();
   for(const mode of ['browser','local'])for(const width of [1440,390]){
     const phone=width===390,context=await browser.newContext({viewport:{width,height:844},hasTouch:phone,isMobile:phone}),page=await context.newPage();
@@ -45,7 +45,7 @@ try{
     for(const id of ['#leaveDemo','#restartDemo'])assert.equal(await page.locator(id).isVisible(),false,`${id} is for the demo only.`);
     // Both choices are whole and can be pressed, with room to read the question.
     const choices=async where=>{
-      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(Promise.all(document.querySelector('#dock').getAnimations({subtree:true}).map(motion=>motion.finished.catch(()=>{}))))))));
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(Promise.all(document.querySelector('#dock').getAnimations({subtree:true}).map(motion=>motion.finished.catch(()=>{})))))))); // A layout change can cancel an animation; the next geometry assertions check the settled screen.
       const inside=await page.locator('#gate').boundingBox(),boxes=[];
       for(const id of ['#gateBtn','#gateDemo']){const button=page.locator(id),box=await button.boundingBox();assert.ok(box,`${id} shows ${where}.`);assert.equal(box.height,44);assert.ok(box.x>=inside.x&&box.x+box.width<=inside.x+inside.width&&box.y>=inside.y&&box.y+box.height<=inside.y+inside.height,`${id} is whole ${where}.`);await button.click({trial:true});boxes.push(box);}
       assert.equal(boxes[0].y,boxes[1].y,`Side by side ${where}.`);
