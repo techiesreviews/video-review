@@ -116,7 +116,7 @@ async function browserBackend(events){
     state=(await idbGet('state'))||state;events.onExternalChange?.('tab');
   };
 
-  // onDisk: the file itself, not this browser's copy of it, so reading it again shows whether it changed.
+  // File objects are snapshots. Only a granted file handle can reread what is on disk now.
   function useFile(id,file,onDisk){const video=state.videos.find(v=>v.id===id);files.set(id,{file,key:mediaKey(video),onDisk});URL.revokeObjectURL(urls.get(id));const url=URL.createObjectURL(file);urls.set(id,url);relay.share();return {url};}
   async function rememberFile(v,file,handle){
     let remembered=false;
@@ -130,13 +130,13 @@ async function browserBackend(events){
   function current(id){const v=state.videos.find(x=>x.id===id);if(!v)throw Error(RULES.messages.unknownVideo);return v;}
   /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
   async function isFileOf(video,file,fingerprint){
-    if(video.fingerprint?.startsWith('sample-'))return video.fingerprint===fingerprint;
     // The hash a video was registered with is its first version's.
     const hash=[versionNumber(state.videos,video)===1?video.sha256:null,video.fingerprint].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
     if(hash){
       if(file.size>256*1024*1024)events.onMediaNotice?.('Checking that this is the right file. A long video can take a minute.');
-      return await fileSha256(file)===hash.toLowerCase();
+      return fingerprint===hash.toLowerCase();
     }
+    if(video.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)!==video.fingerprint)return false;
     return video.fileSize&&video.fileSize!==file.size?false:null;
   }
   /** Opens a file for a version and remembers it. An older version takes its own file only; when nothing can say which
@@ -146,7 +146,7 @@ async function browserBackend(events){
    * file under its new name. */
   async function openFile({id},file,handle,chosen=false){
     // The waiting comes first: another tab or the agent can replace the review state meanwhile.
-    const fingerprint=await sampledFingerprint(file),length=await measuredLength(file),asked=current(id);
+    const fingerprint=await fileSha256(file),length=await measuredLength(file),asked=current(id);
     // Reading a whole file takes a while, so only where there is more than one file it can be.
     const match=asked.versionOf||asked.announced||asked.outgoing?await isFileOf(asked,file,fingerprint):null;
     const v=current(id),unopened=!v.fingerprint,number=versionNumber(state.videos,v),others=versionsOf(state.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
@@ -158,7 +158,7 @@ async function browserBackend(events){
     const arrived=v.announced&&(match===false||match===null&&v.incoming);
     if(arrived){applyRender(state,id,{},{newFile:true,stamp:new Date().toISOString()});v.mediaRevision=crypto.randomUUID();await settleVersion(v,{fingerprint,fileSize:file.size});}
     else{
-      if(!v.fingerprint?.startsWith('sample-')||v.versionOf&&v.fileUnsure)Object.assign(v,{fingerprint,fileSize:file.size});
+      Object.assign(v,{fingerprint,fileSize:file.size});
       if(v.versionOf){if(match===null)v.fileUnsure=true;}
       else if(match!==false){
         delete v.outgoing;
@@ -176,14 +176,14 @@ async function browserBackend(events){
   async function readChange(v,{action,render={}}){
     const opening=action==='open-video';if(v.versionOf)return {newFile:opening?null:false};
     const longer=render.durationMs!=null&&Math.abs(parseTime(render.durationMs)-v.durationMs)>lengthMargin(v);
-    const open=files.get(v.id),handle=await idbGet('handle:'+v.id);
-    if(v.fingerprint?.startsWith('sample-'))for(const get of [async()=>handle&&await handle.queryPermission({mode:'read'})==='granted'&&handle.getFile(),()=>open?.onDisk&&open.file])try{
-      const file=await get();if(!file)continue;
-      const fingerprint=await sampledFingerprint(file);
-      // The file here is still the reviewed one, but the render has another length: it was made somewhere else.
-      if(fingerprint===v.fingerprint&&longer)return {newFile:true};
-      return {newFile:fingerprint!==v.fingerprint,fingerprint,fileSize:file.size};
-    }catch{} // An unreadable handle leaves file identity unknown; the reviewer must choose the file.
+    const handle=await idbGet('handle:'+v.id);
+    if(v.fingerprint&&handle)try{
+      if(await handle.queryPermission({mode:'read'})==='granted'){
+        const file=await handle.getFile(),fingerprint=await fileSha256(file),match=await isFileOf(v,file,fingerprint);
+        if(match===true&&longer)return {newFile:true};
+        return {newFile:match===null?null:!match,fingerprint,fileSize:file.size};
+      }
+    }catch{} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now.
     // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
     const only=versionsOf(state.videos,v.id).length===1;
     if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
@@ -290,7 +290,7 @@ async function browserBackend(events){
     },
     async addVideo({file,handle,title,fps,durationMs}){
       const id=(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'video')+'-'+randomKey().slice(0,5).toLowerCase().replace(/[^a-z0-9]/g,'x');
-      const v=checkVideo({id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:await sampledFingerprint(file)},state.videos);
+      const v=checkVideo({id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:await fileSha256(file)},state.videos);
       state.videos.push(v);const mediaRemembered=await rememberFile(v,file,handle);useFile(id,file,true);await save();return {...v,mediaRemembered};
     },
     /** Keeps the duration the browser measured, e.g. after the file was re-rendered. */

@@ -1,5 +1,5 @@
 import {normalizeDraftEdits} from './cut-core.js';
-import {applyRender,reviewMsAt,RULES} from './review-core.js';
+import {applyRender,announceRender,reviewMsAt,RULES} from './review-core.js';
 // Word timings are navigation/review anchors, never a claim that a cut sounds right.
 export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
   let input=Array.isArray(data)?data:(data?.words??data?.transcript??data?.paragraphs);
@@ -73,7 +73,14 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
   const previous=video.incoming?.transcript??(video.fingerprint?null:saved);
   if(waits&&!Object.hasOwn(data,'draftEdits')&&sameWords(previous,transcript)&&JSON.stringify(previous?.cuts||[])===JSON.stringify(transcript.cuts))transcript.draftEdits=structuredClone(previous?.draftEdits||[]);
   const repeated=sameWords(saved,transcript)&&JSON.stringify(saved?.cuts||[])===JSON.stringify(transcript.cuts)&&JSON.stringify(saved?.draftEdits||[])===JSON.stringify(transcript.draftEdits);
-  if(waits&&(video.incoming||video.fingerprint||!repeated)){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
+  if(waits&&(video.incoming||video.fingerprint||!repeated)){
+    const keepRanges=transcript.keepRanges??(video.incoming??video).keepRanges;
+    if(video.incoming&&JSON.stringify(video.incoming)!==JSON.stringify({transcript,keepRanges})){
+      // A different waiting payload is another render even when its length and source mapping are unchanged.
+      applyRender(state,video.id,{},{newFile:true,stamp:video.announced});announceRender(state,video,stamp??new Date().toISOString());
+    }
+    video.incoming={transcript,keepRanges};return transcript;
+  }
   if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
   const outgoing=video.outgoing??(newFile===null&&JSON.stringify(saved)!==JSON.stringify(transcript)?{transcript:saved,keepRanges:video.keepRanges}:undefined);
   applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:false,stamp});

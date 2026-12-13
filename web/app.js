@@ -248,9 +248,10 @@ function showToastError(text){toast(text);$('#toast').classList.add('error');}
 // Video versions. In the browser the file comes from the reviewer's disk; the gate asks for it when needed.
 function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo(newestVideos(videos)[0].id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration or words.
-function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&v.durationMs!==active.durationMs;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
-let wordsShown=null,refreshingWords=false,wordsTimer;
-function showWords(){wordsShown=backend.wordsVersion(active);return transcriptPanel.load(active,backend);}
+function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&Number($('#seek').max)!==v.durationMs/1000,replaced=v&&mediaStamp(v)!==mediaShown;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(replaced){mediaShown=mediaStamp(v);wordsShown=backend.wordsVersion(v);transcriptPanel.newRender(v);}else if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
+const mediaStamp=v=>JSON.stringify([v.id,v.durationMs,v.fileVersion,v.mediaRevision]);
+let mediaShown=null,wordsShown=null,refreshingWords=false,wordsTimer;
+function showWords(){mediaShown=mediaStamp(active);wordsShown=backend.wordsVersion(active);return transcriptPanel.load(active,backend);}
 // Words that changed elsewhere come in quietly. While the panel is in use it keeps its words, and this tries again soon.
 async function refreshWords(){if(refreshingWords||!active)return;clearTimeout(wordsTimer);refreshingWords=true;const words=backend.wordsVersion(active);try{if(await transcriptPanel.refresh(active))wordsShown=words;}catch{}finally{refreshingWords=false;} // The old words stay visible; the retry below keeps trying while a newer transcript is pending.
   if(active&&backend.wordsVersion(active)!==wordsShown)wordsTimer=setTimeout(()=>{if(active&&backend.wordsVersion(active)!==wordsShown)refreshWords();},1000);}

@@ -99,7 +99,7 @@ let ops=0;
 let browser;const temps=[];
 try{
   browser=await chromium.launch({headless:true});if(shots)await mkdir(shots,{recursive:true});
-  for(const width of [1440,390]){
+  if(!process.env.VERSIONS_P1_ONLY)for(const width of [1440,390]){
     const size={viewport:{width,height:width===390?844:900},hasTouch:width===390};
     {// Offline app: the agent renames the reviewed file, renders under its name and calls open_video.
       const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);const media=join(data,'edit.wav');
@@ -117,6 +117,8 @@ try{
       await agent.tool('open_video',{videoId:'demo',...render});
       if(wide){// The waveform follows the new render without opening the video again, and what the reviewer was typing stays.
         await page.waitForFunction(()=>document.querySelector('#waveformCanvas').getAttribute('aria-valuemax')==='6');
+        await agent.tool('set_transcript',{videoId:'demo',transcript:{words:[{id:'new-word',text:'Updated',startMs:0,endMs:900}]}});
+        await page.locator('.transcript-word',{hasText:'Updated'}).click();
         assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');
         for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
@@ -164,6 +166,34 @@ try{
     const begin=async options=>{const app=await browserApp(size,options);await app.put('edit.wav',first);await app.page.locator('#gateBtn').click();await length(app.page,8);return app;};
     const on=(state,id)=>state.comments.filter(c=>c.videoId===id).map(c=>c.id).sort();
 
+    {// A cached File is a snapshot, not permission to read the current disk file.
+      const app=await begin(),{page}=app;
+      await page.evaluate(()=>new Promise(done=>{delete window.showOpenFilePicker;const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').delete('handle:demo');tx.oncomplete=()=>{open.result.close();done();};};}));
+      await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      assert.equal(await page.locator('#gate').isVisible(),true,'unknown disk identity asks for the render file');
+      assert.equal((await app.state()).videos.length,1);await app.context.close();
+      console.log('PASS a cached File without a readable handle asks for the updated render');
+    }
+    {// Matching sampled ends do not identify a file whose middle changed.
+      const padded=Buffer.concat([first,Buffer.alloc(4*1024*1024-first.length)]),changed=Buffer.from(padded);changed[2*1024*1024]=1;
+      const sha256=createHash('sha256').update(padded).digest('hex'),app=await browserApp(size,{change:{sha256}}),{page}=app;
+      await app.put('edit.wav',padded);await page.locator('#gateBtn').click();await length(page,8);
+      await app.put('edit.wav',changed);await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      assert.equal((await app.state()).videos.length,2,'a middle-only replacement is another version');
+      const state=await app.state();assert.equal(state.videos.find(v=>v.versionOf).fingerprint,sha256);assert.notEqual(state.videos[0].fingerprint,sha256);
+      await app.context.close();console.log('PASS a registered full hash and whole-file fingerprints detect matching-end replacements');
+    }
+    {// A note on old words is not sent using a new render's source mapping.
+      const app=await begin(),{page}=app;await page.locator('.transcript-word').nth(1).click();await page.locator('#transcriptNote').fill('keep this thought');
+      await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await length(page,6);
+      assert.equal(await page.locator('.transcript-word.selected').count(),0,'the old selection was invalidated');await page.keyboard.press('Enter');
+      assert.equal((await app.state()).comments.filter(c=>c.text==='keep this thought').length,0);
+      await app.op({action:'set-transcript',videoId:'demo',transcript:{fps:30,keepRanges:render.keepRanges,words:[{id:'fresh',text:'Fresh',startMs:1000,endMs:1500}]}});
+      await page.locator('.transcript-word',{hasText:'Fresh'}).click();assert.equal(await page.locator('#transcriptNote').inputValue(),'keep this thought');await page.locator('#transcriptNote').press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');const note=(await app.state()).comments.find(c=>c.text==='keep this thought');assert.equal(note.videoId,'demo');assert.equal(note.sourceSpans[0].sourceStartFrame,30);
+      await app.context.close();console.log('PASS a replacement clears stale selection and a newly selected note uses the correct source frame');
+    }
+    if(!process.env.VERSIONS_P1_ONLY){
     {// Three renders while the browser may not read the file, each announced twice.
       const app=await begin(),{page}=app;await app.locked();await app.put('edit.wav',other);
       const same={durationMs:entry.durationMs,keepRanges:entry.keepRanges};
@@ -384,6 +414,7 @@ try{
       await page.waitForFunction(()=>document.querySelector('.transcript-word')?.textContent.trim()==='Corrected');
       assert.deepEqual(app.errors,[]);await app.context.close();
       console.log('PASS new words wait for a half-typed note');
+    }
     }
     await stop(server);
   }

@@ -435,6 +435,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       if($('#barStatus').textContent===message&&sentLine(status)!==message)barStatus(sentLine(status));
     },
     mediaReady:waveform.mediaReady,
+    newRender(v){const draft=editing.noteId?'':noteBox.value;carriedNote=draft||carriedNote;noteBox.value='';return this.load(v,backendRef);},
     async load(v,backend){
       const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
       const token=++loadToken;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
