@@ -25,7 +25,7 @@ const transcript={revision:'synthetic',words:[{id:'W1',text:'Welcome',startMs:0,
 const servers=[];
 async function serve(data){
   const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',data],{cwd:root,stdio:'ignore'});servers.push(server);
-  for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));}
+  for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));} // Connection refusal is expected while the temporary test server starts; later navigation verifies startup.
   throw Error('The local server did not start');
 }
 const stop=server=>new Promise(done=>{server.once('exit',done);server.kill();});
@@ -117,7 +117,7 @@ try{
       if(wide){// The waveform follows the new render without opening the video again, and what the reviewer was typing stays.
         await page.waitForFunction(()=>document.querySelector('#waveformCanvas').getAttribute('aria-valuemax')==='6');
         assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');
-        for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100);
+        for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
         await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
         await page.locator('#buildWaveform').click();await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden);
@@ -170,6 +170,9 @@ try{
       let state=await app.state();assert.deepEqual([on(state,'demo'),on(state,'demo.v1')],[['open-late'],['done-early']]);
       await app.put('edit.wav',third);for(let i=0;i<2;i++)await app.op({action:'open-video',videoId:'demo',render});
       await version(page,3);await page.locator('#gateBtn').click();await length(page,6);
+      await page.locator('#buildWaveform').click();await page.waitForFunction(()=>!document.querySelector('#buildWaveform').disabled);
+      assert.equal(await page.locator('#waveformStatus').innerText(),'','The replacement waveform builds without a duration mismatch');
+      assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'6000','A chosen replacement resets the waveform length');
       state=await app.state();assert.deepEqual(state.videos.map(v=>v.id),['demo','demo.v1','demo.v2'],'announcing a render again adds nothing');
       assert.deepEqual([on(state,'demo'),on(state,'demo.v1'),on(state,'demo.v2')],[['open-late'],['done-early'],[]]);
       // An older version takes its own file only, not another video that is just as long.
@@ -277,11 +280,26 @@ try{
       console.log('PASS four renders nobody opened in between keep all their words');
     }
 
+    {// Identical words do not make different preview cuts interchangeable between waiting versions.
+      const app=await begin(),{page}=app;await app.locked();
+      const six={durationMs:6000,keepRanges:[[0,180]]},four={durationMs:4000,keepRanges:[[0,120]]};
+      for(const [id,file,next] of [['second-cut',second,six],['third-cut',third,six],['fourth-cut',silence(4,5),four]]){
+        await app.put('edit.wav',file);
+        await app.op({action:'open-video',videoId:'demo',render:next});
+        await app.op({action:'set-transcript',videoId:'demo',transcript:{...words('Identical'),keepRanges:next.keepRanges,draftEdits:[{id,kind:'words',startMs:0,endMs:700,wordIds:['N1'],quote:'Identical'}]}});
+      }
+      await page.locator('#gateBtn').click();await length(page,4);
+      const state=await app.state();
+      assert.deepEqual(['demo.v1','demo.v2','demo.v3','demo'].map(id=>(state.transcripts[id]?.draftEdits||[]).map(cut=>cut.id)),[[],['second-cut'],['third-cut'],['fourth-cut']]);
+      assert.deepEqual(app.errors,[]);await app.context.close();
+      console.log('PASS identical words with different preview cuts stay on each unopened version');
+    }
+
     {// The hash a video was registered with belongs to its first version, and finds that file when nothing else is known.
       const sha256=createHash('sha256').update(first).digest('hex'),app=await begin({change:{sha256}}),{page}=app;
       await app.put('edit-v1.wav',first);await app.put('wrong.wav',unrelated);await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);await length(page,6);
       await app.put('edit.wav',third);await app.op({action:'open-video',videoId:'demo',render:{durationMs:6000}});
-      for(let i=0;i<50&&(await app.state()).videos.length<3;i++)await page.waitForTimeout(100);
+      for(let i=0;i<50&&(await app.state()).videos.length<3;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
       const hashes=Object.fromEntries((await app.state()).videos.map(v=>[v.id,v.sha256]));assert.deepEqual(hashes,{demo:sha256,'demo.v1':sha256,'demo.v2':undefined});
       await change(page,'demo.v1',['fingerprint','fileSize']);await forget(page,'handle:demo.v1','media:demo.v1');await page.reload();await length(page,6);
       await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
@@ -333,7 +351,7 @@ try{
       await change(page,'demo.v1',['fingerprint','fileSize','sha256']);await forget(page,'handle:demo.v1','media:demo.v1');await page.reload();await length(page,6);
       await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
       await page.evaluate(()=>{window.pick='wrong.wav';});await page.locator('#gateBtn').click();await length(page,8);assert.notEqual(await print(),right);
-      await choose(page,'edit-v1.wav');for(let i=0;i<50&&await print()!==right;i++)await page.waitForTimeout(100);
+      await choose(page,'edit-v1.wav');for(let i=0;i<50&&await print()!==right;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
       assert.equal(await print(),right);await length(page,8);assert.equal((await app.state()).videos.length,2);
       assert.deepEqual(app.errors,[]);await app.context.close();
       console.log('PASS an older version without a fingerprint can still get the right file');
@@ -343,7 +361,7 @@ try{
       const app=await begin(),{page}=app,word=i=>page.locator('.transcript-word').nth(i);
       await word(1).click();await page.locator('#transcriptNote').fill('half a thought');
       await app.op({action:'set-transcript',videoId:'demo',transcript:{...words('Corrected'),keepRanges:entry.keepRanges}});
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(1500); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
       assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');assert.equal((await word(1).innerText()).trim(),'back');
       assert.equal(await page.locator('.transcript-word.selected').count(),1,'the selection stays');
       await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');

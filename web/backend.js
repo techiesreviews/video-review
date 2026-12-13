@@ -182,7 +182,7 @@ async function browserBackend(events){
       // The file here is still the reviewed one, but the render has another length: it was made somewhere else.
       if(fingerprint===v.fingerprint&&longer)return {newFile:true};
       return {newFile:fingerprint!==v.fingerprint,fingerprint,fileSize:file.size};
-    }catch{}
+    }catch{} // An unreadable handle leaves file identity unknown; the reviewer must choose the file.
     // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
     const only=versionsOf(state.videos,v.id).length===1;
     if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
@@ -196,7 +196,7 @@ async function browserBackend(events){
     if(copy){try{
       const sample=await sampledFingerprint(copy.file),owner=versionsOf(state.videos,v.id).slice(1).find(x=>x.fingerprint?.startsWith('sample-')?x.fingerprint===sample:x.fingerprint&&copy.key===mediaKey(x));
       if(owner)await idbSet('media:'+owner.id,{...copy,key:mediaKey(owner)});
-    }catch{}await idbDelete('media:'+v.id);}
+    }catch{}await idbDelete('media:'+v.id);} // An unreadable cached copy cannot identify an older version; that version asks for its own file.
   }
   /** Runs an agent's update of a video. An announced render that looks the same, of a file this browser cannot read, asks
    * the reviewer for the file; openFile then sees whether it is a new version. */

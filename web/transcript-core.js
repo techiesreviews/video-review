@@ -69,7 +69,8 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
   const saved=state.transcripts?.[video.id]??null;
   const waits=newFile===null&&video.announced;
-  if(waits&&(video.incoming||video.fingerprint||!sameWords(saved,transcript))){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
+  const repeated=sameWords(saved,transcript)&&JSON.stringify(saved?.cuts||[])===JSON.stringify(transcript.cuts)&&JSON.stringify(saved?.draftEdits||[])===JSON.stringify(transcript.draftEdits);
+  if(waits&&(video.incoming||video.fingerprint||!repeated)){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
   if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
   const outgoing=video.outgoing??(newFile===null&&JSON.stringify(saved)!==JSON.stringify(transcript)?{transcript:saved,keepRanges:video.keepRanges}:undefined);
   applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:false,stamp});
