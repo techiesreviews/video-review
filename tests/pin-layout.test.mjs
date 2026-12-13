@@ -52,3 +52,13 @@ test('a dense crowd does not group a distant pair that already fits',()=>{
   assert.deepEqual(groups,[Array.from({length:8},(_,i)=>i)]);
   assert.ok(Math.abs(places[8]-300)<17&&Math.abs(places[9]-300)<17);
 });
+
+test('reducing the largest pushed crowd first keeps a nearer pair separate too',()=>{
+  for(const wanted of [[...Array(12).fill(0),60,60],[10,10,10,10,10,10,10,25,40,46,300,300]]){
+    const {groups,places}=groupedMarkerLayoutForTest(wanted,Array(wanted.length-1).fill(17),349);
+    assert.equal(groups.length,1);assert.ok(groups[0].length>2);
+    assert.ok(!groups.some(group=>group.includes(wanted.length-1)));
+    assert.notEqual(places.at(-1),places.at(-2));
+    assert.ok(Math.abs(places.at(-1)-wanted.at(-1))<17&&Math.abs(places.at(-2)-wanted.at(-2))<17);
+  }
+});

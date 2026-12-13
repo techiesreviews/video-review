@@ -42,9 +42,15 @@ export function groupedMarkerLayout(wanted,gaps,room){
   let result=pack();
   const moved=i=>Math.abs(result.places[i]-wanted[i])>102;
   while(result.places.some((_,i)=>moved(i))){
-    const next=runs.map((group,i)=>!selected.has(i)&&group.some(moved)?i:null).filter(i=>i!==null);
-    if(!next.length){runs.forEach((_,i)=>selected.add(i));return pack();}
-    next.forEach(i=>selected.add(i));result=pack();
+    const available=runs.map((group,i)=>({group,i})).filter(({i})=>!selected.has(i));
+    const pushed=available.filter(({group})=>group.some(moved));
+    let next=pushed.sort((a,b)=>b.group.length-a.group.length)[0];
+    if(!next){
+      const far=wanted.map((_,i)=>i).filter(moved),distance=group=>Math.min(...group.flatMap(i=>far.map(j=>Math.abs(wanted[i]-wanted[j]))));
+      next=available.sort((a,b)=>distance(a.group)-distance(b.group)||b.group.length-a.group.length)[0];
+    }
+    if(!next)return result;
+    selected.add(next.i);result=pack();
   }
   return result;
 }
