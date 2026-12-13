@@ -70,7 +70,7 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
   const saved=state.transcripts?.[video.id]??null;
   const waits=newFile===null&&video.announced;
-  const previous=video.incoming?.transcript??saved;
+  const previous=video.incoming?.transcript??(video.fingerprint?null:saved);
   if(waits&&!Object.hasOwn(data,'draftEdits')&&sameWords(previous,transcript)&&JSON.stringify(previous?.cuts||[])===JSON.stringify(transcript.cuts))transcript.draftEdits=structuredClone(previous?.draftEdits||[]);
   const repeated=sameWords(saved,transcript)&&JSON.stringify(saved?.cuts||[])===JSON.stringify(transcript.cuts)&&JSON.stringify(saved?.draftEdits||[])===JSON.stringify(transcript.draftEdits);
   if(waits&&(video.incoming||video.fingerprint||!repeated)){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
