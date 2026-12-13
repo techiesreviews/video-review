@@ -73,7 +73,8 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   const showPanel=key=>bringUp(key,own=>show(own,key));
   /** Whether the question gets the whole dock. */
   function giveRoom() {
-    const tight=crowded(among(),dock.clientWidth,dock.clientHeight);
+    const twoChoices=asking==='video'&&dock.querySelectorAll('.gate-actions button:not([hidden])').length>1;
+    const tight=crowded(among(),dock.clientWidth,dock.clientHeight,twoChoices?{narrow:501}:{});
     left&&=tight;alone=tight&&!left;
   }
   /** Move a line by `delta` pixels from where it was in `own`, the saved layout, and in `open`, the one on screen. */

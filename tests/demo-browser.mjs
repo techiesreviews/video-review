@@ -61,6 +61,15 @@ try{
       const resize=css=>page.locator('.screen').evaluate((screen,css)=>{screen.style.cssText=css;},css);
       await resize('flex:none;width:361px;height:141px;--w:361px;--h:185px');await choices('in a narrow, low panel');await shot('start-narrow');await resize('');
     }
+    if(phone){
+      const side={root:{dir:'row',sizes:[448,192],children:[{dir:'col',sizes:[1,1,1],children:['video','timeline','text'].map(key=>({tabs:[key],active:key}))},{tabs:['comments'],active:'comments'}]},hidden:[]};
+      await page.setViewportSize({width:640,height:320});
+      await page.evaluate(side=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:side,narrow:side})),side);
+      await page.reload();await page.locator('#gateDemo').waitFor();await choices('at 640 by 320 beside Comments');
+      await page.locator('.gate-text').evaluate(text=>{text.scrollTop=text.scrollHeight;});
+      assert.ok(await page.locator('.gate-text').evaluate(text=>text.scrollTop+text.clientHeight>=text.scrollHeight-1),'The last question line can be read');
+      await page.evaluate(()=>localStorage.removeItem('techies-review-panels'));await page.setViewportSize({width,height:844});await page.reload();await page.locator('#gateDemo').waitFor();
+    }
     await page.evaluate(()=>localStorage.setItem('techies-review-cuts','off'));
     const before=await real();asked.length=sockets.length=0;
 

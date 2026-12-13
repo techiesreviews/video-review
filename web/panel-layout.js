@@ -135,9 +135,9 @@ export function arrange(layout,w,h) {
 }
 
 /** Whether the panel with a question in it is on screen among others, and too small there to read and answer it. */
-export function crowded(layout,w,h) {
+export function crowded(layout,w,h,{narrow=READABLE.narrow}={}) {
   const box=visible(layout).length>1&&arrange(layout,w,h).panels[layout.asking];
-  return !!box&&(box.w<READABLE.width||box.h<(box.w<READABLE.narrow?READABLE.tall:READABLE.height));
+  return !!box&&(box.w<READABLE.width||box.h<(box.w<narrow?READABLE.tall:READABLE.height));
 }
 
 /** How far a seam goes when it is pulled by `delta` pixels: until one side has its least size. */
