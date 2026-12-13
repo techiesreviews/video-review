@@ -364,3 +364,5 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .pin-group-member .pin-author{visibility:hidden}
 #markerMenu{z-index:40;max-block-size:calc(100dvh - 64px)}
 #markerMenu button{min-block-size:44px;overflow-wrap:anywhere}
+
+.pin[aria-haspopup] .pin-tip{display:none}

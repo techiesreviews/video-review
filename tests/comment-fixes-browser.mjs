@@ -101,7 +101,7 @@ await check('every marker can be clicked, also after Timeline changes size',crow
   await clickable('Without the waveform');
 });
 
-await check('dense markers keep their time and every comment can be chosen',[...Array(22)].map((_,i)=>({...(i%2?agents:mine),id:'dense'+i,startMs:i*1000,text:'Dense '+i})),async(page,context,width)=>{
+await check('dense markers keep their time and every comment can be chosen',[...Array(22)].map((_,i)=>({...(i%2?agents:mine),id:'dense'+i,startMs:i*1000,text:'Dense '+i,...(i===21?{status:'done',labels:['Music']}:{})})),async(page,context,width)=>{
   const group=page.getByRole('button',{name:'Choose comment at this time'});
   await group.waitFor();
   const boxes=await group.evaluate(n=>({marker:n.getBoundingClientRect().left,track:n.parentNode.getBoundingClientRect().left,width:n.parentNode.clientWidth}));
@@ -115,6 +115,8 @@ await check('dense markers keep their time and every comment can be chosen',[...
     await page.locator(`.comment.flash[data-id="dense${i}"]`).waitFor();
     assert.equal(await group.evaluate(n=>n===document.activeElement),true,'Choosing a comment keeps focus on its marker');
   }
+  await page.locator('#labelFilter').selectOption('Music');await group.click();await page.locator('#markerMenu button').first().click();
+  assert.equal(await group.evaluate(n=>n===document.activeElement),true,'Choosing a comment outside the label filter keeps its current marker focused');
   if(width===1440){await page.locator('#fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await group.click();await page.locator('#markerMenu button').first().click();await page.evaluate(()=>document.exitFullscreen());}
   await group.click();await page.keyboard.press('Escape');
   assert.equal(await group.evaluate(n=>n===document.activeElement),true);

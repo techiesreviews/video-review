@@ -144,7 +144,7 @@ function openMarkerMenu(event,pin){
   pin.setAttribute('aria-controls','markerMenu');pin.setAttribute('aria-expanded','false');
   markerMenu.replaceChildren(...pin.groupMembers.map(member=>{
     const note=member.reviewComment,button=el('button',null,(note.author===RULES.agentAuthor?'AI':'Lex')+' · '+short(note.startMs)+' · '+note.text.slice(0,200));
-    button.onclick=()=>{const keyboard=document.activeElement===button;toggleMenu(markerMenu,false);focusNote(note);if(keyboard)pin.focus({preventScroll:true});};return button;
+    button.onclick=()=>{const keyboard=document.activeElement===button;toggleMenu(markerMenu,false);focusNote(note);if(keyboard){const pins=[...$('#pins').children],current=pins.find(other=>other.groupMembers?.some(member=>member.reviewComment.id===note.id))??pins.find(other=>other.reviewComment?.id===note.id);current?.focus({preventScroll:true});}};return button;
   }));
   openPlayerMenu(event,markerMenu);if(!markerMenu.hidden)markerMenu.querySelector('button').focus();
 }

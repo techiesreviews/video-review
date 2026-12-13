@@ -23,7 +23,9 @@ export function spreadMarkers(wanted,gaps,room){
 /** Groups a dense run whose letters would otherwise move more than six marker widths from their time. */
 export function crowdedMarkerGroups(wanted,gaps,room){
   const placed=spreadMarkers(wanted,gaps,room),groups=[];let run=[];
-  const finish=()=>{if(run.length>1&&run.some(i=>Math.abs(placed[i]-wanted[i])>102))groups.push(run);run=[];};
+  if(!placed.some((at,i)=>Math.abs(at-wanted[i])>102))return groups;
+  // When the line is crowded, reduce every nearby run before spacing it again. A far run must not keep pushing the next one.
+  const finish=()=>{if(run.length>1)groups.push(run);run=[];};
   wanted.forEach((at,i)=>{if(i&&(at-wanted[i-1]>17||at-wanted[run[0]]>34))finish();run.push(i);});finish();
   return groups;
 }

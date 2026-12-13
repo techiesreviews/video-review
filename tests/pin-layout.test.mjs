@@ -40,7 +40,8 @@ test('a dense group counts as one marker and never shifts a distant comment',asy
   const {groups,places}=groupedMarkerLayout(wanted,Array(12).fill(17),349);
   assert.equal(groups.length,1);assert.equal(groups[0].length,12);
   assert.equal(places.at(-1),114);
-  const spread=Array.from({length:30},(_,i)=>i*13);
-  const packed=groupedMarkerLayout(spread,Array(29).fill(17),500);
+  const spread=Array.from({length:30},(_,i)=>i*76*60/29/7200*366);
+  const packed=groupedMarkerLayout(spread,Array(29).fill(17),349);
+  assert.ok(packed.places.every((at,i)=>Math.abs(at-spread[i])<=102),'Every comment remains within the layout displacement limit');
   assert.ok(packed.groups.every(group=>spread[group.at(-1)]-spread[group[0]]<=34));
 });
