@@ -168,6 +168,10 @@ _Avoid_: Service account, API key, bot token
 The bar that shows the whole version and moves the playhead; comment markers sit on it. Also called the seek bar. For Resolve's timeline, say "the Resolve timeline".
 _Avoid_: Scrubber, progress bar
 
+**Waveform**:
+The picture of the sound that can replace the seek bar in the Timeline panel. It shows where to adjust a cut by hand.
+_Avoid_: Audio graph, spectrogram
+
 **Filmstrip**:
 A row of small pictures from the version along the timeline. Also called the picture strip.
 _Avoid_: Thumbnails, storyboard

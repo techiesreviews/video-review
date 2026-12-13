@@ -12,12 +12,16 @@ The optional production workflow and per-video assets on the creator's workstati
 remembers the layout, and **Reset layout** returns to the first one.
 
 **Listening view:** hide the Video panel, follow larger words in the centre of the transcript, and show pause lengths.
-Build a local audio waveform, adjust cut handles by dragging or one frame at a time, and audition the join before
-saving a reversible removal. The **Panels** menu brings the picture back. [How it works](docs/REVIEWING.md#listen-and-edit-through-the-words).
-The waveform replaces the seek bar while enabled. The transcript always shows the original words: preview deletions
-stay in place, struck through and greyed on the waveform; click a struck word to bring just that word back. Drag, or
-click then Shift+click, to select whole words for one cut. Cuts land on the real pauses in the sound and fade over
-15 ms on the kept side in the export; the preview's fade ends 20 ms before each cut, so the player's clock lag
+The **Panels** menu brings the picture back. [How it works](docs/REVIEWING.md#listen-and-edit-through-the-words).
+
+The Timeline panel starts with the seek bar and comment markers. Turn on **Waveform** to see the sound instead.
+Your browser remembers the choice and builds the waveform locally for each video you open while it’s on.
+Drag the handles or move them one frame at a time, then use **Hear cut** to listen to the join.
+
+You can cut words with **Waveform** off. Drag, or click then Shift+click, to select whole words for one cut.
+Cut words stay in place, struck through. Click one to bring it back. Cuts use pauses in the sound when measured
+and transcript word times otherwise. In the export, each join fades over
+15 ms on the kept side. The preview's fade ends 20 ms before each cut, so the player's clock lag
 lets no cut sound through. Attached source words also reveal earlier Resolve
 removals and support precise restoration requests without mixing the source and review clocks.
 

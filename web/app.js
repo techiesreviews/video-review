@@ -64,7 +64,7 @@ const panels=createPanels({dock:$('#dock'),menu:$('#panelsMenu'),menuButton:$('#
   leaveTheater:()=>{settings.theater=false;applySettings();},
   onChange:()=>{startReadingClock();transcriptPanel.reflow();},
   onMove:()=>{transcriptPanel.placeBar();placeOpenMenus();}});
-video.addEventListener('loadedmetadata',()=>{$('#loading').style.display='none';if(!syncDuration())return;renderTime();if(announceReload){announceReload=false;toast(`Loaded the new render of ${active.title}.`);}if(pendingSeek!==null){const ms=pendingSeek;pendingSeek=null;seek(ms);}});
+video.addEventListener('loadedmetadata',()=>{$('#loading').style.display='none';if(!syncDuration())return;transcriptPanel.mediaReady(active);renderTime();if(announceReload){announceReload=false;toast(`Loaded the new render of ${active.title}.`);}if(pendingSeek!==null){const ms=pendingSeek;pendingSeek=null;seek(ms);}});
 video.addEventListener('pause',()=>reportView());video.addEventListener('seeked',()=>reportView());
 // A file replaced on disk stops playing; reloadIfChanged then picks up the new render.
 video.addEventListener('error',()=>{if(!video.getAttribute('src'))return;$('#loading').style.display='grid';$('#loading').textContent=backend?.mode==='local'?'Could not load this video. Check that the original file is still available.':'This browser cannot play this file. Try Chrome or Edge, or an MP4 (H.264) export.';clearTimeout(reloadTimer);reloadTimer=setTimeout(()=>reloadIfChanged().catch(()=>{}),3000);});

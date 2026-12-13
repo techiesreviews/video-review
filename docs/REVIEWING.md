@@ -51,17 +51,19 @@ pauses playback. The **Pauses ≥** setting chooses which approximate word-timin
 inside a word (the waveform handles moved there) marks the pause on the nearer side of that word as cut, and
 selecting that pause restores it.
 
-When **Waveform** is enabled, it replaces the ordinary seek bar in the Timeline panel. With no
-selection it spans the whole video; selecting a passage opens a close-up and a small full-video overview.
-Click the overview to jump elsewhere. Turning Waveform off brings the ordinary seek bar back. Comment
-markers remain available on the active playback surface.
+The Timeline panel starts with the seek bar and comment markers. You can cut words right away.
+Turn on **Waveform** to replace the bar with a picture of the sound. The browser remembers your choice
+and builds the waveform for each video you open while it’s on. If a build fails, press **Retry**.
+
+Selecting a passage opens a close-up and a small overview of the whole video. Click the overview to jump
+elsewhere. Comment markers stay on the full timeline in either view.
 
 Hold **Ctrl** and scroll over the waveform to zoom in or out around the playhead. Scrolling up zooms in;
 scrolling down zooms out. This changes only the view, never the cut or playback position. **View → Fit video**
 returns to the full recording. The overview stays available while zoomed in.
 
-1. Press **Build waveform** to decode the loaded video's audio locally in the browser. No upload, paid service,
-   or new transcription is involved. An MP4 or MOV with AAC sound, of any size, is read about 20 seconds at a time:
+1. Turn on **Waveform**. The browser reads the audio on your computer without uploading the video.
+   For an MP4 or MOV with AAC sound, it reads about 20 seconds at a time. As it reads,
    the waveform fills in from left to right, and the part already shown works as below while the rest comes in.
    Other files, and an MP4 or MOV the browser cannot read that way, are decoded whole, up to 512 MB; use an MP4
    review copy if the browser cannot decode the original format or the file is larger.
@@ -144,18 +146,19 @@ deleted); other cuts remain. Playback and the exported cut list still skip the d
 Drag across words, or click one and Shift+click another, to select whole words; the selection shows as one band in the
 transcript and one on the waveform. The playing word has a soft ground with an underline instead, so it never looks
 selected; inside a selection it shows as a white underline. **Delete** makes one cut, and takes in any deleted words
-next to or inside it. The cut's edges come from the sound itself: the real pause around the words (or the quietest
-moment, when words run together), keeping the longer of the two pauses, on whole video frames. The local server
-measures each video's loudness once and keeps it; online, the decoded waveform supplies it once **Build waveform** has
-run (until then, cuts follow the transcript's word times; a Delete just after the build waits a moment for the
-measurement). Read 20 seconds at a time, it decodes at the same 16 kHz the server measures at, whatever the length, so
+next to or inside it. The local server measures each video's loudness even with **Waveform** off. Online, cuts
+follow the transcript's word times until the waveform supplies that measurement. Turning off a finished waveform
+keeps the measurement for that video in this tab. Once the sound is available, new cuts use the pauses around
+the words, or the quietest moment when words run together. The edges fall on whole frames and keep the longer pause.
+
+The browser reads 20-second stretches at the same 16 kHz the server uses, whatever the length of the video, so
 a word's last soft sound ("s", "f", "th") is kept the same way; the tab holds one stretch of sound at a time, and reads
 it from the file in pieces of 4 MB at most (the file's index is read once, whole, before the sound). While the waveform
 is still filling in, a cut whose pause lies in the part already shown (with about 2 seconds to spare) uses the sound,
 and one further on follows the word times. What counts as a pause there is judged on the part already shown, which
-settles within the first seconds of speech. A build that stops before its end (the file can no longer be read, or
-another video is opened) takes its bars and its loudness with it: cuts follow the word times again until **Build
-waveform** has run. The cut shown for a selection keeps up as the loudness comes in or goes, so **Delete** saves the
+settles within the first seconds of speech. Turning off a waveform mid-build, switching files or losing access to the file
+discards the partial measurement. Without another measurement, cuts follow the word times again.
+The cut shown for a selection keeps up as the loudness comes in or goes, so **Delete** saves the
 cut that is shown; times you set yourself stay as they are, and so does a time you are typing. A file decoded whole
 decodes at 16 kHz up to 30 minutes and at 8 kHz beyond, as before, so the tab holds no more audio than it did for an
 hour: online, its cut edges can clip a word's last soft sound. With the server's loudness in, the waveform decodes at
