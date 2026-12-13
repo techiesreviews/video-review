@@ -1,7 +1,7 @@
 // Where the author letters on the timeline go when they would cover each other.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spreadMarkers} from '../web/pin-layout.js';
+import {spreadMarkers,groupedMarkerLayout as groupedMarkerLayoutForTest} from '../web/pin-layout.js';
 
 const apart=(places,gaps)=>places.slice(1).every((x,i)=>x-places[i]>=gaps[i]-1e-9);
 
@@ -44,4 +44,11 @@ test('a dense group counts as one marker and never shifts a distant comment',asy
   const packed=groupedMarkerLayout(spread,Array(29).fill(17),349);
   assert.ok(packed.places.every((at,i)=>Math.abs(at-spread[i])<=102),'Every comment remains within the layout displacement limit');
   assert.ok(packed.groups.every(group=>spread[group.at(-1)]-spread[group[0]]<=34));
+});
+
+test('a dense crowd does not group a distant pair that already fits',()=>{
+  const wanted=[...Array(8).fill(0),300,300];
+  const {groups,places}=groupedMarkerLayoutForTest(wanted,Array(9).fill(17),349);
+  assert.deepEqual(groups,[Array.from({length:8},(_,i)=>i)]);
+  assert.ok(Math.abs(places[8]-300)<17&&Math.abs(places[9]-300)<17);
 });

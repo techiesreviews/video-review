@@ -20,23 +20,33 @@ export function spreadMarkers(wanted,gaps,room){
   return groups.flatMap(({sum,size})=>Array(size).fill(Math.max(0,Math.min(end,sum/size)))).map((at,i)=>at+before[i]);
 }
 
-/** Groups a dense run whose letters would otherwise move more than six marker widths from their time. */
-export function crowdedMarkerGroups(wanted,gaps,room){
-  const placed=spreadMarkers(wanted,gaps,room),groups=[];let run=[];
-  if(!placed.some((at,i)=>Math.abs(at-wanted[i])>102))return groups;
-  // When the line is crowded, reduce every nearby run before spacing it again. A far run must not keep pushing the next one.
-  const finish=()=>{if(run.length>1)groups.push(run);run=[];};
-  wanted.forEach((at,i)=>{if(i&&(at-wanted[i-1]>17||at-wanted[run[0]]>34))finish();run.push(i);});finish();
-  return groups;
-}
+/** Groups only nearby runs that would move more than six marker widths from their actual time. */
+export function crowdedMarkerGroups(wanted,gaps,room){return groupedMarkerLayout(wanted,gaps,room).groups;}
 
-/** Once a crowd is grouped, it takes one letter's room, leaving distant comments at their real time. */
+/** A grouped run takes one marker's room. Recheck the remaining letters after each reduction, so a group never keeps
+ *  pushing a distant comment and an unrelated pair that already fits stays as its own author letters. */
 export function groupedMarkerLayout(wanted,gaps,room){
-  const groups=crowdedMarkerGroups(wanted,gaps,room),byStart=new Map(groups.map(group=>[group[0],group])),slots=[];
-  for(let i=0;i<wanted.length;){const members=byStart.get(i)||[i];slots.push(members);i=members.at(-1)+1;}
-  const packed=spreadMarkers(slots.map(group=>wanted[group[0]]),slots.slice(1).map((_,i)=>gaps[slots[i].at(-1)]),room),places=[];
-  slots.forEach((group,i)=>group.forEach(index=>{places[index]=packed[i];}));
-  return {groups,places};
+  const runs=[];let run=[];
+  const finish=()=>{if(run.length>1)runs.push(run);run=[];};
+  wanted.forEach((at,i)=>{if(i&&(at-wanted[i-1]>17||at-wanted[run[0]]>34))finish();run.push(i);});finish();
+  const selected=new Set();
+  const pack=()=>{
+    const groups=runs.filter((_,i)=>selected.has(i)),byStart=new Map(groups.map(group=>[group[0],group])),slots=[];
+    for(let i=0;i<wanted.length;){const members=byStart.get(i)||[i];slots.push(members);i=members.at(-1)+1;}
+    const desired=slots.map(group=>(wanted[group[0]]+wanted[group.at(-1)])/2);
+    const spaces=slots.slice(1).map((group,i)=>group.length>1||slots[i].length>1?17:gaps[slots[i].at(-1)]);
+    const packed=spreadMarkers(desired,spaces,room),places=[];
+    slots.forEach((group,i)=>group.forEach(index=>{places[index]=packed[i];}));
+    return {groups,places};
+  };
+  let result=pack();
+  const moved=i=>Math.abs(result.places[i]-wanted[i])>102;
+  while(result.places.some((_,i)=>moved(i))){
+    const next=runs.map((group,i)=>!selected.has(i)&&group.some(moved)?i:null).filter(i=>i!==null);
+    if(!next.length){runs.forEach((_,i)=>selected.add(i));return pack();}
+    next.forEach(i=>selected.add(i));result=pack();
+  }
+  return result;
 }
 
 /** Moves the letters in #pins aside where two authors would cover each other. A range keeps its bar at its true times. */
