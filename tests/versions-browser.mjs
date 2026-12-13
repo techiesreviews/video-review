@@ -117,7 +117,10 @@ try{
       await agent.tool('open_video',{videoId:'demo',...render});
       if(wide){// The waveform follows the new render without opening the video again, and what the reviewer was typing stays.
         await page.waitForFunction(()=>document.querySelector('#waveformCanvas').getAttribute('aria-valuemax')==='6');
-        assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');
+        await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===6&&document.querySelector('#waveformCanvas').ariaBusy==='false');
+        await agent.tool('set_transcript',{videoId:'demo',transcript:{revision:'new',words:[{id:'new1',text:'Updated',startMs:0,endMs:900}]}});
+        await page.locator('.transcript-word',{hasText:'Updated'}).click();
+        assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought','a note whose old timing changed waits for the next selection');
         for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
         await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
@@ -373,17 +376,15 @@ try{
       console.log('PASS an older version without a fingerprint can still get the right file');
     }
 
-    {// New words from the agent wait for a note the reviewer is typing on the old ones.
+    {// New words cannot silently move a half-typed note onto a different selection.
       const app=await begin(),{page}=app,word=i=>page.locator('.transcript-word').nth(i);
       await word(1).click();await page.locator('#transcriptNote').fill('half a thought');
       await app.op({action:'set-transcript',videoId:'demo',transcript:{...words('Corrected'),keepRanges:entry.keepRanges}});
-      await page.waitForTimeout(1500); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
-      assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');assert.equal((await word(1).innerText()).trim(),'back');
-      assert.equal(await page.locator('.transcript-word.selected').count(),1,'the selection stays');
-      await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
       await page.waitForFunction(()=>document.querySelector('.transcript-word')?.textContent.trim()==='Corrected');
+      assert.equal(await page.locator('.transcript-word.selected').count(),0,'changed words are not selected');
+      await word(0).click();assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');
       assert.deepEqual(app.errors,[]);await app.context.close();
-      console.log('PASS new words wait for a half-typed note');
+      console.log('PASS new words keep a half-typed note for the next selection');
     }
     await stop(server);
   }

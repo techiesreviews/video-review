@@ -266,10 +266,10 @@ function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join
 function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&Number($('#seek').max)!==v.durationMs/1000;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();forceWords(v);}if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
 let wordsShown=null,refreshingWords=false,wordsTimer;
 function showWords(){wordsShown=backend.wordsVersion(active);return transcriptPanel.load(active,backend);}
-// A new render must not keep an old selection active while its words load. Ordinary transcript updates can wait
-// until editing finishes; an actual media replacement uses the panel's safe, draft-preserving reload immediately.
+// A new render reloads immediately. New words keep an exact matching selection; a note on changed words waits
+// for the next selection, so it cannot be submitted against words the reviewer did not choose.
 async function forceWords(v){const words=backend.wordsVersion(v);if(await transcriptPanel.reload(v,backend)!==false&&active?.id===v.id)wordsShown=words;}
-// Words that changed elsewhere come in quietly. While the panel is in use it keeps its words, and this tries again soon.
+// Words that changed elsewhere come in quietly. A drag or a pending edit finishes first; then this tries again.
 async function refreshWords(){if(refreshingWords||!active)return;clearTimeout(wordsTimer);refreshingWords=true;const words=backend.wordsVersion(active);try{if(await transcriptPanel.refresh(active))wordsShown=words;}catch{}finally{refreshingWords=false;} // The old words stay visible; the retry below keeps trying while a newer transcript is pending.
   if(active&&backend.wordsVersion(active)!==wordsShown)wordsTimer=setTimeout(()=>{if(active&&backend.wordsVersion(active)!==wordsShown)refreshWords();},1000);}
 // The open video's versions, newest first. A video with one version has no list.

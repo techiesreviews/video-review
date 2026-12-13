@@ -294,7 +294,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const times=({words})=>JSON.stringify(words.map(w=>[w.id,w.startMs,w.endMs]));
     const precise=()=>selected.precise&&shownMs===v.durationMs&&times(editing.transcript)===times(transcript);
     const chosen=!exact?selected:transcript&&selected&&sameIn(selected,editing.transcript,transcript)?{...selected,precise:precise()}:null;
-    const waiting=carriedNote;show(transcript,v);body.scrollTop=scroll;
+    const waiting=carriedNote;show(transcript,v);tick(tickedMs,!media.paused,false);body.scrollTop=scroll;
     if(transcript&&chosen&&reselect(chosen,{focus})){
       if(opened){noteState(opened.id,opened.text,opened.base);carriedNote=waiting;}else keepDraft(draft);
       barStatus(text);
@@ -455,6 +455,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function removals(){return playbackRemovals(cutsOn(),editing.edits(),auditionRange);}
   // render() leaves the cut controls alone when there is no transcript, so they are hidden first; drawing words shows them again.
   function show(transcript,v){$('#cutPreviewBar').hidden=true;waveform.setCuts([]);editing.load(transcript,v);shownMs=v.durationMs;$('#transcriptSummary').textContent=transcript?`${transcript.words.length} words · ${transcript.label} · timings approximate`:'Use your existing HappyScribe word timings';render();}
+  function inUse(){return dragAnchor!=null||editing.busy;}
   function focusPending(){if(!pendingFocus)return;const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}
   async function reloadWords(v,backend){
     const token=++loadToken;backendRef=backend;videoRef=v;waveform.load(v);
