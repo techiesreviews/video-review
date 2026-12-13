@@ -272,7 +272,7 @@ for(const [what,at,endMs] of [['comes back with its words',1,3900],['waits for t
 for(const [what,fresh] of [['new ids',(w,i)=>({...w,id:'N'+i,text:'other'+i})],['the old ids',(w,i)=>({...w,text:'other'+i})]])await check(`a half-typed note never moves to other words at the same time, with ${what}`,[mine],async(page,context,width)=>{
   const agent=await watched(page,context),{tab}=agent,note=tab.locator('#transcriptNote'),word=i=>tab.locator('.transcript-word').nth(i);
   const show=async name=>{if(width===390)await tab.locator(`.panel[data-on] [data-tab=${name}]`).tap();};
-  await show('text');await word(3).click();await note.fill('Half typed');
+  await show('text');await word(3).click();await note.fill('Half typed');await page.evaluate(()=>document.querySelector('#video').play());
   assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:words.map(fresh),cuts:[]}})).ok,true);
   await tab.locator('.transcript-word',{hasText:'other3'}).waitFor();
   assert.equal(await tab.locator('.transcript-word.selected').count(),0,'No other words are selected');
@@ -332,6 +332,7 @@ async function local(name,run,{said=words,original}={}){if(process.env.COMMENT_F
     };
     await run({page,replace,hold,note:page.locator('#transcriptNote'),word:i=>page.locator('.transcript-word').nth(i),
       selected:()=>page.locator('.transcript-word.selected').allTextContents(),
+      savedComments:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments.filter(c=>c.id!=='mine'),
       saved:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments.filter(c=>c.id!=='mine').map(c=>c.text)});
     console.log(`PASS ${name} at ${width}`);
   }catch(error){failed++;console.log(`FAIL ${name} at ${width}: ${error.message.split('\n').slice(0,18).join(' ')}`);}
@@ -351,14 +352,14 @@ await local('a half-typed note stays when a new render replaces the video that p
 });
 
 await local('Enter sends nothing while a render without those words loads, and the note waits',async({page,replace,hold,note,word,selected,saved})=>{
-  await word(3).click();await note.fill('Half typed');
+  await word(3).click();await note.fill('Half typed');await page.evaluate(()=>document.querySelector('#video').play());
   const load=await hold('GET','/api/transcript/v');
   await replace({media:fiveSeconds,durationMs:5000,words:words.slice(0,2)});
   await load.asked;await note.press('Enter');await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await saved(),[],'Nothing is sent on words that may be gone');
   load.go();await page.waitForFunction(()=>document.querySelectorAll('.transcript-word').length===2);
   await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
-  assert.deepEqual(await saved(),[]);assert.deepEqual(await selected(),[]);
+  assert.deepEqual(await saved(),[]);assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');assert.deepEqual(await saved(),[]);
   await word(0).click();assert.equal(await note.inputValue(),'Half typed');
 });
 
@@ -424,7 +425,7 @@ for(const [what,later,first] of [['another moment',{words:taken(60000,'A')},{sai
   await word(2).click();assert.equal(await note.inputValue(),'Half typed');
 },first);
 
-await local('a cut set to exact times stays when the same words come again',async({page,replace,note,word,selected})=>{
+await local('a cut set to exact times stays when the same words come again',async({page,replace,note,word,selected,savedComments})=>{
   const start=page.locator('#waveformIn'),end=page.locator('#waveformOut'),span=async()=>[await start.inputValue(),await end.inputValue()].map(Number);
   await word(1).click();await note.fill('Half typed');
   await start.fill('1.3');await start.press('Tab');await end.fill('1.6');await end.press('Tab');
@@ -433,6 +434,8 @@ await local('a cut set to exact times stays when the same words come again',asyn
   await replace({media:tenSeconds});await loaded;await page.waitForTimeout(600); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await selected(),['word1']);assert.equal(await note.inputValue(),'Half typed');
   assert.deepEqual(await span(),[1.3,1.6]);
+  await note.press('Enter');await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');
+  const saved=await savedComments();assert.equal(saved.length,1);assert.deepEqual([saved[0].startMs,saved[0].endMs],[1300,1600]);
 });
 
 await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
