@@ -22,6 +22,7 @@ try{
   for(const mode of ['browser','local'])for(const width of [1440,390]){
     const phone=width===390,context=await browser.newContext({viewport:{width,height:844},hasTouch:phone,isMobile:phone}),page=await context.newPage();
     page.setDefaultTimeout(8000);
+    await page.addInitScript(()=>{window.demoDecodes=0;const decode=OfflineAudioContext.prototype.decodeAudioData;OfflineAudioContext.prototype.decodeAudioData=function(...args){window.demoDecodes++;return decode.apply(this,args);};});
     const errors=[],asked=[],sockets=[];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',request=>asked.push(new URL(request.url()).pathname));
@@ -83,6 +84,12 @@ try{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The page is no wider than the screen.');
     await page.locator('video').evaluate(async v=>{v.muted=true;await v.play();await new Promise(r=>setTimeout(r,400));v.pause();if(!(v.currentTime>.1))throw Error('The demo video does not play.');});
     await shot('video');
+    assert.equal(await page.locator('#waveformToggle').getAttribute('aria-pressed'),'false');
+    assert.equal(await page.evaluate(()=>window.demoDecodes),0,'Opening the demo does not decode its waveform');
+    await page.locator('#waveformToggle').click();
+    await page.waitForFunction(()=>window.demoDecodes>0&&document.querySelector('#waveformCanvas').ariaBusy==='false');
+    assert.equal(await page.locator('#buildWaveform').isVisible(),false);
+    assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'20000');
 
     // Comments: both writers, all five labels, the label filter, an answer and a resolved comment.
     await show('comments');
@@ -138,7 +145,7 @@ try{
     if(!phone)assert.equal(await page.locator('.panel[data-on][data-panel=timeline]').count(),1);
 
     // Nothing of it reaches the real app: not its library, its settings, its server or an agent.
-    assert.equal(await real(),before);
+    assert.equal(await real()===before,true,'The real library and settings stay unchanged');
     assert.deepEqual(sockets,[],'No link to agents.');
     assert.deepEqual(asked.filter(path=>path.startsWith('/api/')),[],'Nothing asked of the server but files.');
     assert.equal(await readFile(join(temp,'manifest.json'),'utf8'),'[]');
