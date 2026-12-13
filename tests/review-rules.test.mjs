@@ -30,7 +30,7 @@ function runHosted({call,args}){
   args=expand(args);
   const simple={parseTime,timecode,sourceSpans,reviewMsAt,checkEditRequest,describe,checkRender};
   if(simple[call])return {returns:simple[call](...args)};
-  const state=args[0],calls={applyChange:()=>applyChange(state,args[1],TABLE.now),applyRender:()=>applyRender(state,args[1],args[2]),saveTranscript:()=>storeTranscript(state,args[1],args[2])};
+  const state=args[0],calls={applyChange:()=>applyChange(state,args[1],TABLE.now),applyRender:()=>applyRender(state,args[1],args[2],{stamp:TABLE.now}),saveTranscript:()=>storeTranscript(state,args[1],args[2])};
   if(!calls[call])throw Error(`The table names a call the hosted runner does not know: ${call}`);
   // A refused change: the state shows what it left behind.
   let answer;try{answer={returns:calls[call]()};}catch(error){answer={error};}

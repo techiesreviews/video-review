@@ -8,7 +8,8 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 - **Preview** — the test site, shown with the first eight characters of its Git commit. *Not:* video version, preview cut. `code:` `preview-version`.
 - **video** — one recording in the library, shown under its title. *Not:* file, project, media (in screens and messages). `code:` `video`, `videoId`.
-- **version** — one exact edit of a video (a new render is a new version). The comments belong to the version they were made on. *Not:* revision, copy, build. `code:` `version`, the video's `id` and `label`. Careful: `revision` in the code is the transcript's, not the video's.
+- **version** — one exact edit of a video (a new render is a new version). Open comments move to the newest version; done comments stay with the version they were made on. *Not:* revision, copy, build. `code:` `version`, the video's `id` and `label`; an older version has `versionOf`, the id of its video. Careful: `revision` in the code is the transcript's, not the video's.
+- **Versions** — the list behind the "Version 2" button, newest first, shown once a video has two versions. The button takes the accent colour while an older version is open; the top row goes back to the newest. *Not:* history, revisions. `code:` `versionsBtn`, `versionsMenu`, `versionsOf`.
 - **library** — the list of videos under the video's title ("Choose a video"). It searches titles and transcript words. *Not:* catalog, gallery, list of projects. `code:` `library`, `library-panel.js`.
 - **Add video** — bring a video in from this computer. It plays here and is never uploaded. *Not:* upload, import (import is for transcripts and backups).
 - **remove from the list** — the menu item "Remove this video from the list". It only archives the entry; the recording is never deleted. Archived videos show under **Removed videos** and can be restored. *Not:* delete (in screens and messages). `code:` `archived`.

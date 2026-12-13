@@ -36,3 +36,8 @@ export const DEMO={
     {author:'you',labels:['Graphics'],startMs:15300,text:'The timecode sat on top of the words here.',replies:[{author:'ai',text:'Moved it to the top corner.',status:'done'}]},
   ],
 };
+
+// Version 1 ended before the final sentence was complete. Version 2 restores the ending.
+DEMO.olderVideo={...DEMO.video,id:'demo-shapes.v1',versionOf:DEMO.video.id,version:1,durationMs:18000,keepRanges:[[0,72],[132,600]],fileName:'shapes-v1.mp4',url:'/demo/shapes-v1.mp4'};
+DEMO.olderTranscript={...DEMO.transcript,revision:'demo-v1',words:words.filter(word=>word.endMs<=18000)};
+DEMO.olderComments=[{author:'you',labels:['Edit'],startMs:17500,text:'The ending is cut off. Keep the whole final sentence.',replies:[{author:'ai',text:'The complete ending is back in Version 2.',status:'done'}]}];

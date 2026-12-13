@@ -31,12 +31,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         route=self.path.split('?',1)[0]
         if route=='/api/videos':
-            return self.send_json([{**{k:v for k,v in x.items() if k!='path'},'fileVersion':store.file_version(x['path'])} for x in store.videos(DATA)])
+            return self.send_json([{**{k:v for k,v in x.items() if k!='path'},'fileVersion':store.file_version(store.available_file(x)),'wordsVersion':store.words_version(DATA,x['id'])} for x in store.videos(DATA)])
         if route=='/api/comments':return self.send_json({'comments':store.comments(DATA)})
         if route=='/api/local':return self.send_json({'local':True})
         if route=='/api/agent':return self.send_json({'connected':store.agent_connected(DATA)})
         if route=='/api/library/search':return self.send_json(store.search_library(DATA,parse_qs(urlsplit(self.path).query).get('q',[''])[0]))
-        if route=='/api/library/removed':return self.send_json([{k:v for k,v in item.items() if k!='path'} for item in store.read(DATA/'library-archive.json',[])])
+        if route=='/api/library/removed':return self.send_json([{k:v for k,v in item.items() if k!='path'} for item in store.newest_videos(store.read(DATA/'library-archive.json',[]))])
         if route.startswith('/api/transcript/'):
             try:return self.send_json(store.get_transcript(DATA,route[len('/api/transcript/'):]))
             except ValueError as error:return self.send_json({'error':str(error)},404)
@@ -45,8 +45,8 @@ class Handler(BaseHTTPRequestHandler):
         if route.startswith('/media/'):
             key=route[7:];item=next((x for x in store.videos(DATA) if x['id']==key),None)
             if not item:return self.send_error(404)
-            path=Path(item['path'])
-        elif route in ['/','/index.html','/app.js','/backend.js','/review-core.js','/transcript-core.js','/transcript-panel.js','/transcript-editing.js','/edit-bar-core.js','/cut-core.js','/cut-boundary.js','/cut-playback.js','/join-fade.js','/waveform-core.js','/waveform-panel.js','/mp4-audio.js','/library-panel.js','/time-format.js','/player-settings.js','/cut-preferences.json','/review-rules.json','/panel-layout.js','/panels.js','/demo.js','/demo-data.js','/demo/shapes.mp4','/style.css']:
+            path=Path(store.available_file(item))
+        elif route in ['/','/index.html','/app.js','/backend.js','/review-core.js','/sha256.js','/file-identity.js','/transcript-core.js','/transcript-panel.js','/transcript-editing.js','/edit-bar-core.js','/cut-core.js','/cut-boundary.js','/cut-playback.js','/join-fade.js','/waveform-core.js','/waveform-panel.js','/mp4-audio.js','/library-panel.js','/time-format.js','/player-settings.js','/cut-preferences.json','/review-rules.json','/panel-layout.js','/panels.js','/demo.js','/demo-data.js','/demo/shapes.mp4','/demo/shapes-v1.mp4','/style.css']:
             path=WEB/('index.html' if route=='/' else route[1:])
         else:return self.send_error(404)
         if not path.is_file():return self.send_error(404)
@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_loudness(self,key):
         """The video's loudness every 5 ms, one byte each (loudness.py), measured once per file version."""
         item=next((x for x in store.videos(DATA) if x['id']==unquote(key)),None)
-        version=store.file_version(item['path']) if item else None
+        version=store.file_version(store.available_file(item)) if item else None
         if version is None:return self.send_json({'error':'Unknown video'},404)
         try:payload=loudness.cached(DATA,item['path'],version)
         except media_tools.MediaToolError as error:return self.send_json({'error':str(error)},503)

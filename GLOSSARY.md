@@ -17,7 +17,7 @@ The example video behind Try the demo, with ready-made comments and a transcript
 _Avoid_: Sample project, tutorial, test site
 
 **Version**:
-One exact edit of a video, listed in the video's Versions list; when a new version comes in, its open comments move to the new version, and a replacement render stays the same version.
+One exact edit of a video, listed in the video's Versions list with the newest first; when a new version comes in, the open comments move to it and the done ones stay with the version they were made on.
 _Avoid_: Revision, copy, build, take
 
 **Render**:
@@ -29,7 +29,7 @@ One recording of a scene; a scene can have several takes, and a take is never a 
 _Avoid_: Version, clip
 
 **Replacement render**:
-A render of review fixes that takes the reviewed file's place under the same name, so its comments stay with it.
+A render of review fixes that takes the reviewed file's place under the same name and becomes the video's newest version; the file before it is renamed and stays in the Versions list.
 _Avoid_: Re-upload, new upload
 
 **Original recording**:
@@ -204,6 +204,5 @@ _Avoid_: DaVinci, NLE, the editor
 
 ## Flagged ambiguities
 
-- **Version** and a render of review fixes: docs/words.md says "a new render is a new version", while the app and the README keep a replacement render as the same version, so its comments stay with it. Lex's TOOLS-580 answer settles that a new version takes the open comments with it, but not whether a render of review fixes is a new version; until he says, follow the app and the README.
 - **Timeline**: Lex uses it for Video Review's seek bar, and the word also names the Resolve timeline. Say "the Resolve timeline" for Resolve's.
-- The Versions list, annotations and the filmstrip are Lex's words for things TOOLS-580 plans; they are not on screen yet. Moving open comments to a new version is planned the same way; the app does not do it yet.
+- Annotations and the filmstrip are Lex's words for things TOOLS-580 plans; they are not on screen yet.

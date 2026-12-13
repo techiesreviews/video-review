@@ -91,6 +91,14 @@ try{
     assert.equal(await page.locator('#buildWaveform').isVisible(),false);
     assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'20000');
 
+    // Versions come with their own real sample files, words and comments.
+    await page.locator('#versionsBtn').click();
+    assert.deepEqual((await page.locator('#versionsMenu button').allInnerTexts()).map(text=>text.replace(/\s+/g,' ').trim()),['Version 2 0:20','Version 1 0:18']);
+    await page.locator('#versionsMenu button').nth(1).click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-18)<.1);
+    await show('comments');await page.locator('[data-filter=done]').click();await page.locator('.comment',{hasText:'The ending is cut off.'}).waitFor();
+    await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').first().click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-20)<.1);
+    await page.locator('[data-filter=open]').click();
+
     // Comments: both writers, all five labels, the label filter, an answer and a resolved comment.
     await show('comments');
     assert.equal(await count(),String(open.length));

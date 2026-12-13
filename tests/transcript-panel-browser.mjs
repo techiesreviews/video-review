@@ -235,6 +235,8 @@ try{
     // so in a short line on the bar, not in a toast. The newer words are never overwritten, and Delete then saves.
     await page.locator('#toast').evaluate(n=>n.classList.remove('show','error'));
     const replace=async (id,text)=>writeFile(join(temp,'transcripts/words.json'),JSON.stringify({words:words.map(w=>w.id===id?{...w,text}:w),cuts:[{id:'J1',atMs:3000}],revision:'elsewhere-'+id}));
+    const library=await (await page.request.get(new URL('/api/videos',page.url()).href)).text(),unheard=route=>route.fulfill({status:200,contentType:'application/json',body:library});
+    await page.route('**/api/videos',unheard);
     await replace('W10','ten-new');
     await word(10).click();await page.locator('#transcriptNote').fill('tighter');
     const scrolled=await page.locator('#transcriptText').evaluate(n=>n.scrollTop);
@@ -339,7 +341,26 @@ try{
     await page.waitForSelector('.transcript-word');
     await word(9).click();
     assert.equal(await page.locator('#transcriptNote').inputValue(),'keep me',`${name}: the typed note survives the transcript being away.`);
-    await page.locator('#transcriptNote').fill('');
+
+    // This page does hear of newer words: a selection with a half typed note stays as it is, and the words come in once
+    // it is closed, with the text at the same place.
+    await replace('W15','fifteen-again');
+    const heard=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/videos');
+    await page.unroute('**/api/videos',unheard);
+    await heard();await heard();await heard();
+    assert.deepEqual(await page.locator('.transcript-word.selected').allInnerTexts(),['word9'],`${name}: newer words do not drop the selection.`);
+    assert.equal(await page.locator('#transcriptNote').inputValue(),'keep me',`${name}: newer words do not drop a half typed note.`);
+    assert.equal(await word(15).innerText(),'word15',`${name}: the words wait while the panel is in use.`);
+    await page.locator('#transcriptNote').fill('');await page.locator('#clearTranscriptSelection').click();
+    // With Follow on the text centres on the spoken word whenever its room changes, so the place is checked with it off.
+    const follow=on=>page.locator('#followTranscript').evaluate((n,on)=>{n.checked=on;n.dispatchEvent(new Event('change',{bubbles:true}));return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));},on);
+    await follow(false);
+    const place=await page.locator('#transcriptText').evaluate(n=>n.scrollTop=Math.min(20,n.scrollHeight-n.clientHeight));
+    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[15].textContent==='fifteen-again');
+    assert.ok(Math.abs(await page.locator('#transcriptText').evaluate(n=>n.scrollTop)-place)<=2,`${name}: newer words keep the place in the text.`);
+    await follow(true);
+    await replace('W15','word15');
+    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[15].textContent==='word15');
 
     // A note on a join goes to the agent with the join's id.
     await page.locator('.transcript-join',{hasText:'J1'}).click();

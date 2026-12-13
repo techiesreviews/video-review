@@ -242,6 +242,15 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
       videoId=video?.id;duration=video?.durationMs||0;fps=video?.fps||30;at=0;zoomView=null;removed=[];
       this.setRange(null);
     },
+    /** Another file of the same video took this one's place: the drawing takes its length, and the selection and the cuts
+     *  stay. A view of the whole video stays one. */
+    renew(video){
+      const whole=zoomView&&zoomView.endMs-zoomView.startMs>=Math.min(duration,video.durationMs)-1;
+      duration=video.durationMs;fps=video.fps;at=Math.min(at,duration);
+      if(whole)zoomView={startMs:0,endMs:duration||1};else if(zoomView)zoomView=waveformWindow(duration,(zoomView.startMs+zoomView.endMs)/2,null,zoomView.endMs-zoomView.startMs);
+      draw();
+
+    },
     setRange(next){if(next&&!drag&&zoomView&&zoomView.endMs-zoomView.startMs>=duration-1)zoomView=null;range=next;if(range&&zoomView&&!drag&&(range.startMs<view.startMs||range.endMs>view.endMs))zoomView=waveformWindow(duration,(range.startMs+range.endMs)/2,range,view.endMs-view.startMs);showRange();},
     /** The cut of what is still selected changed by itself (its loudness came in, or went). A cut that has not moved
      *  changes nothing. One that has is shown where it is now: a view zoomed by hand stays where it was (the plain

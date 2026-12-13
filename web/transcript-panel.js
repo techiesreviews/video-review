@@ -276,9 +276,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     try{const data=await backend.transcript(v);if(token!==loadToken)return;transcript=data?normalizeTranscript(data,v.durationMs):null;}
     catch(error){if(token===loadToken)showError(error.message);return;}
     // Read once the words are in, so a word picked or letters typed while they loaded are kept.
-    const chosen=editing.selection,draft=editing.noteId?'':noteBox.value,scroll=body.scrollTop;
+    const chosen=editing.selection,draft=editing.noteId?'':noteBox.value;
     const active=document.activeElement,focus=!active||active===document.body||bar.contains(active)||body.contains(active);
-    show(transcript,v);body.scrollTop=scroll;
+    showInPlace(transcript,v);
     if(transcript&&chosen&&reselect(chosen,{focus})){keepDraft(draft);barStatus(REFUSED_TEXT);}
     else{carriedNote=draft||carriedNote;notice(transcript?REFUSED_TEXT:REMOVED_TEXT);}
   }
@@ -411,17 +411,22 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     centre(wordNodes[first]);selectionState();
     if(comment)noteState(comment.id,comment.text);
   }
-  function tick(ms,playing){
-    if(!playing)auditionRange=null;waveform.tick(ms);const transcript=editing.transcript;if(!transcript)return;
+  let tickedMs=0;
+  function tick(ms,playing,follow=$('#followTranscript').checked){
+    tickedMs=ms;if(!playing)auditionRange=null;waveform.tick(ms);const transcript=editing.transcript;if(!transcript)return;
     const index=activeWordIndex(transcript.words,ms);
     if(index!==highlighted){if(highlighted>=0)wordNodes[highlighted]?.classList.remove('spoken');highlighted=index;if(index>=0)wordNodes[index]?.classList.add('spoken');}
     let gap=null;for(const node of pauseNodes){const active=ms>=Number(node.dataset.startMs)&&ms<Number(node.dataset.endMs)&&!node.hidden;node.classList.toggle('playing',active);if(active)gap=node;}
     const next=index>=0?wordNodes[index]:gap;
-    if(next&&next!==currentNode){currentNode=next;if($('#followTranscript').checked&&dragAnchor==null)centre(currentNode);}
+    if(next&&next!==currentNode){currentNode=next;if(follow&&dragAnchor==null)centre(currentNode);}
   }
   function removals(){return playbackRemovals(cutsOn(),editing.edits(),auditionRange);}
   // render() leaves the cut controls alone when there is no transcript, so they are hidden first; drawing words shows them again.
   function show(transcript,v){$('#cutPreviewBar').hidden=true;waveform.setCuts([]);editing.load(transcript,v);$('#transcriptSummary').textContent=transcript?`${transcript.words.length} words · ${transcript.label} · timings approximate`:'Use your existing HappyScribe word timings';render();}
+  // Newer words for the video already shown: the text stays where the reader left it.
+  function showInPlace(transcript,v){const scroll=body.scrollTop;show(transcript,v);tick(tickedMs,true,false);body.scrollTop=scroll;}
+  function focusPending(){if(!pendingFocus)return;const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}
+  function inUse(){return !!editing.selection||dragAnchor!=null||editing.busy||!!noteBox.value.trim();}
   const panel={
     async refreshAgentStatus(){
       const message=$('#barStatus').textContent;
@@ -430,15 +435,28 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       if($('#barStatus').textContent===message&&sentLine(status)!==message)barStatus(sentLine(status));
     },
     mediaReady:waveform.mediaReady,
-    async load(v,backend){
+    newRender(v){const draft=editing.noteId?'':noteBox.value;carriedNote=draft||carriedNote;noteBox.value='';return this.load(v,backendRef,{loudness:false});},
+    async load(v,backend,{loudness=true}={}){
       const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
       const token=++loadToken;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
       // A transcript import keeps the same bars. A server without ffmpeg must not erase their measurement.
-      if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
-      try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);if(pendingFocus){const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}}
+      if(loudness&&backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
+      try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);focusPending();}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },
+    /** Loads the open video's newer words in place: the text keeps its scroll, and a waiting note or line stays. False when
+     *  they are not shown: something is selected or being saved, or another load took over. */
+    async refresh(v){
+      if(v.id!==videoId||inUse())return false;
+      const token=++loadToken,data=await backendRef.transcript(v);
+      if(token!==loadToken||inUse())return false;
+      const transcript=data?normalizeTranscript(data,v.durationMs):null;
+      videoRef=v;showInPlace(transcript,v);focusPending();return true;
+    },
+    /** The open video plays another file now (a new render): the waveform and the loudness that cuts snap to follow it. What
+     *  is selected, cut or being typed stays. */
+    mediaReplaced(v){if(v.id!==videoId)return;videoRef=v;waveform.renew(v);if(backendRef.loudness)editing.setLoudness(v.id,backendRef.loudness(v));},
     async import(v,backend,file){
       if(!v)throw Error('Open a video first.');if(file.size>8*1024*1024)throw Error('Transcript files must be under 8 MB.');
       const parsed=normalizeTranscript(JSON.parse(await file.text()),v.durationMs,v.fps);await backend.saveTranscript(v,parsed);if(videoId===v.id)await this.load(v,backend);

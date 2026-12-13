@@ -1,5 +1,5 @@
 import {DEMO} from './demo-data.js';
-import {RULES,applyChange,checkVideo} from './review-core.js';
+import {RULES,applyChange,checkVideo,newestVideos} from './review-core.js';
 import {searchLibrary,storeTranscript} from './transcript-core.js';
 
 // The address decides: with ?demo the page never opens the real library or the link to agents (docs/adr/0010-the-demo.md).
@@ -12,11 +12,14 @@ const KEY='techies-review-demo',SEED=JSON.stringify(DEMO);
 /** The demo as it is in demo-data.js. Comments go through the same rules as real ones. */
 function freshState(){
   const state={videos:[],comments:[],transcripts:{}};
-  state.videos.push(checkVideo(DEMO.video,[]));
-  storeTranscript(state,DEMO.video.id,DEMO.transcript);
-  for(const {replies=[],...comment} of DEMO.comments){
-    const {id}=applyChange(state,{action:'add',videoId:DEMO.video.id,...comment});
-    for(const reply of replies)applyChange(state,{action:'reply',id,...reply});
+  for(const [video,transcript,comments] of [[DEMO.video,DEMO.transcript,DEMO.comments],[DEMO.olderVideo,DEMO.olderTranscript,DEMO.olderComments]]){
+    const entry=checkVideo(video,state.videos);
+    if(video.versionOf)Object.assign(entry,{versionOf:video.versionOf,version:video.version});
+    state.videos.push(entry);storeTranscript(state,entry.id,transcript);
+    for(const {replies=[],...comment} of comments){
+      const {id}=applyChange(state,{action:'add',videoId:entry.id,...comment});
+      for(const reply of replies)applyChange(state,{action:'reply',id,...reply});
+    }
   }
   return state;
 }
@@ -37,10 +40,11 @@ export function demoBackend(storage){
     comments:()=>state.comments,
     async refresh(){return state.comments;},
     async apply(cmd){applyChange(state,{...cmd,author:RULES.pageAuthor});save();return state.comments;},
+    wordsVersion(v){const {draftEdits,...words}=state.transcripts[v.id]??{};return words.words?JSON.stringify(words):null;},
     async transcript(v){return state.transcripts[v.id]??null;},
     async saveTranscript(v,data,options){const transcript=storeTranscript(state,v.id,data,options);save();return transcript;},
-    async searchVideos(query){return searchLibrary(state.videos,state.transcripts,query);},
-    async media(){return {url:DEMO.video.url};},
+    async searchVideos(query){return searchLibrary(newestVideos(state.videos),state.transcripts,query);},
+    async media(v){return {url:v.versionOf?DEMO.olderVideo.url:DEMO.video.url};},
     setView(){},
   };
 }

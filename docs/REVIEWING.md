@@ -17,9 +17,13 @@
    transcript, struck through. This changes preview playback, not the original video file or a Resolve timeline.
 6. Connect an editing agent using the private connection prompt. Keep the tab open. The agent can read comments,
    request the transcript, and apply approved changes to its local editable project. Export the cut list when needed.
-7. For a replacement render, keep the same review entry and file name. Render to a temporary name, preserve
-   the old review copy under a backup name, and only then rename the completed render into place. The agent
-   announces actual duration and source ranges with `open_video`. It resolves notes only after checking the fix.
+7. For a replacement render, keep the same review entry and file name. Render to a temporary name and check the
+   fixes in it. Mark the fixed notes done, so they stay with the version they were made on. Rename the old review
+   copy and leave it in its folder, then rename the completed render into place. The agent announces actual
+   duration and source ranges with `open_video`. The render is now the newest version and takes the open notes along.
+   The words and preview cuts stay with the older version, so the agent sends the transcript of the new cut after it.
+8. The **Version** button lists the versions of the video, newest first. Open an older one to look back; the top row
+   returns to the newest. The online app may ask for an older version's file once. No version is uploaded.
 
 The hosted app remembers the selected video and agent connection on refresh. A changed render invalidates
 the old browser copy. If the browser cannot reopen the file, choose the new copy in the waiting entry.

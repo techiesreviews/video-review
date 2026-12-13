@@ -1,5 +1,5 @@
 import {normalizeDraftEdits} from './cut-core.js';
-import {applyRender,reviewMsAt,RULES} from './review-core.js';
+import {applyRender,announceRender,reviewMsAt,RULES} from './review-core.js';
 // Word timings are navigation/review anchors, never a claim that a cut sounds right.
 export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
   let input=Array.isArray(data)?data:(data?.words??data?.transcript??data?.paragraphs);
@@ -48,8 +48,13 @@ export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
 /** Saves a transcript in the browser's review state. A new source mapping in it moves the video's comments to their
  * places in the new mapping, as saving a transcript in the local app does. editsOnly: a save of its preview cuts only,
  * written onto the saved transcript, and refused when the saved words are no longer the ones they were made on (a new
- * render or an import came in). */
-export function storeTranscript(state,videoId,data,{editsOnly=false}={}){
+ * render or an import came in). newFile and stamp are applyRender's: a transcript alone corrects the version it is for, so
+ * it makes a new version only when the video's file is known to have changed. With newFile null nobody can tell yet: the
+ * video then remembers the transcript and mapping it had (outgoing), for the older version if a new file does turn up.
+ * Once a render is announced that cannot be read yet, the words are that render's and wait with it (incoming). A version
+ * nobody has opened yet can be announced twice. A repeat without preview cuts keeps the saved cuts; an explicit change
+ * to those cuts stays with the render it was sent for. */
+export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=false,stamp}={}){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(RULES.messages.unknownVideo);
   if(editsOnly){
     // Changed words are checked first: after a shorter render the old words are longer than the video, and the page
@@ -58,10 +63,28 @@ export function storeTranscript(state,videoId,data,{editsOnly=false}={}){
     if(!Array.isArray(data?.words))throw Error('A word-timed transcript is required');
     const saved=state.transcripts?.[video.id];
     if(!sameWords(saved,data))throw Error(RULES.messages.transcriptChanged);
+    // The reviewer went on cutting the same words the agent sent again, so these cuts are the newer ones.
+    if(sameWords(video.outgoing?.transcript,data))delete video.outgoing;
     return state.transcripts[video.id]={...saved,draftEdits:normalizeTranscript(data,video.durationMs,video.fps).draftEdits};
   }
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
-  if(transcript.keepRanges)applyRender(state,video.id,{keepRanges:transcript.keepRanges});
+  const saved=state.transcripts?.[video.id]??null;
+  const waits=newFile===null&&video.announced;
+  const previous=video.incoming?.transcript??(video.fingerprint?null:saved);
+  if(waits&&!Object.hasOwn(data,'draftEdits')&&sameWords(previous,transcript)&&JSON.stringify(previous?.cuts||[])===JSON.stringify(transcript.cuts))transcript.draftEdits=structuredClone(previous?.draftEdits||[]);
+  const repeated=sameWords(saved,transcript)&&JSON.stringify(saved?.cuts||[])===JSON.stringify(transcript.cuts)&&JSON.stringify(saved?.draftEdits||[])===JSON.stringify(transcript.draftEdits);
+  if(waits&&(video.incoming||video.fingerprint||!repeated)){
+    const keepRanges=transcript.keepRanges??(video.incoming??video).keepRanges;
+    if(video.incoming&&JSON.stringify(video.incoming)!==JSON.stringify({transcript,keepRanges})){
+      // A different waiting payload is another render even when its length and source mapping are unchanged.
+      applyRender(state,video.id,{},{newFile:true,stamp:video.announced});announceRender(state,video,stamp??new Date().toISOString());
+    }
+    video.incoming={transcript,keepRanges};return transcript;
+  }
+  if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
+  const outgoing=video.outgoing??(newFile===null&&JSON.stringify(saved)!==JSON.stringify(transcript)?{transcript:saved,keepRanges:video.keepRanges}:undefined);
+  applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:false,stamp});
+  if(outgoing&&!waits)video.outgoing=outgoing;
   (state.transcripts||(state.transcripts={}))[video.id]=transcript;return transcript;
 }
 /** True when the saved transcript has the words (ids, text and times) and the source mapping transcript was made on,

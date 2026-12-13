@@ -34,5 +34,5 @@ export function createLibraryPanel({getBackend,open,add,remove,restore,showError
   menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();close();button.focus();}});
   $('#libraryAdd').onclick=()=>{close();add();};
   $('#libraryRemoved').onclick=()=>{removed=!removed;search.value='';refresh();search.focus();};
-  return {setActive(video){const version=$('#libraryLabel');version.textContent=video?.label||'';version.hidden=!video?.label;activeId=video?.id??null;markActive();},refresh};
+  return {setActive(video){const version=$('#libraryLabel');version.textContent=video?.label||'';version.hidden=!video?.label;activeId=video?.versionOf??video?.id??null;markActive();},refresh};
 }
