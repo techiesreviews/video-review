@@ -61,3 +61,10 @@ test('the demo works when the browser keeps nothing',async()=>{
 test('a note never waits for an agent',async()=>{
   assert.equal(await demoBackend(tab()).agentConnected(),'demo');
 });
+
+test('the demo has a removed original passage ready for a restore request',async()=>{
+  const {originalOmissions}=await import('../web/transcript-core.js');
+  const backend=demoBackend(tab()),[video]=backend.videos(),transcript=await backend.transcript(video);
+  const omitted=originalOmissions(transcript,video).flatMap(group=>group.words);
+  assert.equal(omitted.map(word=>word.text).join(' '),'This sentence was removed.');
+});

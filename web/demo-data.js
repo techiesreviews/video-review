@@ -19,12 +19,13 @@ function timed([start,end,text]){
   const words=text.split(' '),letters=words.reduce((n,word)=>n+word.length+1,0);let at=start;
   return words.map(word=>{const startMs=Math.round(at);at+=(end-start)*(word.length+1)/letters;return {text:word,startMs,endMs:Math.round(at)};});
 }
-const words=LINES.flatMap(timed).map((word,i)=>({id:`demo-${i+1}`,...word}));
+const words=LINES.flatMap(timed).map((word,i)=>({id:`demo-${i+1}`,...word,sourceStartMs:word.startMs+(word.startMs>=2400?2000:0),sourceEndMs:word.endMs+(word.startMs>=2400?2000:0)}));
+const originalWords=[...words.map(word=>({...word,startMs:word.sourceStartMs,endMs:word.sourceEndMs})),...timed([2600,4000,'This sentence was removed.']).map((word,i)=>({id:`demo-removed-${i+1}`,...word}))].sort((a,b)=>a.startMs-b.startMs);
 const um=words.find(word=>word.text==='Um,');
 
 export const DEMO={
-  video:{id:'demo-shapes',title:'Moving shapes',label:'Demo',fps:30,durationMs:20000,fileName:'shapes.mp4',url:'/demo/shapes.mp4'},
-  transcript:{label:'Demo transcript',revision:'demo',words,cuts:[{id:'J1',atMs:5000},{id:'J2',atMs:10000},{id:'J3',atMs:15000}]},
+  video:{id:'demo-shapes',title:'Moving shapes',label:'Demo',fps:30,durationMs:20000,keepRanges:[[0,72],[132,660]],fileName:'shapes.mp4',url:'/demo/shapes.mp4'},
+  transcript:{label:'Demo transcript',revision:'demo',words,original:{sourceId:'demo-original',label:'Original demo recording',durationMs:22000,words:originalWords},cuts:[{id:'J1',atMs:5000},{id:'J2',atMs:10000},{id:'J3',atMs:15000}]},
   // author: "you" is Lex, "ai" is the agent. replies follow in order; one with status "done" resolves the comment.
   comments:[
     {author:'you',labels:['Important'],startMs:500,endMs:2300,text:'Hold this first line half a second longer. People need time to read it.'},

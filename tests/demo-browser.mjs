@@ -62,12 +62,14 @@ try{
       await resize('flex:none;width:361px;height:141px;--w:361px;--h:185px');await choices('in a narrow, low panel');await shot('start-narrow');await resize('');
     }
     if(phone){
-      const side={root:{dir:'row',sizes:[448,192],children:[{dir:'col',sizes:[1,1,1],children:['video','timeline','text'].map(key=>({tabs:[key],active:key}))},{tabs:['comments'],active:'comments'}]},hidden:[]};
-      await page.setViewportSize({width:640,height:320});
+      for(const [panelWidth,screenHeight] of [[448,320],[250,390]]){
+      const side={root:{dir:'row',sizes:[panelWidth,640-panelWidth],children:[{dir:'col',sizes:[1,1,1],children:['video','timeline','text'].map(key=>({tabs:[key],active:key}))},{tabs:['comments'],active:'comments'}]},hidden:[]};
+      await page.setViewportSize({width:640,height:screenHeight});
       await page.evaluate(side=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:side,narrow:side})),side);
-      await page.reload();await page.locator('#gateDemo').waitFor();await choices('at 640 by 320 beside Comments');
+      await page.reload();await page.locator('#gateDemo').waitFor();await choices(`at 640 by ${screenHeight} beside Comments, Video wanted ${panelWidth}px`);
       await page.locator('.gate-text').evaluate(text=>{text.scrollTop=text.scrollHeight;});
       assert.ok(await page.locator('.gate-text').evaluate(text=>text.scrollTop+text.clientHeight>=text.scrollHeight-1),'The last question line can be read');
+      }
       await page.evaluate(()=>localStorage.removeItem('techies-review-panels'));await page.setViewportSize({width,height:844});await page.reload();await page.locator('#gateDemo').waitFor();
     }
     await page.evaluate(()=>localStorage.setItem('techies-review-cuts','off'));
@@ -110,6 +112,9 @@ try{
     await show('text');
     assert.equal(await page.locator('.transcript-word').count(),DEMO.transcript.words.length);
     await shot('transcript');
+    assert.equal(await page.locator('.source-removal-words').innerText(),'This sentence was removed.');
+    await page.locator('.source-restore').click();await page.getByRole('button',{name:'Restore requested',exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('techies-review-demo')).state.comments.some(c=>c.editRequest?.type==='restore'&&c.editRequest.quote==='This sentence was removed.')));
     // A note on chosen words says where it went, and waits for no agent.
     await page.locator('.transcript-word').nth(3).click();await page.locator('#transcriptNote').fill('A note on one word');await page.locator('#transcriptNote').press('Enter');
     await page.waitForFunction(()=>document.querySelector('#barStatus').textContent);
