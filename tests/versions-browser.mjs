@@ -228,7 +228,7 @@ try{
       console.log('PASS an announced same-length render opens before the registered first file was ever opened');
     }
     {// Explicitly choosing a changed file can make a new version without an agent.
-      const app=await begin(),{page}=app;await app.put('manual.wav',other);await page.evaluate(()=>{window.pick='manual.wav';});
+      const app=await begin(),{page}=app;page.on('dialog',dialog=>dialog.accept());await app.put('manual.wav',other);await page.evaluate(()=>{window.pick='manual.wav';});
       await page.locator('#moreBtn').click();await page.locator('#otherFile').click();await version(page,2);await length(page,8);
       assert.equal((await app.state()).videos.length,2);await app.context.close();console.log('PASS a reviewer can choose a same-length replacement as the next version without an agent');
     }
