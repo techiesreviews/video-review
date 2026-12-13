@@ -4,6 +4,7 @@
 // in their browser. Only while an agent is connected does the tab share its comments with this session's
 // Durable Object, so the agent can read them; the agent's changes are queued here and applied by the tab.
 import { DurableObject } from 'cloudflare:workers';
+import {demoMedia} from './demo-media.js';
 import { describe, reviewerStamp, parseTime, timecode, checkVideo, checkRender, checkLabels, RULES } from '../web/review-core.js';
 
 const HEX64=/^[0-9a-f]{64}$/;
@@ -25,6 +26,7 @@ export default {
     if(url.pathname==='/api/machine-token')return machineTokenHttp(request,env,url);
     if(url.pathname==='/api/local')return Response.json({local:false});
     if(url.pathname.startsWith('/api/'))return new Response('Not found',{status:404});
+    if(url.pathname==='/demo/shapes.mp4')return demoMedia(request,env.ASSETS);
     return env.ASSETS.fetch(request);
   }
 };
