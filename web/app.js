@@ -138,13 +138,13 @@ function setSaveState(text){$('#saveState').textContent=text;}
 const savedLabel=()=>backend?.mode==='local'?'Saved on this computer':'Saved in this browser';
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
-const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;document.body.append(markerMenu);
+const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;$('#dock').append(markerMenu);
 function openMarkerMenu(event,pin){
   for(const old of document.querySelectorAll('[aria-controls="markerMenu"]'))old.removeAttribute('aria-controls');
   pin.setAttribute('aria-controls','markerMenu');pin.setAttribute('aria-expanded','false');
   markerMenu.replaceChildren(...pin.groupMembers.map(member=>{
-    const note=member.reviewComment,button=el('button',null,(note.author===RULES.agentAuthor?'AI':'Lex')+' · '+short(note.startMs)+' · '+note.text);
-    button.onclick=()=>{toggleMenu(markerMenu,false);focusNote(note);};return button;
+    const note=member.reviewComment,button=el('button',null,(note.author===RULES.agentAuthor?'AI':'Lex')+' · '+short(note.startMs)+' · '+note.text.slice(0,200));
+    button.onclick=()=>{const keyboard=document.activeElement===button;toggleMenu(markerMenu,false);focusNote(note);if(keyboard)pin.focus({preventScroll:true});};return button;
   }));
   openPlayerMenu(event,markerMenu);if(!markerMenu.hidden)markerMenu.querySelector('button').focus();
 }
@@ -366,7 +366,7 @@ $('#fullscreen').onclick=toggleFullscreen;
 
 // Player menus: speed, settings and Panels. Fixed to the screen above or below their button, so no panel, full screen
 // or screen edge clips them; each shows its state on its own buttons.
-function placeMenu(menu){const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8,edge=document.documentElement.clientWidth;menu.style.right=`${Math.max(8,Math.min(edge-r.right,edge-w-8))}px`;menu.style.top=`${above>=8?above:Math.max(8,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
+function placeMenu(menu){const floor=menu===markerMenu?Math.max(8,$('#dock').getBoundingClientRect().top+8):8;const r=$(`[aria-controls="${menu.id}"]`).getBoundingClientRect(),h=menu.offsetHeight,w=menu.offsetWidth,above=r.top-h-8,edge=document.documentElement.clientWidth;menu.style.right=`${Math.max(8,Math.min(edge-r.right,edge-w-8))}px`;menu.style.top=`${above>=floor?above:Math.max(floor,Math.min(r.bottom+8,innerHeight-h-8))}px`;}
 const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);};
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
@@ -404,7 +404,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}" and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});

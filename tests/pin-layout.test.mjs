@@ -33,3 +33,14 @@ test('dense comments near the start stay grouped near their real time instead of
   assert.deepEqual(groups,[Array.from({length:22},(_,i)=>i)]);
   assert.deepEqual(crowdedMarkerGroups([0,0,180,180,349,349],[17,17,17,17,17],349),[]);
 });
+
+test('a dense group counts as one marker and never shifts a distant comment',async()=>{
+  const {groupedMarkerLayout}=await import('../web/pin-layout.js');
+  const wanted=[...Array.from({length:12},(_,i)=>Math.max(0,i/7200*366-8)),114];
+  const {groups,places}=groupedMarkerLayout(wanted,Array(12).fill(17),349);
+  assert.equal(groups.length,1);assert.equal(groups[0].length,12);
+  assert.equal(places.at(-1),114);
+  const spread=Array.from({length:30},(_,i)=>i*13);
+  const packed=groupedMarkerLayout(spread,Array(29).fill(17),500);
+  assert.ok(packed.groups.every(group=>spread[group.at(-1)]-spread[group[0]]<=34));
+});

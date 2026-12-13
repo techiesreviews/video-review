@@ -109,10 +109,13 @@ await check('dense markers keep their time and every comment can be chosen',[...
   for(let i=0;i<22;i++){
     if(width===390)await group.tap();else {await group.focus();await page.keyboard.press('Enter');}
     const choice=page.locator('#markerMenu button').nth(i);
+    if(process.env.FIX_SHOTS&&i===0)await page.screenshot({path:`${process.env.FIX_SHOTS}/dense-${width}.png`});
     assert.ok((await choice.textContent()).endsWith(' · Dense '+i));
     if(width===390){await choice.tap();}else {await choice.focus();await page.keyboard.press('Enter');}
     await page.locator(`.comment.flash[data-id="dense${i}"]`).waitFor();
+    assert.equal(await group.evaluate(n=>n===document.activeElement),true,'Choosing a comment keeps focus on its marker');
   }
+  if(width===1440){await page.locator('#fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await group.click();await page.locator('#markerMenu button').first().click();await page.evaluate(()=>document.exitFullscreen());}
   await group.click();await page.keyboard.press('Escape');
   assert.equal(await group.evaluate(n=>n===document.activeElement),true);
 });
