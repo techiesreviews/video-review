@@ -20,19 +20,39 @@ export function spreadMarkers(wanted,gaps,room){
   return groups.flatMap(({sum,size})=>Array(size).fill(Math.max(0,Math.min(end,sum/size)))).map((at,i)=>at+before[i]);
 }
 
+/** Groups a dense run whose letters would otherwise move more than six marker widths from their time. */
+export function crowdedMarkerGroups(wanted,gaps,room){
+  const placed=spreadMarkers(wanted,gaps,room),groups=[];let run=[];
+  const finish=()=>{if(run.some(i=>Math.abs(placed[i]-wanted[i])>102))groups.push(run);run=[];};
+  wanted.forEach((at,i)=>{if(i&&at-wanted[i-1]>17)finish();run.push(i);});finish();
+  return groups;
+}
+
 /** Moves the letters in #pins aside where two authors would cover each other. A range keeps its bar at its true times. */
 export function spreadPins(pins){
   // From left to right by frame. On one frame the reviewer comes first.
   const frame=letter=>Number(letter.parentElement.dataset.frame),agent=letter=>Number(letter.textContent==='AI');
   const letters=[...pins.querySelectorAll('.pin-author')].sort((a,b)=>frame(a)-frame(b)||agent(a)-agent(b)),width=pins.clientWidth;
-  for(const letter of letters)letter.parentElement.style.removeProperty('--nudge');
+  for(const letter of letters){
+    const pin=letter.parentElement;
+    pin.style.removeProperty('--nudge');pin.classList.remove('pin-group-member');pin.removeAttribute('aria-hidden');pin.groupMembers=null;pin.tabIndex=0;
+    letter.dataset.author??=letter.textContent;letter.textContent=letter.dataset.author;
+    pin.dataset.label??=pin.getAttribute('aria-label');pin.setAttribute('aria-label',pin.dataset.label);
+  }
   if(!width||!letters.length)return;
   const left=pins.getBoundingClientRect().left,boxes=letters.map(letter=>letter.getBoundingClientRect()),size=boxes[0].width;
   const wanted=boxes.map(box=>box.left-left);
   // Comments by one author may overlap, as long as half of each letter stays free to press.
   const gaps=letters.slice(1).map((letter,i)=>letter.textContent===letters[i].textContent?Math.ceil(size/2):size);
+  const groups=crowdedMarkerGroups(wanted,gaps,width-size);
   spreadMarkers(wanted,gaps,width-size).forEach((at,i)=>{
     const nudge=at-wanted[i];
     if(Math.abs(nudge)>.05)letters[i].parentElement.style.setProperty('--nudge',nudge+'px');
   });
+  for(const group of groups){
+    const members=group.map(i=>letters[i].parentElement),first=members[0];
+    first.groupMembers=members;first.style.setProperty('--nudge','0px');
+    letters[group[0]].textContent='…';first.setAttribute('aria-label','Choose comment at this time');
+    for(const pin of members.slice(1)){pin.classList.add('pin-group-member');pin.setAttribute('aria-hidden','true');pin.tabIndex=-1;}
+  }
 }

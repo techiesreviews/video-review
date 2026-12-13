@@ -138,10 +138,20 @@ function setSaveState(text){$('#saveState').textContent=text;}
 const savedLabel=()=>backend?.mode==='local'?'Saved on this computer':'Saved in this browser';
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
+const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;document.body.append(markerMenu);
+function openMarkerMenu(event,pin){
+  for(const old of document.querySelectorAll('[aria-controls="markerMenu"]'))old.removeAttribute('aria-controls');
+  pin.setAttribute('aria-controls','markerMenu');pin.setAttribute('aria-expanded','false');
+  markerMenu.replaceChildren(...pin.groupMembers.map(member=>{
+    const note=member.reviewComment,button=el('button',null,(note.author===RULES.agentAuthor?'AI':'Lex')+' · '+short(note.startMs)+' · '+note.text);
+    button.onclick=()=>{toggleMenu(markerMenu,false);focusNote(note);};return button;
+  }));
+  openPlayerMenu(event,markerMenu);if(!markerMenu.hidden)markerMenu.querySelector('button').focus();
+}
 new ResizeObserver(()=>spreadPins($('#pins'))).observe($('#pins'));
 function drawPins(all){
   const pins=$('#pins'),scale=active.durationMs;
-  pins.replaceChildren();
+  markerMenu.hidden=true;pins.replaceChildren();
   if(!(scale>0))return;
   for(const n of all){
     const pin=el('button','pin'),author=n.author===RULES.agentAuthor?'AI':'Lex';
@@ -156,7 +166,7 @@ function drawPins(all){
     const tip=el('span','pin-tip');
     tip.append(el('b',null,author+' · '+short(n.startMs)),document.createTextNode(' '+n.text));
     pin.append(el('span','pin-author',author==='AI'?'AI':'L'),tip);
-    pin.onclick=()=>focusNote(n);
+    pin.reviewComment=n;pin.onclick=event=>pin.groupMembers?openMarkerMenu(event,pin):focusNote(n);
     pins.append(pin);
   }
   spreadPins(pins);
@@ -324,7 +334,7 @@ function renderAgent(status){agentStatus=status;const btn=$('#agentBtn'),names=[
   $('#agentInfo').textContent=names.length?`${names.join(', ')} can read your comments in this browser and reply. Keep this tab open while it works.`:'Paste the copied prompt into Claude Code or Codex. This button changes once the agent connects.';}
 async function connectAgent(){try{const token=await backend.agent.connect();await copy(connectionPrompt(token));toast('Copied a prompt to connect your agent. Paste it into Claude Code or Codex.');}catch(e){showToastError(e.message);}}
 function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu'))if(m!==menu)m.hidden=true;if(menu)menu.hidden=show===undefined?!menu.hidden:!show;$('#libraryBtn').setAttribute('aria-expanded',String(!$('#libraryMenu').hidden));
-  for(const m of document.querySelectorAll('.player-menu'))$(`[aria-controls="${m.id}"]`).setAttribute('aria-expanded',String(!m.hidden));}
+  for(const m of document.querySelectorAll('.player-menu'))$(`[aria-controls="${m.id}"]`)?.setAttribute('aria-expanded',String(!m.hidden));}
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};
 $('#agentCopy').onclick=()=>{toggleMenu($('#agentMenu'),false);connectAgent();};
 $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{await backend.agent.disconnect();toast('Disconnected. Agents can no longer read your comments.');}catch(error){showToastError(error.message);}};

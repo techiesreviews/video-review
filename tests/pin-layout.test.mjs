@@ -25,3 +25,11 @@ test('more letters than fit share the room in order',()=>{
   assert.deepEqual([places[0],places.at(-1)],[0,100]);
   assert.ok(apart(places,Array(10).fill(10)),places.join());
 });
+
+test('dense comments near the start stay grouped near their real time instead of spanning the recording',async()=>{
+  const {crowdedMarkerGroups}=await import('../web/pin-layout.js');
+  const wanted=Array.from({length:22},(_,i)=>Math.max(0,i*1000/7200000*366-8));
+  const groups=crowdedMarkerGroups(wanted,Array(21).fill(17),349);
+  assert.deepEqual(groups,[Array.from({length:22},(_,i)=>i)]);
+  assert.deepEqual(crowdedMarkerGroups([0,0,180,180,349,349],[17,17,17,17,17],349),[]);
+});

@@ -54,6 +54,7 @@ const press=async(page,box,name)=>{await button(box,name).focus();await page.key
 const focused=page=>page.evaluate(()=>{const n=document.activeElement;return n.id||[n.closest('.comment')?.dataset.id,n.textContent].join(' ');});
 
 async function check(name,comments,run,extra={}){
+  if(process.env.COMMENT_FIXES_FILTER&&!name.includes(process.env.COMMENT_FIXES_FILTER))return;
   for(const width of [1440,390]){
     const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390});
     try{
@@ -63,7 +64,7 @@ async function check(name,comments,run,extra={}){
       await run(page,context,width);
       assert.deepEqual(page.errors,[]);
       console.log(`PASS ${name} at ${width}`);
-    }catch(error){failed++;console.log(`FAIL ${name} at ${width}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
+    }catch(error){failed++;console.log(`FAIL ${name} at ${width}: ${error.message.split('\n').slice(0,18).join(' ')}`);}
     finally{await context.close();}
   }
 }
@@ -98,6 +99,22 @@ await check('every marker can be clicked, also after Timeline changes size',crow
   await page.locator('#waveformToggle').click();
   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
   await clickable('Without the waveform');
+});
+
+await check('dense markers keep their time and every comment can be chosen',[...Array(22)].map((_,i)=>({...(i%2?agents:mine),id:'dense'+i,startMs:i*1000,text:'Dense '+i})),async(page,context,width)=>{
+  const group=page.getByRole('button',{name:'Choose comment at this time'});
+  await group.waitFor();
+  const boxes=await group.evaluate(n=>({marker:n.getBoundingClientRect().left,track:n.parentNode.getBoundingClientRect().left,width:n.parentNode.clientWidth}));
+  assert.ok(boxes.marker-boxes.track<20,'Comments in the first 21 seconds stay at the start');
+  for(let i=0;i<22;i++){
+    if(width===390)await group.tap();else {await group.focus();await page.keyboard.press('Enter');}
+    const choice=page.locator('#markerMenu button').nth(i);
+    assert.ok((await choice.textContent()).endsWith(' · Dense '+i));
+    if(width===390){await choice.tap();}else {await choice.focus();await page.keyboard.press('Enter');}
+    await page.locator(`.comment.flash[data-id="dense${i}"]`).waitFor();
+  }
+  await group.click();await page.keyboard.press('Escape');
+  assert.equal(await group.evaluate(n=>n===document.activeElement),true);
 });
 
 await check('on one frame the reviewer comes first and a range keeps its true start',[{...agents,startMs:3600000},{...mine,startMs:3600010,endMs:5400000}],async page=>{
@@ -280,7 +297,7 @@ await check('an opened comment stays open in the transcript when the agent sends
 
 // The local app finds a replaced file, a new length or new words by itself (it looks every 4 seconds).
 const PYTHON=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3');
-async function local(name,run,{said=words,original}={}){for(const width of [1440,390]){
+async function local(name,run,{said=words,original}={}){if(process.env.COMMENT_FIXES_FILTER&&!name.includes(process.env.COMMENT_FIXES_FILTER))return;for(const width of [1440,390]){
   const data=await mkdtemp(join(temp,'local-')),port=process.env.COMMENT_FIXES_PORT||'8892',file=join(data,'cut.mp4'),base=`http://127.0.0.1:${port}`;
   const put=async(path,content)=>{await writeFile(path+'.new',content);await rename(path+'.new',path);};
   const save=(name,value)=>put(join(data,name),JSON.stringify(value));
@@ -314,7 +331,7 @@ async function local(name,run,{said=words,original}={}){for(const width of [1440
       selected:()=>page.locator('.transcript-word.selected').allTextContents(),
       saved:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments.filter(c=>c.id!=='mine').map(c=>c.text)});
     console.log(`PASS ${name} at ${width}`);
-  }catch(error){failed++;console.log(`FAIL ${name} at ${width}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
+  }catch(error){failed++;console.log(`FAIL ${name} at ${width}: ${error.message.split('\n').slice(0,18).join(' ')}`);}
   finally{await context?.close();server.kill();await gone;}
 }}
 
