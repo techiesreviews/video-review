@@ -242,8 +242,10 @@ for(const where of ['the tab the agent uses','another tab'])await check(`a promp
   assert.equal(await tab.locator('#gate').isVisible(),false);
   await plays(follower);
   await tab.locator('#play').click();await tab.waitForFunction(()=>document.querySelector('#video').played.length);
-  // The transcript and the waveform know the new cut too, with the word that was removed before it came.
-  await show(tab,'text');await cut('0:04.100');
+  // Preview cuts belong to their version. The new render gets its own words and explicit preview cut.
+  await show(tab,'text');await tab.locator('.transcript-empty').waitFor();
+  assert.equal((await agent.send('op2',{action:'set-transcript',videoId:'v',transcript:{words:words.map((w,i)=>({...w,id:'new'+i})),cuts:[],draftEdits:[{id:'new-cut',startMs:3000,endMs:3900,wordIds:['new3'],quote:'word3',kind:'words'}]}})).ok,true);
+  await cut('0:04.100');
   const waveform=tab.locator('#waveformCanvas');
   if(!await waveform.isVisible())await tab.locator('#waveformToggle').click();
   assert.equal(await waveform.getAttribute('aria-valuemax'),'5');
@@ -259,12 +261,10 @@ for(const [what,at,endMs] of [['comes back with its words',1,3900],['waits for t
   await word(at).click();await note.fill('Half typed');
   assert.equal((await agent.send('op1',{action:'open-video',videoId:'v',render:{durationMs:5000,keepRanges:[[0,150]]}})).ok,true);
   await tab.waitForFunction(()=>document.querySelector('#seek').max==='5');
-  if(endMs>5000){
-    // The old words run past the new end, so they go until the agent sends the new ones.
-    await tab.locator('.transcript-empty').waitFor();
-    assert.equal((await agent.send('op2',{action:'set-transcript',videoId:'v',transcript:{words:words.slice(0,2),cuts:[]}})).ok,true);
-    await word(1).waitFor();await word(0).click();
-  }else await tab.waitForTimeout(300); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
+  // A new version has no inherited transcript. Its note waits until its own words arrive and are selected.
+  await tab.locator('.transcript-empty').waitFor();
+  assert.equal((await agent.send('op2',{action:'set-transcript',videoId:'v',transcript:{words:endMs>5000?words.slice(0,2):words,cuts:[]}})).ok,true);
+  await word(1).waitFor();await word(endMs>5000?0:1).click();
   assert.equal(await note.isVisible(),true,'The note is still open');
   assert.equal(await note.inputValue(),'Half typed');
   assert.deepEqual(await tab.locator('.transcript-word.selected').allTextContents(),[endMs>5000?'word0':'word1']);
@@ -274,7 +274,7 @@ for(const [what,at,endMs] of [['comes back with its words',1,3900],['waits for t
 for(const [what,fresh] of [['new ids',(w,i)=>({...w,id:'N'+i,text:'other'+i})],['the old ids',(w,i)=>({...w,text:'other'+i})]])await check(`a half-typed note never moves to other words at the same time, with ${what}`,[mine],async(page,context,width)=>{
   const agent=await watched(page,context),{tab}=agent,note=tab.locator('#transcriptNote'),word=i=>tab.locator('.transcript-word').nth(i);
   const show=async name=>{if(width===390)await tab.locator(`.panel[data-on] [data-tab=${name}]`).tap();};
-  await show('text');await word(3).click();await note.fill('Half typed');await page.evaluate(()=>document.querySelector('#video').play());
+  await show('text');await word(3).click();await note.fill('Half typed');await tab.evaluate(()=>{const video=document.querySelector('#video');video.dispatchEvent(new Event('play'));});
   assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:words.map(fresh),cuts:[]}})).ok,true);
   await tab.locator('.transcript-word',{hasText:'other3'}).waitFor();
   assert.equal(await tab.locator('.transcript-word.selected').count(),0,'No other words are selected');
@@ -344,7 +344,7 @@ async function local(name,run,{said=words,original}={}){if(process.env.COMMENT_F
 await local('a half-typed note stays when a new render replaces the video that plays',async({page,replace,note,word,selected})=>{
   const before=await page.locator('#video').getAttribute('src');
   await word(1).click();await note.fill('Half typed');
-  await page.evaluate(()=>document.querySelector('#video').play());
+  await tab.evaluate(()=>{const video=document.querySelector('#video');video.dispatchEvent(new Event('play'));});
   await replace({media:fiveSeconds,durationMs:5000});
   await page.waitForFunction(old=>document.querySelector('#video').getAttribute('src')!==old&&document.querySelector('#video').readyState>=2&&document.querySelector('#seek').max==='5',before);
   await page.waitForTimeout(500); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
@@ -354,7 +354,7 @@ await local('a half-typed note stays when a new render replaces the video that p
 });
 
 await local('Enter sends nothing while a render without those words loads, and the note waits',async({page,replace,hold,note,word,selected,saved})=>{
-  await word(3).click();await note.fill('Half typed');await page.evaluate(()=>document.querySelector('#video').play());
+  await word(3).click();await note.fill('Half typed');await tab.evaluate(()=>{const video=document.querySelector('#video');video.dispatchEvent(new Event('play'));});
   const load=await hold('GET','/api/transcript/v');
   await replace({media:fiveSeconds,durationMs:5000,words:words.slice(0,2)});
   await load.asked;await note.press('Enter');await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
