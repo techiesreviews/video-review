@@ -265,6 +265,18 @@ try{
       console.log('PASS the same words sent again leave the cuts with the older version');
     }
 
+    {// A retry without a preview-cut field must keep the reviewer's work on the waiting version.
+      const app=await begin(),{page}=app;await app.locked();await app.put('edit.wav',second);
+      const same={...words('Second'),keepRanges:render.keepRanges};
+      const savedCut={id:'early-cut',kind:'words',startMs:0,endMs:700,wordIds:['N1'],quote:'Second'};
+      await app.op({action:'open-video',videoId:'demo',render});await app.op({action:'set-transcript',videoId:'demo',transcript:{...same,draftEdits:[savedCut]}});
+      const cuts=(await app.state()).transcripts.demo.draftEdits;assert.equal(cuts.length,1);
+      await app.op({action:'open-video',videoId:'demo',render});await app.op({action:'set-transcript',videoId:'demo',transcript:same});
+      await page.locator('#gateBtn').click();await length(page,6);
+      const state=await app.state();assert.equal(state.videos.length,2,'Retrying this render never creates another version');assert.deepEqual(state.transcripts.demo.draftEdits,cuts);
+      assert.deepEqual(app.errors,[]);await app.context.close();console.log('PASS a repeated transcript without draft cuts keeps reviewer cuts on the same waiting version');
+    }
+
     {// Four renders nobody opened in between, each with its own words, and every announcement made twice.
       const app=await begin(),{page}=app;await app.locked();
       const six={durationMs:6000,keepRanges:render.keepRanges},four={durationMs:4000,keepRanges:[[0,60],[120,180]]};

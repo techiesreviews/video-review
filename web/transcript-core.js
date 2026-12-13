@@ -52,7 +52,8 @@ export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
  * it makes a new version only when the video's file is known to have changed. With newFile null nobody can tell yet: the
  * video then remembers the transcript and mapping it had (outgoing), for the older version if a new file does turn up.
  * Once a render is announced that cannot be read yet, the words are that render's and wait with it (incoming). A version
- * nobody has opened yet can be announced twice, so the same words again are still its own. */
+ * nobody has opened yet can be announced twice. A repeat without preview cuts keeps the saved cuts; an explicit change
+ * to those cuts stays with the render it was sent for. */
 export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=false,stamp}={}){
   const video=state.videos.find(v=>v.id===videoId);if(!video)throw Error(RULES.messages.unknownVideo);
   if(editsOnly){
@@ -69,6 +70,8 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
   const saved=state.transcripts?.[video.id]??null;
   const waits=newFile===null&&video.announced;
+  const previous=video.incoming?.transcript??saved;
+  if(waits&&!Object.hasOwn(data,'draftEdits')&&sameWords(previous,transcript)&&JSON.stringify(previous?.cuts||[])===JSON.stringify(transcript.cuts))transcript.draftEdits=structuredClone(previous?.draftEdits||[]);
   const repeated=sameWords(saved,transcript)&&JSON.stringify(saved?.cuts||[])===JSON.stringify(transcript.cuts)&&JSON.stringify(saved?.draftEdits||[])===JSON.stringify(transcript.draftEdits);
   if(waits&&(video.incoming||video.fingerprint||!repeated)){video.incoming={transcript,keepRanges:transcript.keepRanges??(video.incoming??video).keepRanges};return transcript;}
   if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
