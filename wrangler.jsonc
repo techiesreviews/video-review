@@ -6,7 +6,7 @@
   "assets": {
     "directory": "./web",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/mcp"]
+    "run_worker_first": ["/api/*", "/mcp", "/demo/shapes.mp4"]
   },
   "durable_objects": {
     "bindings": [{ "name": "SESSIONS", "class_name": "ReviewSession" }]
@@ -27,7 +27,7 @@
       "assets": {
         "directory": "./.wrangler/preview-assets",
         "binding": "ASSETS",
-        "run_worker_first": ["/api/*", "/mcp"]
+        "run_worker_first": ["/api/*", "/mcp", "/demo/shapes.mp4"]
       }
     }
   }
