@@ -12,6 +12,10 @@ This file names the ideas. The exact words on screen, the words to avoid in the 
 One piece of content under review, such as an episode or a Short, listed in the library with its versions.
 _Avoid_: Project, clip, file
 
+**The demo**:
+The example video behind Try the demo, with ready-made comments and a transcript. It lives in one browser tab, apart from every real video, and shows each feature the app has.
+_Avoid_: Sample project, tutorial, test site
+
 **Version**:
 One exact edit of a video, listed in the video's Versions list with the newest first; when a new version comes in, the open comments move to it and the done ones stay with the version they were made on.
 _Avoid_: Revision, copy, build, take
@@ -108,8 +112,8 @@ _Avoid_: Redo, second try, re-record
 A line Lex said that is not in the script and that no later take replaces.
 _Avoid_: Off-script line, improvisation
 
-**Demo**:
-A stretch of screen demo with no speech, which is never cut.
+**Demo** (in a cut list):
+A stretch of screen demo with no speech, which is never cut. The example video in the app is the other demo, under Videos and versions.
 _Avoid_: Screen recording
 
 **Approval**:
@@ -163,6 +167,10 @@ _Avoid_: Service account, API key, bot token
 **Timeline**:
 The bar that shows the whole version and moves the playhead; comment markers sit on it. Also called the seek bar. For Resolve's timeline, say "the Resolve timeline".
 _Avoid_: Scrubber, progress bar
+
+**Waveform**:
+The picture of the sound that can replace the seek bar in the Timeline panel. It shows where to adjust a cut by hand.
+_Avoid_: Audio graph, spectrogram
 
 **Filmstrip**:
 A row of small pictures from the version along the timeline. Also called the picture strip.

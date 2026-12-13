@@ -12,16 +12,22 @@ The optional production workflow and per-video assets on the creator's workstati
 remembers the layout, and **Reset layout** returns to the first one.
 
 **Listening view:** hide the Video panel, follow larger words in the centre of the transcript, and show pause lengths.
-Build a local audio waveform, adjust cut handles by dragging or one frame at a time, and audition the join before
-saving a reversible removal. The **Panels** menu brings the picture back. [How it works](docs/REVIEWING.md#listen-and-edit-through-the-words).
-The waveform replaces the seek bar while enabled. The transcript always shows the original words: preview deletions
-stay in place, struck through and greyed on the waveform; click a struck word to bring just that word back. Drag, or
-click then Shift+click, to select whole words for one cut. Cuts land on the real pauses in the sound and fade over
-15 ms on the kept side in the export; the preview's fade ends 20 ms before each cut, so the player's clock lag
+The **Panels** menu brings the picture back. [How it works](docs/REVIEWING.md#listen-and-edit-through-the-words).
+
+The Timeline panel starts with the seek bar and comment markers. Turn on **Waveform** to see the sound instead.
+Your browser remembers the choice and builds the waveform locally for each video you open while it’s on.
+Drag the handles or move them one frame at a time, then use **Hear cut** to listen to the join.
+
+You can cut words with **Waveform** off. Drag, or click then Shift+click, to select whole words for one cut.
+Cut words stay in place, struck through. Click one to bring it back. Cuts use pauses in the sound when measured
+and transcript word times otherwise. In the export, each join fades over
+15 ms on the kept side. The preview's fade ends 20 ms before each cut, so the player's clock lag
 lets no cut sound through. Attached source words also reveal earlier Resolve
 removals and support precise restoration requests without mixing the source and review clocks.
 
 Leave precise, timestamped comments on a video edit, like Loom, and let an AI agent work through them with you. Pause anywhere, type, press Enter; the comment is pinned to that exact frame. The agent reads your comments with frame numbers and original-source mapping, replies in the thread, asks when something is unclear, resolves what it fixed and announces new cuts.
+
+**Try the demo** on the start screen opens a short example with comments, labels and a transcript. Your changes stay in that tab, apart from your own videos. To begin again, choose **⋯ → Start the demo again**.
 
 There are two ways to run it. They share the same interface.
 
@@ -196,6 +202,7 @@ node tests/panels-browser.mjs
 node tests/preview-browser.mjs
 node tests/comment-labels-browser.mjs
 node tests/versions-browser.mjs
+node tests/demo-browser.mjs
 ```
 
-`npm run check:browser` runs these browser checks in that order, after the backend, sync and join-fade checks. The tests cover local video range requests, comment persistence, timestamp validation, origin checks, the MCP tools, and the transcript, cut and waveform logic, using temporary data directories. The browser checks need Python, ffmpeg and Playwright and make their own small test video; the listening, cut-preview, player-settings and panels checks outside Windows need `VIDEO_REVIEW_PYTHON=python3` (the big-waveform check picks `python3` itself). The big-waveform check turns its test video into a 3 GB review copy that takes no disk space (a sparse file; on Windows it marks the file sparse with `fsutil`). The transcript-panel check edits a transcript at desktop and phone width. The player-settings check tries the speed menu, the settings menu (arrow-key step, time format, theater, full screen), and checks that the choices are kept after a reload. The panels check moves, stacks, resizes, hides and resets the panels with the mouse, the keyboard and touch, and checks that the layout is kept after a reload and fits a phone. The preview check confirms that the test site's version label covers no button or panel at phone and desktop widths. The versions check brings in a second render in both apps at desktop and phone width, opens the older version and goes back, and checks where the open and done comments are. What each suite checks is in the comments and assertion messages in its file.
+`npm run check:browser` runs these browser checks in that order, after the backend, sync and join-fade checks. The tests cover local video range requests, comment persistence, timestamp validation, origin checks, the MCP tools, and the transcript, cut and waveform logic, using temporary data directories. The browser checks need Python, ffmpeg and Playwright and make their own small test video; the listening, cut-preview, player-settings, panels and demo checks outside Windows need `VIDEO_REVIEW_PYTHON=python3` (the big-waveform check picks `python3` itself). The big-waveform check turns its test video into a 3 GB review copy that takes no disk space (a sparse file; on Windows it marks the file sparse with `fsutil`). The transcript-panel check edits a transcript at desktop and phone width. The player-settings check tries the speed menu, the settings menu (arrow-key step, time format, theater, full screen), and checks that the choices are kept after a reload. The panels check moves, stacks, resizes, hides and resets the panels with the mouse, the keyboard and touch, and checks that the layout is kept after a reload and fits a phone. The preview check confirms that the test site's version label covers no button or panel at phone and desktop widths. The versions check brings in a second render in both apps at desktop and phone width, opens the older version and goes back, and checks where the open and done comments are. The demo check uses the example online and offline and confirms its changes stay separate from the real library. What each suite checks is in the comments and assertion messages in its file.

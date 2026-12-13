@@ -4,6 +4,7 @@ import {createWaveform} from './waveform-panel.js';
 import {barKey,suggestion,recentNotes,afterDelete,broughtBackLine,sentLine,barSpotOffWords,deletedIds,pauseOfCut} from './edit-bar-core.js';
 import {createTranscriptEditing,REFUSED_TEXT,REMOVED_TEXT} from './transcript-editing.js';
 import {clock} from './time-format.js';
+import {pageStorage} from './demo.js';
 
 const $=s=>document.querySelector(s);
 const stamp=ms=>clock(ms,{places:3,hours:false});
@@ -27,7 +28,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // What is selected and what an edit does live in transcript-editing.js; this file draws it and passes clicks in.
   const editing=createTranscriptEditing({saveTranscript:(v,data,options)=>backendRef.saveTranscript(v,data,options),request,updateRequest,cancelRequest,onError:error=>showError(error.message),onLoudnessChange:showCutAgain});
   // The local app measures each video's loudness on the server (backend.loudness); online, or when the server has no
-  // ffmpeg, the waveform's own decode gives it once Build waveform has read the audio. A decode that is in while the
+  // ffmpeg, the waveform's own decode gives it as the browser reads the audio. A decode that is in while the
   // server still measures stands in until the server's result arrives (setLoudness). Without either, cuts fall back to
   // the transcript's word times. A decode's loudness goes when a new render replaces the file (the next decode measures it).
   // A decode that is not needed for the loudness only draws the bars, at a lower rate (decodeRate in cut-boundary.js).
@@ -35,7 +36,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   media.addEventListener('loadstart',()=>{if(videoRef)editing.mediaChanged(videoRef.id,media.currentSrc);});
   const needsLoudness=()=>!!videoRef&&(!editing.hasLoudness(videoRef.id)||editing.decodedLoudness(videoRef.id));
   const waveform=createWaveform({media,seek,pause,onRange:adjustSelection,needsLoudness,onLoudness:value=>{if(needsLoudness())editing.setLoudness(videoRef.id,value,{from:media.currentSrc});},onLoudnessLost:src=>editing.decodeStopped(src),onAudition:range=>{playContext(Math.max(0,range.startMs-750),Math.min(videoRef.durationMs,range.endMs+750));auditionRange=range;}});
-  try{pauseThreshold=Number(localStorage.getItem('techies-review-pause-threshold'))||450;}catch{}
+  try{pauseThreshold=Number(pageStorage().getItem('techies-review-pause-threshold'))||450;}catch{} // Blocked storage uses the default pause threshold.
   if(![250,450,650,1000].includes(pauseThreshold))pauseThreshold=450;
   $('#pauseThreshold').value=String(pauseThreshold);
   function centre(node){if(!node||node.hidden||dragAnchor!=null)return;const rect=node.getBoundingClientRect(),area=body.getBoundingClientRect();body.scrollTop+=rect.top+rect.height/2-area.top-body.clientHeight/2;}
@@ -66,7 +67,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // The first button deletes; on words that are all deleted already it brings them back instead.
   const DELETE_TITLE='Remove the selected words from the cut. Backspace or Delete does the same when the box is empty. Ctrl+Z undoes.';
   function primaryState(){const button=$('.bar-delete'),back=editing.toRestore().length>0;button.textContent=back?'Restore':'Delete';button.title=back?'Bring these deleted words back into the cut.':DELETE_TITLE;}
-  $('#pauseThreshold').onchange=()=>{pauseThreshold=Number($('#pauseThreshold').value);try{localStorage.setItem('techies-review-pause-threshold',String(pauseThreshold));}catch{}render();tick(media.currentTime*1000,!media.paused);};
+  $('#pauseThreshold').onchange=()=>{pauseThreshold=Number($('#pauseThreshold').value);try{pageStorage().setItem('techies-review-pause-threshold',String(pauseThreshold));}catch{}render();tick(media.currentTime*1000,!media.paused);}; // Blocked storage keeps this tab’s chosen pause threshold in memory.
   function selectionState(){const selected=editing.selection;if(!selected)return;$('#selectionTime').textContent=`${stamp(selected.startMs)} – ${stamp(selected.endMs)}`;$('#selectionQuote').textContent=selected.quote;waveform.setRange(editing.bounds());}
   function adjustSelection(range){if(!range){clear();return;}if(editing.adjust(range))selectionState();}
   const noteBox=$('#transcriptNote');
@@ -433,10 +434,13 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const status=await agentConnected();
       if($('#barStatus').textContent===message&&sentLine(status)!==message)barStatus(sentLine(status));
     },
+    mediaReady:waveform.mediaReady,
     async load(v,backend){
+      const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
       const token=++loadToken;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
-      if(backend.loudness)editing.setLoudness(v.id,backend.loudness(v));
+      // A transcript import keeps the same bars. A server without ffmpeg must not erase their measurement.
+      if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
       try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);focusPending();}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },

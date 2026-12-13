@@ -34,7 +34,7 @@ try{
     const comments=async()=>JSON.parse(await readFile(join(temp,'comments.json'),'utf8')).comments;
     const word=i=>page.locator('.transcript-word').nth(i);
     const deleted=()=>page.locator('.transcript-word.removed-word').evaluateAll(nodes=>nodes.map(n=>n.textContent));
-    // Notes the sample rate of each audio decode, to see what Build waveform measures the loudness at.
+    // Notes the sample rate of each audio decode, to see what the waveform measures the loudness at.
     await page.addInitScript(()=>{const Native=window.OfflineAudioContext;window.decodeRates=[];window.OfflineAudioContext=class extends Native{constructor(...args){super(...args);window.decodeRates.push(this.sampleRate);}};});
     // While heldPauses is a list, the pauses between measuring slices (a message, nextTask in cut-boundary.js) wait in
     // it until releasePauses().
@@ -44,7 +44,7 @@ try{
       window.releasePauses=()=>{const held=window.heldPauses||[];window.heldPauses=null;for(const post of held)post();};
     });
     // On the desktop width the server cannot measure the loudness (as without ffmpeg), so the decode supplies it, as
-    // online; on the phone width the server's loudness is in before Build waveform, so the decode only draws the bars.
+    // online; on the phone width the server's loudness is in before the waveform builds, so the decode only draws the bars.
     const serverMeasures=name==='phone';
     if(!serverMeasures)await page.route('**/api/loudness/**',route=>route.fulfill({status:503,body:''}));
     const loudnessAnswered=page.waitForResponse(response=>response.url().includes('/api/loudness/'));
@@ -62,20 +62,20 @@ try{
     });
     assert.equal(new Set(looks).size,3,`${name}: the playing, selected, and playing-and-selected words each look different: ${JSON.stringify(looks)}`);
 
-    // Build waveform decodes the audio at the rate the server measures loudness at when the decode supplies the
+    // The waveform decodes the audio at the rate the server measures loudness at when the decode supplies the
     // loudness, so cut edges online match the server's; with the server's loudness in, at 8 kHz for the bars only,
     // which holds half the samples (TOOLS-475).
     await (await loudnessAnswered).body();await page.evaluate(()=>new Promise(done=>setTimeout(done,100)));
     // The bars are measured in slices; when the video goes away meanwhile, the measurement that finishes later is not
-    // used: no bars, and Build waveform stays offered.
+    // used. A new video starts its own measurement.
     await page.evaluate(()=>{window.heldPauses=[];});
-    await page.locator('#buildWaveform').click();
+    await page.locator('#waveformToggle').click();
     await page.waitForFunction(()=>window.heldPauses?.length>0);
     await page.evaluate(()=>{document.querySelector('#video').dispatchEvent(new Event('emptied'));window.releasePauses();});
     await page.evaluate(()=>new Promise(done=>setTimeout(done,200)));
-    assert.deepEqual(await page.evaluate(()=>{const button=document.querySelector('#buildWaveform');return [button.hidden,button.disabled];}),[false,false],`${name}: a measurement that finished after the video went away is not used.`);
-    await page.locator('#buildWaveform').click();
-    await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden||!document.querySelector('#buildWaveform').disabled);
+    assert.ok(await page.locator('#buildWaveform').isHidden(),'An interrupted build is not a failure.');
+    await page.evaluate(()=>document.querySelector('#video').dispatchEvent(new Event('loadedmetadata')));
+    await page.locator('#waveformCanvas[aria-busy=false]').waitFor();
     assert.equal(await page.locator('#waveformStatus').innerText(),'',`${name}: the waveform builds.`);
     const rate=serverMeasures?8000:16000;
     assert.deepEqual(await page.evaluate(()=>window.decodeRates),[rate,rate],`${name}: each decode at ${serverMeasures?'8 kHz with the server\'s loudness in':'16 kHz for the loudness'}.`);

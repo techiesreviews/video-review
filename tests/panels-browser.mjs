@@ -72,7 +72,7 @@ try{
   near(first.video.y+first.video.height,first.timeline.y,'The timeline is right under the video.');near(first.timeline.y+first.timeline.height,first.text.y,'The text is right under the timeline.');
   near(first.comments.x+first.comments.width,1440,'The comments are on the right.');near(first.comments.height,854,'The comments take the full height.');
   assert.equal(await page.locator('#resetLayout').isDisabled(),true);assert.equal(await page.locator('#libraryLabel').innerText(),'cut v2');
-  for(const id of ['#play','#waveformToggle','#settingsBtn','#waveformCanvas']){const b=await page.locator(id).boundingBox(),t=first.timeline;assert.ok(b.y>=t.y&&b.y+b.height<=t.y+t.height&&b.x+b.width<=t.x+t.width,id+' fits in the timeline panel.');}
+  for(const id of ['#play','#waveformToggle','#settingsBtn','#seek']){const b=await page.locator(id).boundingBox(),t=first.timeline;assert.ok(b.y>=t.y&&b.y+b.height<=t.y+t.height&&b.x+b.width<=t.x+t.width,id+' fits in the timeline panel.');}
 
   // The video keeps playing while its panel and others move.
   await page.locator('#play').click();await page.waitForFunction(()=>document.querySelector('video').currentTime>.2);
@@ -661,7 +661,7 @@ try{
   });
   // The recording is shorter than two hours, so the Video panel may ask for another and cover the words: wait for the timeline itself.
   const twoHours=()=>long.waitForFunction(()=>document.querySelector('#waveformCanvas').dataset.endMs==='7200000');
-  await long.goto(base);await twoHours();
+  await long.goto(base);await long.locator('#waveformToggle').click();await twoHours();
   for(const [share,count] of [[.01,1],[.16,2],[.28,3],[.6,5]]){
     await long.evaluate(part=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:{root:{dir:'row',sizes:[1-part,part],children:[{tabs:['video','text','comments'],active:'text'},{tabs:['timeline'],active:'timeline'}]},hidden:[]}})),share);
     await long.reload();await twoHours();await settled(long,'#dock');

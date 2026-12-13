@@ -826,7 +826,7 @@ test('a decode that comes in while the server still measures stands in for it; t
   const server=held();
   const raced=await cutWith(
     e=>e.setLoudness('v',server.promise),
-    // As the panel does when Build waveform finishes first: the server has no loudness yet, so the decode is taken.
+    // As the panel does when the waveform finishes first: the server has no loudness yet, so the decode is taken.
     e=>{assert.ok(!e.hasLoudness('v'));e.setLoudness('v',flat(),{from:'blob:a'});assert.ok(e.hasLoudness('v'));},
     async e=>{server.resolve(loudness());await server.promise;assert.ok(!e.decodedLoudness('v'),'the server measurement replaces the decode');},
   );

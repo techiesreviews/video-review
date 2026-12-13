@@ -12,6 +12,7 @@ __pycache__/
 
 # Media and generated review exports
 *.mp4
+!/web/demo/*.mp4
 *.mov
 *.mkv
 *.avi

@@ -14,6 +14,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **Add video** — bring a video in from this computer. It plays here and is never uploaded. *Not:* upload, import (import is for transcripts and backups).
 - **remove from the list** — the menu item "Remove this video from the list". It only archives the entry; the recording is never deleted. Archived videos show under **Removed videos** and can be restored. *Not:* delete (in screens and messages). `code:` `archived`.
 - **backup** — "Download backup of all reviews" and "Import backup…": comments, transcripts and removed entries, never the video itself. *Not:* export (export means the comments or the cut list, below).
+- **demo** — a short example video with ready-made comments and a transcript, behind **Try the demo**. Changes stay in that browser tab. **Start the demo again** puts it back as it was; **Leave demo** returns to your own videos. *Not:* tutorial, tour, sample project, test site (that is Preview). `code:` `demo`, `?demo`.
 
 ## The transcript and the words
 
@@ -64,7 +65,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 ## The waveform and listening
 
 - **listening view** — working by ear: the Video panel hidden, so the words get its room and grow with it. The **Panels** menu brings the picture back. *Not:* audio mode, transcript mode. `code:` `panels.isOnScreen('video')` is false.
-- **waveform** — the picture of the sound, built in the browser with **Build waveform**; it replaces the seek bar while on. Heights are for reading, not a loudness meter. *Not:* audio graph, spectrogram.
+- **waveform** — the picture of the sound. The Timeline panel starts with the seek bar and comment markers. Turn on **Waveform** and the browser builds it for each video. **Retry** appears if the build fails. Heights are for reading, not a loudness meter. *Not:* audio graph, spectrogram.
 - **handles** — the purple **Cut start** and orange **Cut end** on the waveform; drag them, or use the arrow keys, to set the cut by hand. *Not:* sliders, markers (markers are comments).
 - **loudness** — how loud the sound is over time, measured once per video and used to place the cut edges on real pauses. *Not:* volume, level.
 
