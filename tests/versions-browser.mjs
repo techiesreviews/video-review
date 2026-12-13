@@ -193,6 +193,26 @@ try{
       await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');const note=(await app.state()).comments.find(c=>c.text==='keep this thought');assert.equal(note.videoId,'demo');assert.equal(note.sourceSpans[0].sourceStartFrame,30);
       await app.context.close();console.log('PASS a replacement clears stale selection and a newly selected note uses the correct source frame');
     }
+    {// Seeing a replacement on disk before the agent announcement cannot overwrite the reviewed identity.
+      const app=await begin(),{page}=app,known=(await app.state()).videos[0].fingerprint;
+      await app.put('edit.wav',other);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForTimeout(1000); // Let the visibility refresh inspect the changed disk file before the agent announces it.
+      assert.equal((await app.state()).videos[0].fingerprint,known);
+      await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      assert.equal((await app.state()).videos.length,2);assert.equal((await app.state()).videos.find(v=>v.versionOf).fingerprint,known);
+      await app.context.close();console.log('PASS a disk replacement seen before announcement preserves the reviewed identity');
+    }
+    {// Old disk bytes are not the identity of a waiting render with different words.
+      const app=await begin(),{page}=app,known=(await app.state()).videos[0].fingerprint;await app.locked();
+      await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      const payload=text=>({fps:30,keepRanges:entry.keepRanges,words:[{id:'one',text,startMs:0,endMs:700}]});
+      await app.op({action:'set-transcript',videoId:'demo',transcript:payload('Second')});await page.evaluate(()=>localStorage.removeItem('test-locked'));
+      await app.op({action:'set-transcript',videoId:'demo',transcript:payload('Third')});
+      const state=await app.state();assert.equal(state.videos[0].fingerprint,undefined);assert.equal(state.videos.find(v=>v.versionOf).fingerprint,known);
+      assert.equal(state.transcripts.demo.words[0].text,'Second');assert.equal(state.videos[0].incoming.transcript.words[0].text,'Third');
+      assert.equal(await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const r=open.result.transaction('kv').objectStore('kv').get('media:demo.v1');r.onsuccess=()=>{done(!!r.result);open.result.close();};};})),true,'the old private copy follows its version by full hash');
+      await app.context.close();console.log('PASS waiting render identity stays unknown and the old stored copy follows its full hash');
+    }
     if(!process.env.VERSIONS_P1_ONLY){
     {// Three renders while the browser may not read the file, each announced twice.
       const app=await begin(),{page}=app;await app.locked();await app.put('edit.wav',other);
