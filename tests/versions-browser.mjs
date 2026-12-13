@@ -232,6 +232,18 @@ try{
       await page.locator('#moreBtn').click();await page.locator('#otherFile').click();await version(page,2);await length(page,8);
       assert.equal((await app.state()).videos.length,2);await app.context.close();console.log('PASS a reviewer can choose a same-length replacement as the next version without an agent');
     }
+    for(const correctedRanges of [false,true]){
+      const sha256=createHash('sha256').update(first).digest('hex'),app=await browserApp(size,{change:{sha256,addedBy:'ai',...(correctedRanges?{keepRanges:undefined}:{})},words:null}),{page}=app;
+      await app.put('edit.wav',first);await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      await app.op({action:'set-transcript',videoId:'demo',transcript:{fps:30,keepRanges:entry.keepRanges,words:[{id:'registered',text:'RegisteredWords',startMs:0,endMs:700}]}});
+      await page.locator('#gateBtn').click();await length(page,8);await page.locator('.transcript-word',{hasText:'RegisteredWords'}).waitFor();assert.equal((await app.state()).videos.length,1);
+      await app.context.close();console.log('PASS unopened registered file stays one version with visible words',correctedRanges?'corrected ranges':'same metadata');
+    }
+    {// A registration without a render announcement still rejects unrelated bytes.
+      const sha256=createHash('sha256').update(first).digest('hex'),app=await browserApp(size,{change:{sha256,addedBy:'ai'},words:null}),{page}=app;
+      await app.put('edit.wav',other);await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/another video/);assert.equal((await app.state()).videos[0].fingerprint,undefined);
+      await app.context.close();console.log('PASS an unannounced registered file refuses unrelated same-length bytes');
+    }
     if(!process.env.VERSIONS_P1_ONLY){
     {// Three renders while the browser may not read the file, each announced twice.
       const app=await begin(),{page}=app;await app.locked();await app.put('edit.wav',other);
