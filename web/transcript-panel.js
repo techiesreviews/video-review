@@ -458,7 +458,6 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function focusPending(){if(!pendingFocus)return;const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}
   async function reloadWords(v,backend){
     const token=++loadToken;backendRef=backend;videoRef=v;waveform.load(v);
-    if(backend.loudness)editing.setLoudness(v.id,backend.loudness(v));
     // A note being sent leaves the box first, so it does not come back as a half-typed one.
     try{const data=await backend.transcript(v);await noteSaving;if(token!==loadToken)return false;showKept(data?normalizeTranscript(data,v.durationMs):null,v,{exact:true});focusPending();return true;}
     catch(error){await noteSaving;if(token===loadToken){showKept(null,v);$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}return false;}
