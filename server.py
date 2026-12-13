@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send_error(415)
         try:
             size=int(self.headers.get('Content-Length','0'))
-            limit=8*1024*1024 if self.path.startswith('/api/transcript/') else 65536
+            limit=8*1024*1024 if self.path.startswith('/api/transcript/') or self.path=='/api/comments' else 65536
             if size<=0 or size>limit:raise ValueError('Invalid request size')
             cmd=json.loads(self.rfile.read(size))
             # Every request below reads fields from the body, so null or a list gets a plain 400, not a dropped connection.

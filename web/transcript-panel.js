@@ -305,9 +305,10 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     if(chosen.cutId)return next.cuts.some(c=>c.id===chosen.cutId&&c.atMs===chosen.atMs);
     const spoken=({words})=>{const [a,b]=[chosen.firstWordId,chosen.lastWordId].map(id=>words.findIndex(w=>w.id===id));return a<0?[]:words.slice(a,b+1);};
     // Where a word was recorded is on the word itself, or else in the original transcript under the same id.
-    const taken=(w,{original})=>{const raw=original?.words.find(o=>o.id===w.id);return [w.sourceStartMs??raw?.startMs,w.sourceEndMs??raw?.endMs,w.clipId??raw?.clipId,original?.sourceId||null];};
+    const originals=[before,next].map(t=>new Map((t.original?.words||[]).map(w=>[w.id,w])));
+    const taken=(w,{original},lookup)=>{const raw=lookup.get(w.id);return [w.sourceStartMs??raw?.startMs,w.sourceEndMs??raw?.endMs,w.clipId??raw?.clipId,original?.sourceId||null];};
     const was=spoken(before),now=spoken(next);
-    return !!now.length&&now.length===was.length&&now.every((w,i)=>{const old=taken(was[i],before);return w.text===was[i].text&&taken(w,next).every((value,k)=>value==null||old[k]==null||value===old[k]);});
+    return !!now.length&&now.length===was.length&&now.every((w,i)=>{const old=taken(was[i],before,originals[0]);return w.text===was[i].text&&taken(w,next,originals[1]).every((value,k)=>value==null||old[k]==null||value===old[k]);});
   }
   /** Selects the same thing on the newer words: words by id (else at their time), the same pause, the same join, and a
    *  span set with the waveform handles exactly. False when it is gone, or is not something an edit is made on. */

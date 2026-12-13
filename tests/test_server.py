@@ -203,6 +203,16 @@ class ReviewServerTests:
         except HTTPError as error:assert error.code==400
         else:raise AssertionError('A malformed change request was accepted')
 
+    def test_large_change_request_preserves_every_word_id_and_unicode_quote(self):
+        ids=[f'word-{i:04d}-'+'x'*26 for i in range(1700)]
+        quote='Привет '*400
+        note={'action':'add','videoId':'example-v1','startMs':1000,'endMs':2000,'text':'Long selection','editRequest':{'type':'change','quote':quote,'firstWordId':ids[0],'lastWordId':ids[-1],'wordIds':ids}}
+        assert len(json.dumps(note).encode())>65536
+        with self.request('/api/comments',note,{'Content-Type':'application/json','Origin':self.origin}) as response:
+            saved=json.load(response)['comments'][-1]
+        assert saved['editRequest']['wordIds']==ids
+        assert saved['editRequest']['quote']==quote
+
     def test_invalid_range_is_rejected(self):
         note={'action':'add','videoId':'example-v1','startMs':2000,'endMs':1000,'text':'Example','createdAt':'now'}
         try:self.request('/api/comments',note,{'Content-Type':'application/json','Origin':self.origin})
