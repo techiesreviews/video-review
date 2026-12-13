@@ -9,3 +9,9 @@ All the content is in `web/demo-data.js` and one video made by `scripts/make-dem
 **A feature and its place in the demo land in the same change** (Lex, 2026-12-12). Add an example to `web/demo-data.js` and a check to `tests/demo-browser.mjs`. A demo already open in a tab starts fresh when that content changes.
 
 Evidence comes from TOOLS-605, `tests/demo.test.mjs` and `tests/demo-browser.mjs`.
+
+The demo includes two review files: `shapes.mp4` (20 seconds) and `shapes-v1.mp4` (18 seconds). Rebuild the older file from the latest with:
+
+```sh
+ffmpeg -y -i web/demo/shapes.mp4 -t 18 -c:v libx264 -crf 24 -preset slow -c:a aac -b:a 96k -movflags +faststart -map_metadata -1 web/demo/shapes-v1.mp4
+```

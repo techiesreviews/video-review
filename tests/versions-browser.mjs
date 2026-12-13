@@ -110,8 +110,8 @@ try{
       await page.goto(base);await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
       assert.equal(await page.locator('#versionsBtn').isVisible(),false,'a stored video with one version looks as it did');
       const agent=agentFor(data);await agent.start();
+      if(width>=700){await page.locator('#waveformToggle').click();await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');assert.equal(await page.locator('#waveformStatus').textContent(),'');}
       await rename(media,join(data,'edit-v1.wav'));await writeFile(media,second);
-      if(width>=700){await page.locator('#waveformToggle').click();await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');}
       const wave=page.locator('#waveformCanvas'),wide=width>=700,loudness=[];page.on('request',r=>{if(r.url().includes('/api/loudness/'))loudness.push(r.url());});
       if(wide){await page.locator('.transcript-word').nth(1).click();await page.locator('#transcriptNote').fill('half a thought');}
       await agent.tool('open_video',{videoId:'demo',...render});
@@ -122,6 +122,8 @@ try{
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
         await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
         await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');
+        await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===6&&document.querySelector('#waveformCanvas').ariaBusy==='false');
+        assert.equal(await page.locator('#waveformStatus').textContent(),'');assert.equal(await page.locator('#buildWaveform').isVisible(),false);
         assert.equal(await wave.getAttribute('aria-valuemax'),'6');assert.equal(await wave.getAttribute('data-end-ms'),'6000');
       }
       await checkVersions(page,{width,name:'offline'});
