@@ -119,7 +119,7 @@ export async function pickVideoFile(){
 async function browserBackend(events){
   const checking=file=>{if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');};
   const identity=createFileIdentityCache({load:id=>idbGet('verified-hash:'+id),save:(id,record)=>idbSet('verified-hash:'+id,record),onCheck:checking});
-  const checkChosen=async file=>{checking(file);return {file,fingerprint:checked.fingerprint};};
+  const checkChosen=async file=>{checking(file);return {file,fingerprint:await fileSha256(file)};};
   let state=(await idbGet('state'))||emptyReview();
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
   const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});

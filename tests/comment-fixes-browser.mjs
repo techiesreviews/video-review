@@ -47,6 +47,7 @@ async function load(page,data){
   await (await file).setFiles({name:'review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
 }
 const showComments=async page=>{if(page.viewportSize().width<600)await page.locator('.panel[data-on] [data-tab=comments]').tap();await page.locator('#noteText').waitFor();};
+const playVideo=async page=>{await page.locator('#video').evaluate(async video=>{video.muted=true;await video.play();});assert.equal(await page.locator('#video').evaluate(video=>video.paused),false,'the video really plays before replacement');};
 const card=(page,id)=>page.locator(`.comment[data-id="${id}"]`);
 const button=(box,name)=>box.getByRole('button',{name,exact:true});
 const openLabels=async box=>{await box.hover();await button(box,'Labels').click();await box.locator('.edit-row').waitFor();};
@@ -224,6 +225,16 @@ await check('labels saved in two tabs before either hears of the other are both 
 
 const words=[0,1,2,3].map(i=>({id:'W'+i,text:'word'+i,startMs:i*1000+50,endMs:i*1000+900}));
 const tenSecondReview={videos:[{...video,durationMs:10000,fileName:'cut.mp4',keepRanges:[[0,300]]}],transcripts:{v:{words,cuts:[],revision:'synthetic'}}};
+await check('ordinary file input opens an existing review and adds a new video',[mine],async(page,context,width)=>{
+  if(width===390)await page.locator('.panel[data-on] [data-tab=video]').tap();
+  const choose=async selector=>{const [picker]=await Promise.all([page.waitForEvent('filechooser'),page.locator(selector).click()]);await picker.setFiles(tenSeconds);};
+  await choose('#gateBtn');await page.waitForFunction(()=>document.querySelector('#video').readyState>=1||document.querySelector('#toast').classList.contains('error'));
+  assert.equal(await page.locator('#video').evaluate(v=>Math.round(v.duration)),10,'ordinary file input opens the existing review copy');
+  await page.locator('#libraryBtn').click();await choose('#libraryAdd');await page.waitForFunction(()=>!document.querySelector('#addConfirm').disabled);await page.locator('#addConfirm').click();
+  await page.waitForFunction(()=>document.querySelector('#videoSelect').options.length===2||document.querySelector('#toast').classList.contains('error'));
+  assert.equal(await page.locator('#videoSelect option').count(),2,'ordinary file input also adds a new video');await page.waitForFunction(()=>document.querySelector('#video').readyState>=1);
+},tenSecondReview);
+
 for(const where of ['the tab the agent uses','another tab'])await check(`a prompt open in ${where} takes the file of the agent’s new cut, not the old one`,[mine],async(page,context,width)=>{
   const agent=await watched(page,context),other=await open(context,()=>{throw Error('A second tab must not connect');});
   const [tab,follower]=where==='another tab'?[other,agent.tab]:[agent.tab,other];
@@ -274,7 +285,8 @@ for(const [what,at,endMs] of [['comes back with its words',1,3900],['waits for t
 for(const [what,fresh] of [['new ids',(w,i)=>({...w,id:'N'+i,text:'other'+i})],['the old ids',(w,i)=>({...w,text:'other'+i})]])await check(`a half-typed note never moves to other words at the same time, with ${what}`,[mine],async(page,context,width)=>{
   const agent=await watched(page,context),{tab}=agent,note=tab.locator('#transcriptNote'),word=i=>tab.locator('.transcript-word').nth(i);
   const show=async name=>{if(width===390)await tab.locator(`.panel[data-on] [data-tab=${name}]`).tap();};
-  await show('text');await word(3).click();await note.fill('Half typed');
+  await show('video');const picker=tab.waitForEvent('filechooser');await tab.locator('#gateBtn').click();await(await picker).setFiles(tenSeconds);await tab.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+  await show('text');await word(3).click();await note.fill('Half typed');await playVideo(tab);
   assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:words.map(fresh),cuts:[]}})).ok,true);
   await tab.locator('.transcript-word',{hasText:'other3'}).waitFor();
   assert.equal(await tab.locator('.transcript-word.selected').count(),0,'No other words are selected');
@@ -343,8 +355,7 @@ async function local(name,run,{said=words,original}={}){if(process.env.COMMENT_F
 
 await local('a half-typed note stays when a new render replaces the video that plays',async({page,replace,note,word,selected})=>{
   const before=await page.locator('#video').getAttribute('src');
-  await word(1).click();await note.fill('Half typed');
-  
+  await word(1).click();await note.fill('Half typed');await playVideo(page);
   await replace({media:fiveSeconds,durationMs:5000});
   await page.waitForFunction(old=>document.querySelector('#video').getAttribute('src')!==old&&document.querySelector('#video').readyState>=2&&document.querySelector('#seek').max==='5',before);
   await page.waitForTimeout(500); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
@@ -355,13 +366,15 @@ await local('a half-typed note stays when a new render replaces the video that p
 
 await local('Enter sends nothing while a render without those words loads, and the note waits',async({page,replace,hold,note,word,selected,saved})=>{
   await word(3).click();await note.fill('Half typed');
+  await playVideo(page);
   const load=await hold('GET','/api/transcript/v');
   await replace({media:fiveSeconds,durationMs:5000,words:words.slice(0,2)});
   await load.asked;await note.press('Enter');await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await saved(),[],'Nothing is sent on words that may be gone');
   load.go();await page.waitForFunction(()=>document.querySelectorAll('.transcript-word').length===2);
   await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
-  assert.deepEqual(await saved(),[]);assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');assert.deepEqual(await saved(),[]);
+  assert.deepEqual(await saved(),[]);assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');await page.waitForTimeout(350); // Give an accidental late save time to reach the server before checking that nothing was sent.
+  assert.deepEqual(await saved(),[]);
   await word(0).click();assert.equal(await note.inputValue(),'Half typed');
 });
 
@@ -425,12 +438,13 @@ await local('an unsent request refused after a render keeps its whole draft',asy
   assert.deepEqual(await saved(),[]);assert.equal(await note.inputValue(),'Unsent thought');
 });
 
-await local('the same words map to different source footage without carrying the old selection',async({page,replace,note,word,selected,saved})=>{
+for(const replaceFile of [false,true])await local('the same words map to different source footage without carrying the old selection'+(replaceFile?' with a new file':' without a new file'),async({page,replace,note,word,selected,saved})=>{
   await word(1).click();await note.fill('Half typed mapping');
   const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
-  await replace({words,keepRanges:[[300,600]]});await loaded;
+  await replace({words,keepRanges:[[300,600]],...(replaceFile?{media:tenSeconds}:{})});await loaded;
   await page.waitForTimeout(300); // Let the metadata-triggered reload settle before checking that the old selection was discarded.
-  assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');assert.deepEqual(await saved(),[]);
+  assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');await page.waitForTimeout(350); // Give an accidental late save time to reach the server before checking that nothing was sent.
+  assert.deepEqual(await saved(),[]);
   await word(1).click();assert.equal(await note.inputValue(),'Half typed mapping');
 });
 

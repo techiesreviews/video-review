@@ -21,7 +21,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   let carriedNote='';
   // Newer words of the open video on their way (null when none are), the note being sent, and the length the words were
   // shown for.
-  let reloading=null,noteSaving=null,shownMs=null;
+  let reloading=null,noteSaving=null,shownMs=null,dropPending=false;
   function renewing(run){const mine=reloading=run().finally(()=>{if(reloading===mine)reloading=null;});return mine;}
   // The loudness under chosen words or a chosen join came in or went (a build's next stretch, a build that stopped, the
   // server's measurement): the cut shown on the waveform is worked out again, so Delete saves the cut that is shown and
@@ -293,8 +293,8 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     // A span set with the handles belongs to the old cut's times, so on a new cut the whole words are selected.
     const times=({words})=>JSON.stringify(words.map(w=>[w.id,w.startMs,w.endMs]));
     const precise=()=>selected.precise&&shownMs===v.durationMs&&times(editing.transcript)===times(transcript);
-    const chosen=dropSelection?null:!exact?selected:transcript&&selected&&sameIn(selected,editing.transcript,transcript)?{...selected,precise:precise()}:null;
-    const waiting=carriedNote;show(transcript,v);tick(tickedMs,!media.paused,false);body.scrollTop=scroll;
+    const chosen=dropSelection||dropPending?null:!exact?selected:transcript&&selected&&sameIn(selected,editing.transcript,transcript)?{...selected,precise:precise()}:null;
+    const waiting=carriedNote;show(transcript,v);if(transcript)dropPending=false;tick(tickedMs,!media.paused,false);body.scrollTop=scroll;
     if(transcript&&chosen&&reselect(chosen,{focus})){
       if(opened){noteState(opened.id,opened.text,opened.base);carriedNote=waiting;}else keepDraft(draft);
       barStatus(text);
@@ -473,7 +473,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     mediaReady:waveform.mediaReady,
     async load(v,backend){
       const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
-      const token=++loadToken;reloading=null;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
+      const token=++loadToken;reloading=null;dropPending=false;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
       if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
       try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);focusPending();}
@@ -482,6 +482,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     /** The open video changed (an agent's new cut): its words and waveform follow, and a half-typed note stays. */
     async reload(v,backend,{dropSelection=false}={}){
       if(v.id!==videoId)return this.load(v,backend);
+      dropPending||=dropSelection;
       return renewing(()=>reloadWords(v,backend,{dropSelection}));
     },
     /** Loads the open video's newer words in place: the text keeps its scroll, and a waiting note or line stays. False when
