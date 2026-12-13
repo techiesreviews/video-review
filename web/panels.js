@@ -73,7 +73,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   const showPanel=key=>bringUp(key,own=>show(own,key));
   /** Whether the question gets the whole dock. */
   function giveRoom() {
-    const twoChoices=asking==='video'&&dock.querySelectorAll('.gate-actions button:not([hidden])').length>1;
+    const twoChoices=asking==='video'&&dock.querySelectorAll('.gate-actions > :not([hidden])').length>1;
     const tight=crowded(among(),dock.clientWidth,dock.clientHeight,twoChoices?{narrow:501}:{});
     left&&=tight;alone=tight&&!left;
   }
@@ -297,7 +297,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     isOnScreen:key=>onScreen().includes(key),
     /** Show a panel for as long as something in it needs an answer, without changing the saved layout. Null ends it. */
     need(key) {
-      if(needed===key&&asking===key)return;
+      if(needed===key&&asking===key){giveRoom();draw();return;}
       stopDrag?.(false);
       needed=asking=key;lent=null;left=false;giveRoom();draw();
     },
