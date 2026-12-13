@@ -579,7 +579,7 @@ def _keep_version(directory,manifest,item,saved,old_file,digest):
     old_id=base;n=2
     while old_id in taken:old_id=f'{base}-{n}';n+=1
     for c in saved:
-        if c['videoId']==item['id'] and c['status']!='open':c['videoId']=old_id
+        if c['videoId']==item['id'] and c.get('status','open')!='open':c['videoId']=old_id
     transcript=read(directory/'transcripts'/(item['id']+'.json'),None)
     if transcript is not None:write(directory/'transcripts'/(old_id+'.json'),transcript)
     kept={**item,'id':old_id,'path':old_file,'versionOf':item['id'],'version':version};kept.pop('fileStamp',None)
@@ -589,7 +589,7 @@ def _keep_version(directory,manifest,item,saved,old_file,digest):
 def _bring_open_comments(manifest,item,saved,ranges,duration):
     """Brings the comments still open on older versions to the newest one, each from its own version's source mapping."""
     for older in versions_of(manifest,item['id'])[1:]:
-        still_open=[c for c in saved if c['videoId']==older['id'] and c['status']=='open']
+        still_open=[c for c in saved if c['videoId']==older['id'] and c.get('status','open')=='open']
         if ranges!=older.get('keepRanges'):_rebase(still_open,older,ranges,duration)
         for c in still_open:c['videoId']=item['id']
 

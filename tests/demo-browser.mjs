@@ -102,7 +102,10 @@ try{
     // Comments: both writers, all five labels, the label filter, an answer and a resolved comment.
     await show('comments');
     assert.equal(await count(),String(open.length));
-    assert.deepEqual([...new Set(await page.locator('.pin-author').allTextContents())].sort(),['AI','L']);
+    assert.deepEqual([...new Set(await page.locator('.pin-author').allTextContents())].sort(),['AI','L','…']);
+    await page.getByRole('button',{name:'Choose comment at this time'}).first().click();
+    await page.locator('#markerMenu button',{hasText:'Try the dots on this crowded bit.'}).click();
+    assert.equal(await page.locator('#markerMenu').isVisible(),false);
     const filter=page.getByLabel('Filter by label');
     for(const label of ['Edit','Graphics','Important','Music','SFX']){
       await filter.selectOption(label);

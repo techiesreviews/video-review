@@ -28,6 +28,14 @@ export const DEMO={
   transcript:{label:'Demo transcript',revision:'demo',words,original:{sourceId:'demo-original',label:'Original demo recording',durationMs:22000,words:originalWords},cuts:[{id:'J1',atMs:5000},{id:'J2',atMs:10000},{id:'J3',atMs:15000}]},
   // author: "you" is Lex, "ai" is the agent. replies follow in order; one with status "done" resolves the comment.
   comments:[
+    {author:'you',labels:['Edit'],startMs:500,text:'Try the dots on this crowded bit. Each note stays available.'},
+    {author:'ai',labels:['Edit'],startMs:510,text:'Use a softer start for the music.'},
+    {author:'you',labels:['Edit'],startMs:520,text:'Keep the opening caption easy to read.'},
+    {author:'ai',labels:['Edit'],startMs:530,text:'Leave the circle visible under the caption.'},
+    {author:'you',labels:['Edit'],startMs:540,text:'Check this first frame for a hard flash.'},
+    {author:'ai',labels:['Edit'],startMs:550,text:'The first beat could land with the circle.'},
+    {author:'you',labels:['Edit'],startMs:560,text:'Keep the opening colour consistent.'},
+    {author:'ai',labels:['Edit'],startMs:570,text:'Crowded notes can be chosen one at a time.'},
     {author:'you',labels:['Important'],startMs:500,endMs:2300,text:'Hold this first line half a second longer. People need time to read it.'},
     {author:'ai',labels:['SFX'],startMs:3300,text:'The circle lands without a sound. Should I add a soft thud?',replies:[{author:'you',text:'Yes, a quiet one.'}]},
     {author:'you',labels:['Graphics'],startMs:5300,endMs:9600,text:'Make the square a bit bigger. It looks lost in all that space.',replies:[{author:'ai',text:'How big? I would make it as tall as the circle.'}]},

@@ -95,7 +95,7 @@ function keepVersion(state,video,{transcript,keepRanges}){
   const taken=id=>[...state.videos,...(state.archivedVideos||[]).map(x=>x.video)].some(v=>v.id===id);
   const version=versionNumber(state.videos,video),base=`${video.id.slice(0,80)}.v${version}`;
   let id=base;for(let n=2;taken(id);n++)id=`${base}-${n}`;
-  const {outgoing,incoming,announced,fileUnsure,...entry}=video,done=[...state.comments,...(state.deleted||[])].filter(c=>c.videoId===video.id&&c.status!=='open');
+  const {outgoing,incoming,announced,fileUnsure,...entry}=video,done=[...state.comments,...(state.deleted||[])].filter(c=>c.videoId===video.id&&(c.status??'open')!=='open');
   rebaseComments(video,done,keepRanges,video.durationMs);for(const comment of done)comment.videoId=id;
   if(transcript)state.transcripts[id]=structuredClone(transcript);
   if(version>1)delete entry.sha256;
@@ -106,7 +106,7 @@ function keepVersion(state,video,{transcript,keepRanges}){
 /** Brings the comments still open on older versions to the newest one, each from its own version's source mapping. */
 function bringOpenComments(state,video,keepRanges,durationMs){
   for(const older of versionsOf(state.videos,video.id).slice(1)){
-    const open=[...state.comments,...(state.deleted||[])].filter(c=>c.videoId===older.id&&c.status==='open');
+    const open=[...state.comments,...(state.deleted||[])].filter(c=>c.videoId===older.id&&(c.status??'open')==='open');
     rebaseComments(older,open,keepRanges,durationMs);for(const comment of open)comment.videoId=video.id;
   }
 }
