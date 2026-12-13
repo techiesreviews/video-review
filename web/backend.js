@@ -151,12 +151,12 @@ async function browserBackend(events){
   }
 
   function current(id){const v=state.videos.find(x=>x.id===id);if(!v)throw Error(RULES.messages.unknownVideo);return v;}
-  const videoStamp=(v,videos)=>JSON.stringify([v.id,v.versionOf,versionNumber(videos,v),v.durationMs,v.fps,v.keepRanges,v.fingerprint,v.fileSize,v.fileUnsure,v.mediaRevision,v.sha256,v.announced,v.incoming,v.outgoing]);
+  const videoStamp=(v,videos)=>JSON.stringify([v.id,v.versionOf,versionNumber(videos,v),v.durationMs,v.fps,v.keepRanges,v.fingerprint,v.fileSize,v.fileUnsure,v.mediaRevision,v.sha256,v.announced,v.incoming,v.outgoing,v.registrationUpdated]);
   const changedWhileOpening=()=>Error('The video changed while its file was being checked. Choose the updated file again.');
   /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
   async function isFileOf(video,file,fingerprint){
     // The hash a video was registered with is its first version's.
-    const hash=[versionNumber(state.videos,video)===1?video.sha256:null,video.fingerprint].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
+    const hash=[video.fingerprint,versionNumber(state.videos,video)===1?video.sha256:null].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
     if(hash){
       if(file.size>256*1024*1024)events.onMediaNotice?.('Checking that this is the right file. A long video can take a minute.');
       return fingerprint===hash.toLowerCase();
@@ -174,10 +174,10 @@ async function browserBackend(events){
     if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');
     const fingerprint=await fileSha256(file),length=await measuredLength(file);
     const match=await isFileOf(asked,file,fingerprint);
-    const canIdentify=match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
+    const canIdentify=!asked.fingerprint&&asked.registrationUpdated||match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
     const manual=chosen&&!asked.versionOf&&!asked.announced&&!!asked.fingerprint&&!canIdentify;
+    if(!asked.fingerprint&&asked.sha256&&!asked.announced&&!asked.registrationUpdated&&match===false)throw Error('That is another video. Choose the registered review file.');
     if(!manual&&!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
-    if(!asked.fingerprint&&asked.sha256&&!asked.announced&&match===false)throw Error('That is another video. Choose the registered review file.');
     let arrived=false,previousKey;
     await change(saved=>{
       const v=saved.videos.find(video=>video.id===id);if(!v)throw Error(RULES.messages.unknownVideo);
@@ -216,7 +216,7 @@ async function browserBackend(events){
     }catch{} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now.
     // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
     const only=versionsOf(state.videos,v.id).length===1;
-    if(!v.fingerprint&&!v.sha256&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
+    if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
     return {newFile:null};
   }
   /** Saves a new version, which starts without a file. The private copy of the old file goes with the older version it
@@ -228,7 +228,7 @@ async function browserBackend(events){
       const sample=await sampledFingerprint(copy.file),whole=await fileSha256(copy.file),owner=versionsOf(state.videos,id).slice(1).find(x=>x.fingerprint?.startsWith('sample-')?x.fingerprint===sample:x.fingerprint===whole);
       if(!owner)return;await idbSet('media:'+owner.id,{...copy,key:mediaKey(owner)});
       if(files.get(id)?.key===copy.key)files.delete(id);
-    }catch{} // An unreadable cached copy cannot identify an older version; that version asks for its own file.
+    }catch{return;} // An unreadable cached copy is left intact; that version asks for its own file.
     // Another tab may already have remembered the new render. Remove only the cache entry this operation replaced.
     const tx=(await openDb()).transaction('kv','readwrite'),store=tx.objectStore('kv'),read=store.get('media:'+id);
     await new Promise((resolve,reject)=>{read.onsuccess=()=>{if(read.result?.key===copy.key)store.delete('media:'+id);};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||read.error);tx.onabort=()=>reject(tx.error||Error('Browser storage was interrupted.'));});
@@ -237,7 +237,8 @@ async function browserBackend(events){
   function applyUpdate(saved,op,read,apply){
     const v=saved.videos.find(video=>video.id===op.cmd.videoId);if(!v)throw Error(RULES.messages.unknownVideo);
     if(videoStamp(v,saved.videos)!==read.expected)throw changedWhileOpening();
-    const {newFile:changed,expected,...file}=read,opening=op.cmd.action==='open-video',newFile=v.announced&&!changed?null:changed,stamp=new Date().toISOString(),previousKey=mediaKey(v),count=saved.videos.length,result=apply({newFile,stamp});
+    const {newFile:changed,expected,...file}=read,opening=op.cmd.action==='open-video',unopenedRegistration=opening&&!v.fingerprint&&!!v.sha256,newFile=v.announced&&!changed?null:changed,stamp=new Date().toISOString(),previousKey=mediaKey(v),count=saved.videos.length,result=apply({newFile,stamp});
+    if(unopenedRegistration)v.registrationUpdated=true;
     const settle=saved.videos.length>count;
     if(settle){v.mediaRevision=op.id;Object.assign(v,{fingerprint:undefined,fileSize:undefined,...(changed===true?file:{})});}
     else{

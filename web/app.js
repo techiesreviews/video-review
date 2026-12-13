@@ -361,7 +361,7 @@ $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{aw
 $('#restartDemo').onclick=()=>{try{settingsStore?.clear();}catch{}location.reload();}; // A demo without writable storage is already temporary; reloading starts it fresh.
 // The file that is open can be the wrong one when the reviewer chose it and nothing could check it, and when a new render
 // was announced that this browser cannot tell from it.
-$('#moreBtn').onclick=e=>{e.stopPropagation();$('#otherFile').hidden=!(active?.fileUnsure||active?.announced);toggleMenu($('#moreMenu'));};
+$('#moreBtn').onclick=e=>{e.stopPropagation();$('#otherFile').hidden=!active||backend.mode!=='browser';toggleMenu($('#moreMenu'));};
 $('#otherFile').onclick=()=>{toggleMenu(null,false);attachFile(active);};
 // The Panels menu stays open while panels are ticked on and off; opened from the keyboard, it takes the focus.
 $('#panelsBtn').onclick=e=>{const menu=$('#panelsMenu');openPlayerMenu(e,menu);if(!menu.hidden&&e.detail===0)menu.querySelector('button').focus();};
