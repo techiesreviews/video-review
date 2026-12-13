@@ -16,7 +16,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   let duration=0,fps=30,range=null,removed=[],peaks=null,peakMax=1,bucketMs=8,readyMs=Infinity,at=0,generation=0,loading=false,source=null,request=null,drag=null,view={startMs:0,endMs:1},spanMs=4000;
   // Showing the old panel never opted anyone into decoding every video.
   const preference='techies-review-waveform-auto',retry=$('#buildWaveform');
-  let visible=false;try{visible=localStorage.getItem(preference)==='true';}catch{}
+  let visible=false;try{visible=localStorage.getItem(preference)==='true';}catch{} // Blocked storage leaves waveform decoding off until this tab opts in.
   let zoomView=null;
   // The media a read in stretches is handing its loudness over for, until it has handed over all of it.
   let handing=null;
@@ -27,7 +27,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   function visibility(){panel.hidden=!visible;document.body.classList.toggle('waveform-enabled',visible);$('#waveformToggle').setAttribute('aria-pressed',String(visible));positionPins();if(visible)draw();}
   visibility();
   $('#waveformToggle').onclick=()=>{
-    visible=!visible;try{localStorage.setItem(preference,String(visible));}catch{}
+    visible=!visible;try{localStorage.setItem(preference,String(visible));}catch{} // Blocked storage keeps this tab’s selected visibility in memory.
     visibility();
     if(visible)build();
     else if(loading)resetBuild();
