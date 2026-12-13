@@ -150,16 +150,17 @@ async function browserBackend(events){
     const fingerprint=await fileSha256(file),length=await measuredLength(file),asked=current(id);
     // Reading a whole file takes a while, so only where there is more than one file it can be.
     const match=await isFileOf(asked,file,fingerprint);
-    const canIdentify=!asked.fingerprint||fingerprint===asked.fingerprint||asked.fingerprint.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
-    if(!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
-    if(!asked.fingerprint&&asked.sha256&&match===false)throw Error('That is another video. Choose the registered review file.');
+    const canIdentify=match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
+    const manual=chosen&&!asked.versionOf&&!asked.announced&&!!asked.fingerprint&&!canIdentify;
+    if(!manual&&!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
+    if(!asked.fingerprint&&asked.sha256&&!asked.announced&&match===false)throw Error('That is another video. Choose the registered review file.');
     const v=current(id),unopened=!v.fingerprint,number=versionNumber(state.videos,v),others=versionsOf(state.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
     if(other)throw Error(`That file is version ${versionNumber(state.videos,other)} of this video. Choose the file of version ${number}.`);
     if(v.versionOf&&match===false&&!v.fileUnsure)throw Error(`That is another video. Choose the file of version ${number}.`);
     checkLength(v,length);
     // Another version had this file only as a guess: it asks for its own file again.
     for(const x of others){for(const key of ['fingerprint','fileSize','fileUnsure'])delete x[key];files.delete(x.id);await idbDelete('handle:'+x.id);await idbDelete('media:'+x.id);}
-    const arrived=v.announced&&(match===false||match===null&&v.incoming);
+    const arrived=manual||v.announced&&(match===false||match===null&&v.incoming);
     if(arrived){applyRender(state,id,{},{newFile:true,stamp:new Date().toISOString()});v.mediaRevision=crypto.randomUUID();await settleVersion(v,{fingerprint,fileSize:file.size});}
     else{
       if(canIdentify||v.versionOf&&v.fileUnsure)Object.assign(v,{fingerprint,fileSize:file.size});
@@ -190,7 +191,7 @@ async function browserBackend(events){
     }catch{} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now.
     // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
     const only=versionsOf(state.videos,v.id).length===1;
-    if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
+    if(!v.fingerprint&&!v.sha256&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
     return {newFile:null};
   }
   /** Saves a new version, which starts without a file. The private copy of the old file goes with the older version it
@@ -211,7 +212,7 @@ async function browserBackend(events){
     const v=current(op.cmd.videoId),newFile=v.announced&&!changed?null:changed,stamp=new Date().toISOString(),key=mediaKey(v),count=state.videos.length,result=apply({newFile,stamp});
     if(state.videos.length>count){v.mediaRevision=op.id;await settleVersion(v,changed===true?read:{});return result;}
     if(read.fingerprint)delete v.outgoing;
-    if(opening&&newFile===null&&(v.fingerprint||state.transcripts?.[v.id])){announceRender(state,v,stamp);v.mediaRevision=op.id;}
+    if(opening&&newFile===null&&(v.fingerprint||v.sha256||state.transcripts?.[v.id])){announceRender(state,v,stamp);v.mediaRevision=op.id;}
     else if(mediaKey(v)!==key)v.mediaRevision=key;
     return result;
   }
