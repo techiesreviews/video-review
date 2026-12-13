@@ -95,7 +95,7 @@ function keepVersion(state,video,{transcript,keepRanges}){
   const taken=id=>[...state.videos,...(state.archivedVideos||[]).map(x=>x.video)].some(v=>v.id===id);
   const version=versionNumber(state.videos,video),base=`${video.id.slice(0,80)}.v${version}`;
   let id=base;for(let n=2;taken(id);n++)id=`${base}-${n}`;
-  const {outgoing,incoming,announced,fileUnsure,...entry}=video,done=state.comments.filter(c=>c.videoId===video.id&&c.status!=='open');
+  const {outgoing,incoming,announced,fileUnsure,...entry}=video,done=[...state.comments,...(state.deleted||[])].filter(c=>c.videoId===video.id&&(c.status??'open')!=='open');
   rebaseComments(video,done,keepRanges,video.durationMs);for(const comment of done)comment.videoId=id;
   if(transcript)state.transcripts[id]=structuredClone(transcript);
   if(version>1)delete entry.sha256;
@@ -106,7 +106,7 @@ function keepVersion(state,video,{transcript,keepRanges}){
 /** Brings the comments still open on older versions to the newest one, each from its own version's source mapping. */
 function bringOpenComments(state,video,keepRanges,durationMs){
   for(const older of versionsOf(state.videos,video.id).slice(1)){
-    const open=state.comments.filter(c=>c.videoId===older.id&&c.status==='open');
+    const open=[...state.comments,...(state.deleted||[])].filter(c=>c.videoId===older.id&&(c.status??'open')==='open');
     rebaseComments(older,open,keepRanges,durationMs);for(const comment of open)comment.videoId=video.id;
   }
 }
@@ -116,7 +116,7 @@ function bringOpenComments(state,video,keepRanges,durationMs){
 function nextVersion(state,video,{keepRanges,durationMs},{reviewed,transcript,stamp}){
   keepVersion(state,video,reviewed);
   if(transcript)(state.transcripts||(state.transcripts={}))[video.id]=transcript;else if(state.transcripts)delete state.transcripts[video.id];
-  rebaseComments(video,state.comments,keepRanges,durationMs);bringOpenComments(state,video,keepRanges,durationMs);
+  rebaseComments(video,[...state.comments,...state.deleted??[]],keepRanges,durationMs);bringOpenComments(state,video,keepRanges,durationMs);
   return Object.assign(video,{keepRanges,durationMs},stamp?{arrivedAt:stamp}:{});
 }
 
@@ -128,7 +128,7 @@ export function announceRender(state,video,stamp){
   const {outgoing}=video,sent=state.transcripts?.[video.id];delete video.outgoing;
   if(outgoing?.transcript){
     video.incoming={transcript:sent,keepRanges:video.keepRanges};
-    rebaseComments(video,state.comments,outgoing.keepRanges,video.durationMs);
+    rebaseComments(video,[...state.comments,...state.deleted??[]],outgoing.keepRanges,video.durationMs);
     video.keepRanges=outgoing.keepRanges;state.transcripts[video.id]=outgoing.transcript;
   }
   video.announced??=stamp;
@@ -162,14 +162,14 @@ export function applyRender(state,videoId,render,{newFile,stamp,transcript}={}){
   const same=!!outgoing&&spoken(outgoing.transcript)===spoken(live.transcript),ahead=!!outgoing&&!same&&sameMapping(keepRanges,video.keepRanges)&&durationMs<=video.durationMs+lengthMargin(video)&&fits(live.transcript,durationMs,video.fps);
   if(newFile??(recut||!!outgoing&&!sameMapping(keepRanges,outgoing.keepRanges)))
     return nextVersion(state,video,{keepRanges,durationMs},{reviewed:(ahead||same||transcript)&&outgoing||live,transcript:transcript??(ahead||!recut?live.transcript:undefined),stamp});
-  rebaseComments(video,state.comments,keepRanges,durationMs);return Object.assign(video,changes);
+  rebaseComments(video,[...state.comments,...state.deleted??[]],keepRanges,durationMs);return Object.assign(video,changes);
 }
 
 /** Replies, with a legacy single `resolution` shown as an AI reply. */
 export function thread(c){const replies=[...(c.replies||[])];if(c.resolution&&!replies.some(r=>r.legacy))replies.unshift({id:'resolution',author:RULES.agentAuthor,text:c.resolution,createdAt:c.updatedAt||c.createdAt,legacy:true});return replies;}
 
-/** When the reviewer last said something on this comment: writing it, editing it or replying. */
-export function reviewerStamp(c){let stamp=(c.author||RULES.pageAuthor)===RULES.pageAuthor?c.createdAt||'':'';if(c.editedAt>stamp)stamp=c.editedAt;for(const r of c.replies||[])if(r.author===RULES.pageAuthor&&r.createdAt>stamp)stamp=r.createdAt;return stamp;}
+/** When the reviewer last said something on this comment: writing it, editing it, changing its labels or replying. */
+export function reviewerStamp(c){let stamp=(c.author||RULES.pageAuthor)===RULES.pageAuthor?c.createdAt||'':'';for(const at of [c.editedAt,c.labelsEditedAt])if(at>stamp)stamp=at;for(const r of c.replies||[])if(r.author===RULES.pageAuthor&&r.createdAt>stamp)stamp=r.createdAt;return stamp;}
 
 /** What the reviewer asked an agent to do, in one field: the comment's current text is the instruction. */
 function agentRequest(video,c){
@@ -227,7 +227,8 @@ export function checkEditRequest(request,video,startMs,endMs){
   return result;
 }
 
-/** Applies one change to {videos, comments} in place and returns the changed comment (null for a delete). */
+/** Applies one change to {videos, comments} in place and returns the changed comment (null for a delete). The last few
+ * deleted comments stay in `deleted`, so Undo brings back the saved comment and not a copy from the page. */
 export function applyChange(state,cmd,now=new Date().toISOString()){
   const items=state.comments;
   const get=id=>{const c=items.find(x=>x.id===id);if(!c)throw Error(M.commentNotFound);return c;};
@@ -250,7 +251,14 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if('status' in cmd&&!RULES.statuses.includes(cmd.status))throw Error(M.status);
       if('text' in cmd&&!RULES.textEditableBy.includes(c.author||RULES.pageAuthor))throw Error(M.notYourComment);
       const text='text' in cmd?checkText(cmd.text):null;
-      if('labels' in cmd)c.labels=checkLabels(cmd.labels);
+      if('labels' in cmd){
+        let labels=checkLabels(cmd.labels);
+        // labelsWere is what the reviewer saw on opening the labels: only what they changed counts, the rest stays as it is now.
+        if('labelsWere' in cmd){const were=checkLabels(cmd.labelsWere),current=c.labels??[],picked=labels;labels=RULES.labels.filter(l=>(picked.includes(l)===were.includes(l)?current:picked).includes(l));}
+        // An agent watching for news hears about the reviewer's label changes, not about its own.
+        if(cmd.author===RULES.pageAuthor&&labels.join()!==(c.labels??[]).join())c.labelsEditedAt=now;
+        c.labels=labels;
+      }
       if('status' in cmd)c.status=cmd.status;
       if(text!==null){c.text=text;c.editedAt=now;}
       c.updatedAt=now;return c;
@@ -261,7 +269,15 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if(RULES.statuses.includes(cmd.status))c.status=cmd.status;
       c.updatedAt=now;return c;
     }
-    case 'delete':{get(cmd.id);state.comments=items.filter(x=>x.id!==cmd.id);return null;}
+    case 'delete':{
+      const c=get(cmd.id);state.comments=items.filter(x=>x.id!==cmd.id);
+      state.deleted=[...(state.deleted??[]).filter(x=>x.id!==c.id),c].slice(-LIMITS.deletedComments);return null;
+    }
+    case 'restore':{
+      const c=state.deleted?.find(x=>x.id===cmd.id);if(!c||items.some(x=>x.id===c.id))throw Error(M.restoreComment);
+      if(!state.videos.some(v=>v.id===c.videoId))throw Error(M.unknownVideo);
+      state.deleted=state.deleted.filter(x=>x!==c);items.push(c);return c;
+    }
     default:throw Error(M.action);
   }
 }

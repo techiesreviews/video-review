@@ -174,7 +174,8 @@ try{
     failed=null;newNote=true;await visibility();await page.waitForFunction(()=>!document.querySelector('#reviewSyncState').textContent);
     assert.equal(await page.locator('.edit-box').inputValue(),'Unsaved inline edit');assert.equal(await page.locator('#noteText').inputValue(),'Unsaved composer draft');
     await page.getByRole('button',{name:'Cancel',exact:true}).click();await visibility();await page.getByText('Fresh agent reply',{exact:true}).waitFor();
-    assert.deepEqual(errors,[]);await context.close();
+    // Cancel shows the new reply at once, so the last refresh can still be on its way: let it end before the page goes.
+    assert.deepEqual(errors,[]);await page.unrouteAll({behavior:'wait'});await context.close();
   }
   console.log(`RESULT: ok sync-browser ${before?'before screenshots':process.env.SYNC_REVIEW?'four '+process.env.SYNC_REVIEW+' regression cases':'24 endpoint failure/recovery cases; 32 save/library/held-poll/slow-view regressions; view and agent recovery; playback, note saving and drafts retained in four layouts'}`);
 }finally{await browser?.close();server.kill();await new Promise(resolve=>server.once('exit',resolve));await rm(temp,{recursive:true,force:true});}

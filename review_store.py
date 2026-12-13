@@ -373,7 +373,8 @@ def check_labels(labels):
     return [label for label in RULES['labels'] if label in labels]
 
 def apply(directory,cmd):
-    """Apply one change to comments.json atomically and return the saved data."""
+    """Apply one change to comments.json atomically and return the saved data. The last few deleted comments stay in
+    `deleted`, so Undo brings back the saved comment and not a copy from the page."""
     path=directory/'comments.json'
     with locked(path):
         data=read(path,{'comments':[]});items=data['comments'];action=cmd.get('action')
@@ -403,7 +404,15 @@ def apply(directory,cmd):
             if 'text' in cmd:
                 if (c.get('author') or RULES['pageAuthor']) not in RULES['textEditableBy']:raise ValueError(MESSAGES['notYourComment'])
                 c.update(text=check_text(cmd['text']),editedAt=stamp)
-            if 'labels' in cmd:c['labels']=check_labels(cmd['labels'])
+            if 'labels' in cmd:
+                labels=check_labels(cmd['labels'])
+                if 'labelsWere' in cmd:
+                    # As in the hosted app: only what the reviewer changed counts, the rest stays as it is now.
+                    were=check_labels(cmd['labelsWere']);current=c.get('labels') or [];picked=labels
+                    labels=[x for x in RULES['labels'] if x in (current if (x in picked)==(x in were) else picked)]
+                # As in the hosted app: the reviewer's label changes are dated, an agent's are not.
+                if cmd.get('author')==RULES['pageAuthor'] and labels!=(c.get('labels') or []):c['labelsEditedAt']=stamp
+                c['labels']=labels
             if 'status' in cmd:c['status']=cmd['status']
             c['updatedAt']=stamp;result=c
         elif action=='reply':
@@ -412,7 +421,13 @@ def apply(directory,cmd):
             if cmd.get('status') in RULES['statuses']:c['status']=cmd['status']
             c['updatedAt']=reply['createdAt'];result=c
         elif action=='delete':
-            get(cmd.get('id'));data['comments']=[x for x in items if x['id']!=cmd['id']];result=None
+            c=get(cmd.get('id'));data['comments']=[x for x in items if x['id']!=c['id']];result=None
+            data['deleted']=[*(x for x in data.get('deleted',[]) if x['id']!=c['id']),c][-LIMITS['deletedComments']:]
+        elif action=='restore':
+            deleted=data.get('deleted',[]);c=next((x for x in deleted if x['id']==cmd.get('id')),None)
+            if not c or any(x['id']==c['id'] for x in items):raise ValueError(MESSAGES['restoreComment'])
+            find_video(directory,c['videoId'])
+            data['deleted']=[x for x in deleted if x is not c];items.append(c);result=c
         else:raise ValueError(MESSAGES['action'])
         write(path,data)
     return data,result
@@ -545,9 +560,9 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_
         else:new_version=not correction and recut
         data=read(directory/'comments.json',{'comments':[]})
         if new_version:
-            kept=_keep_version(directory,manifest,item,data['comments'],*old_file);changes['arrivedAt']=now()
-        if ranges!=item.get('keepRanges'):_rebase(data['comments'],item,ranges,duration)
-        if new_version:_bring_open_comments(manifest,item,data['comments'],ranges,duration)
+            kept=_keep_version(directory,manifest,item,[*data['comments'],*data.get('deleted',[])],*old_file);changes['arrivedAt']=now()
+        if ranges!=item.get('keepRanges'):_rebase([*data['comments'],*data.get('deleted',[])],item,ranges,duration)
+        if new_version:_bring_open_comments(manifest,item,[*data['comments'],*data.get('deleted',[])],ranges,duration)
         item.update(changes)
         if digest is not None and same_path:item.update(fingerprint=saved if correction and not new_version and saved and not is_hash(saved) else digest,fileStamp=stamp)
         elif new_version and same_path:
@@ -567,7 +582,7 @@ def _keep_version(directory,manifest,item,saved,old_file,digest):
     old_id=base;n=2
     while old_id in taken:old_id=f'{base}-{n}';n+=1
     for c in saved:
-        if c['videoId']==item['id'] and c['status']!='open':c['videoId']=old_id
+        if c['videoId']==item['id'] and c.get('status','open')!='open':c['videoId']=old_id
     transcript=read(directory/'transcripts'/(item['id']+'.json'),None)
     if transcript is not None:write(directory/'transcripts'/(old_id+'.json'),transcript)
     kept={**item,'id':old_id,'path':old_file,'versionOf':item['id'],'version':version};kept.pop('fileStamp',None)
@@ -577,7 +592,7 @@ def _keep_version(directory,manifest,item,saved,old_file,digest):
 def _bring_open_comments(manifest,item,saved,ranges,duration):
     """Brings the comments still open on older versions to the newest one, each from its own version's source mapping."""
     for older in versions_of(manifest,item['id'])[1:]:
-        still_open=[c for c in saved if c['videoId']==older['id'] and c['status']=='open']
+        still_open=[c for c in saved if c['videoId']==older['id'] and c.get('status','open')=='open']
         if ranges!=older.get('keepRanges'):_rebase(still_open,older,ranges,duration)
         for c in still_open:c['videoId']=item['id']
 
@@ -596,7 +611,7 @@ def rebase_comments(directory,video,ranges,duration):
     """Move a video's comments to their places in a new cut, by their frames in the original recording."""
     with locked(directory/'comments.json'):
         data=read(directory/'comments.json',{'comments':[]})
-        _rebase(data['comments'],video,ranges,duration);write(directory/'comments.json',data)
+        _rebase([*data['comments'],*data.get('deleted',[])],video,ranges,duration);write(directory/'comments.json',data)
 
 def _rebase(saved,video,ranges,duration):
     """rebase_comments on comments already read by a caller that holds their lock (locks do not nest)."""

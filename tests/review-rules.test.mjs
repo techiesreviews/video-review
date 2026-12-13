@@ -34,7 +34,7 @@ function runHosted({call,args}){
   if(!calls[call])throw Error(`The table names a call the hosted runner does not know: ${call}`);
   // A refused change: the state shows what it left behind.
   let answer;try{answer={returns:calls[call]()};}catch(error){answer={error};}
-  return {...answer,comments:state.comments,videos:state.videos};
+  return {...answer,comments:state.comments,deleted:state.deleted??[],videos:state.videos};
 }
 
 test('the table covers every kind of rule',()=>{assert.ok(TABLE.cases.length>40);});
@@ -42,6 +42,6 @@ for(const c of TABLE.cases){
   test(`hosted: ${c.name}`,()=>{
     let answer;try{answer=runHosted(c);}catch(error){answer={error};}
     if('error' in c||'error' in answer)assert.equal(answer.error?.message,RULES.messages[c.error]);
-    for(const key of ['returns','comments','videos'])if(key in c)assert.deepEqual(plain(answer[key]),expand(c[key]),key);
+    for(const key of ['returns','comments','deleted','videos'])if(key in c)assert.deepEqual(plain(answer[key]),expand(c[key]),key);
   });
 }

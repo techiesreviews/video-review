@@ -98,15 +98,15 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .track{position:relative;height:22px;flex:none;margin-top:6px}
 #seek{position:absolute;inset:auto 0 0;width:100%;margin:0;height:6px;accent-color:var(--accent);cursor:pointer}
 .pins{position:absolute;inset:0 0 9px;pointer-events:none}
-.pin{position:absolute;inset-block-start:0;block-size:15px;inline-size:17px;inset-inline-start:clamp(0px,var(--at) - 8px,100% - 17px);pointer-events:auto;background:var(--accent);border-radius:4px;color:var(--surface)}
+.pin{position:absolute;inset-block-start:0;block-size:15px;inline-size:17px;inset-inline-start:clamp(0px,var(--at) - 8px,100% - 17px);margin-inline-start:var(--nudge,0px);pointer-events:auto;background:var(--accent);border-radius:4px;color:var(--surface)}
 .waveform-wrap .pins{inset-block-start:17px}
-.pin.range{inset-inline-start:min(var(--at),100% - 17px);inline-size:auto;min-inline-size:17px;block-size:5px;margin-block-start:5px;background:var(--accent)}
-.pin.range .pin-author{position:absolute;inset-block-start:-5px;block-size:15px}
+.pin.range{inset-inline-start:min(var(--at),100% - 17px);inline-size:auto;min-inline-size:17px;block-size:5px;margin-block-start:5px;margin-inline-start:0;background:var(--accent)}
+.pin.range .pin-author{position:absolute;inset-block-start:-5px;block-size:15px;margin-inline-start:var(--nudge,0px)}
 .pin.done{--accent:var(--muted)}
 .pin-author{position:relative;z-index:1;display:grid;place-items:center;inline-size:17px;block-size:100%;border-radius:4px;font:700 10px/1 var(--mono);background:var(--accent)}
-.pin.first{inset-inline-start:clamp(0px,var(--at) - 17px,100% - 34px)}
-.pin.second{inset-inline-start:clamp(17px,var(--at),100% - 17px)}
 .pin:focus-visible .pin-author,.pin:active .pin-author{z-index:2}
+.pin.range:focus-visible{outline-color:transparent}
+.pin.range:focus-visible .pin-author{outline:2px solid var(--accent);outline-offset:2px}
 @media(hover:hover) and (pointer:fine){.pin:hover .pin-author{z-index:2}.pin:hover .pin-tip{display:block}}
 .pin-tip{display:none;z-index:3;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:260px;padding:7px 10px;border-radius:8px;background:#fff;color:var(--text);font-size:12px;line-height:1.4;text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:normal}
 .pin-tip b{color:var(--accent);font-weight:600;margin-right:3px}
@@ -162,7 +162,8 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 }
 :is(.label-options button,#labelFilter,.stamp,#saveNote,.pin-author):active{opacity:.75}
 @media(pointer:coarse){
- .label-options button,.stamp,#labelFilter,#saveNote,.comment-actions button{min-block-size:44px;min-inline-size:44px}
+ .label-options button,.label-options+.edit-row button,.stamp,#labelFilter,#saveNote,.comment-actions button{min-block-size:44px;min-inline-size:44px}
+ .label-options+.edit-row{flex-wrap:wrap}
  .sidebar .comment-actions{opacity:1}
 }
 .range-editor{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.range-editor[hidden]{display:none}
@@ -376,3 +377,11 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 /* On a phone the bar spans the width, docked at the bottom of the words (or the top when it would cover them). 16px text stops the zoom on focus. */
 @media(max-width:650px){.transcript-selection.edit-bar{width:calc(100vw - 16px)}.bar-input input,.bar-ghost{font-size:16px}.bar-primary{padding:0 12px}}
 @media(pointer:coarse){.edit-bar button,.bar-input{min-height:44px;height:44px}.bar-input input,.bar-ghost{line-height:42px}.bar-x{width:44px}}
+
+.pin-group-member{pointer-events:none}
+.pin-group-member:not(.range){visibility:hidden}
+.pin-group-member .pin-author{visibility:hidden}
+#markerMenu{z-index:40;max-block-size:calc(100dvh - 64px)}
+#markerMenu button{min-block-size:44px;overflow-wrap:anywhere}
+
+.pin[aria-haspopup] .pin-tip{display:none}

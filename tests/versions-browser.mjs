@@ -73,20 +73,20 @@ async function checkVersions(page,{width,name,reload}){
 
 /** The browser app on a stored review, with made-up files in its private file system and a stand-in relay. locked() makes
  * the browser forget that it may read the file, as it does after a restart, until the reviewer says yes again. */
-async function browserApp(size,{change={},words=transcript,empty=false}={}){
+async function browserApp(size,{change={},words=transcript,empty=false,inputOnly=false}={}){
   const context=await browser.newContext(size),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const sent=[];page.on('request',r=>{if(r.method()!=='GET')sent.push(r.url());});
   await page.route('**/api/local',route=>route.fulfill({json:{local:false}}));
-  await page.addInitScript(({entry,comments,transcript,empty})=>{
+  await page.addInitScript(({entry,comments,transcript,empty,inputOnly})=>{
     window.WebSocket=class{readyState=1;sent=[];constructor(){window.relay=this;setTimeout(()=>this.onopen?.());}send(text){this.sent.push(JSON.parse(text));}close(){}};
-    window.showOpenFilePicker=async()=>[await (await navigator.storage.getDirectory()).getFileHandle(window.pick||'edit.wav')];
+    window.showOpenFilePicker=async()=>[await (await navigator.storage.getDirectory()).getFileHandle(window.pick||'edit.wav')];if(inputOnly)delete window.showOpenFilePicker;
     const seed=new Promise((done,fail)=>{const open=indexedDB.open('video-review',1);open.onupgradeneeded=()=>open.result.createObjectStore('kv');open.onerror=()=>fail(open.error);
       open.onsuccess=()=>{const db=open.result,tx=db.transaction('kv','readwrite'),store=tx.objectStore('kv'),had=store.get('state');had.onsuccess=()=>{if(!had.result&&!empty)store.put({videos:[{...entry,fileName:'edit.wav'}],comments,transcripts:{demo:transcript}},'state');};tx.oncomplete=()=>{db.close();done();};};});
     const real=window.fetch;window.fetch=async(...args)=>{await seed;return real(...args);};
     const asked=FileSystemFileHandle.prototype.queryPermission;FileSystemFileHandle.prototype.queryPermission=async function(...args){return localStorage.getItem('test-locked')?'prompt':asked.apply(this,args);};
     FileSystemFileHandle.prototype.requestPermission=async()=>'granted';
     window.putFile=async(name,bytes)=>{const file=await (await navigator.storage.getDirectory()).getFileHandle(name,{create:true}),out=await file.createWritable();await out.write(new Uint8Array(bytes));await out.close();};
-  },{entry:{...entry,...change},comments,transcript:words,empty});
+  },{entry:{...entry,...change},comments,transcript:words,empty,inputOnly});
   await page.goto(base);await page.waitForFunction(()=>document.body.dataset.mode==='browser');
   return {context,page,sent,errors,
     put:(name,bytes)=>page.evaluate(([name,bytes])=>putFile(name,bytes),[name,[...bytes]]),
@@ -99,7 +99,25 @@ let ops=0;
 let browser;const temps=[];
 try{
   browser=await chromium.launch({headless:true});if(shots)await mkdir(shots,{recursive:true});
-  if(!process.env.VERSIONS_P1_ONLY&&!process.env.VERSIONS_P2_ONLY)for(const width of [1440,390]){
+  if(!process.env.VERSIONS_P1_ONLY&&!process.env.VERSIONS_P2_ONLY){
+    const data=await mkdtemp(resolve('.scratch/versions-association-'));temps.push(data);const server=await serve(data);
+    for(const width of [1440,390])for(const withHandle of [false,true]){
+      const app=await browserApp({viewport:{width,height:900},hasTouch:width===390},{inputOnly:!withHandle}),{page}=app;
+      await app.put('edit.wav',first);
+      await page.evaluate(({entry,transcript,comments})=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').put({videos:[{...entry,fileName:'edit.wav'},{...entry,id:'demo.v1',versionOf:'demo',version:1}],comments,transcripts:{demo:transcript,'demo.v1':transcript}},'state');tx.oncomplete=()=>{open.result.close();done();};};}),{entry,transcript,comments});
+      await page.reload();await page.locator('#versionsBtn').waitFor();
+      const pick=async()=>{if(withHandle)await page.locator('#gateBtn').click();else{const chosen=page.waitForEvent('filechooser');await page.locator('#gateBtn').click();await (await chosen).setFiles({name:'edit.wav',mimeType:'audio/wav',buffer:first});}await page.waitForFunction(()=>document.querySelector('#gate').hidden&&!!document.querySelector('#video').getAttribute('src')&&document.querySelector('#video').readyState>=2&&Math.round(document.querySelector('#video').duration)===8);};
+      const select=async older=>{await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(older?1:0).click();};
+      await select(true);await page.locator('#gate').waitFor();await pick();assert.equal((await app.state()).videos.find(v=>v.versionOf).fileUnsure,true);
+      await select(false);await page.locator('#gate').waitFor();await pick();
+      await select(true);await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'a corrected association must ask for the older file, not play cached newer bytes'); // Give wrongly cached playback time to start before checking it is refused.
+      await page.reload();await page.locator('#versionsBtn').waitFor();if(await page.locator('#versionsBtn .version-name').innerText()!=='Version 1')await select(true);
+      await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'the older version must still ask after refresh');assert.deepEqual(app.errors,[]); // Give wrongly cached playback time to start after refresh before checking it is refused.
+      await app.context.close();console.log(`PASS corrected provisional association forgets newer media before and after refresh at ${width}, handle=${withHandle}`);
+    }
+    await stop(server);
+  }
+  if(!process.env.VERSIONS_ASSOCIATION_ONLY&&!process.env.VERSIONS_P1_ONLY&&!process.env.VERSIONS_P2_ONLY)for(const width of [1440,390]){
     const size={viewport:{width,height:width===390?844:900},hasTouch:width===390};
     {// Offline app: the agent renames the reviewed file, renders under its name and calls open_video.
       const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);const media=join(data,'edit.wav');
@@ -117,9 +135,10 @@ try{
       await agent.tool('open_video',{videoId:'demo',...render});
       if(wide){// The waveform follows the new render without opening the video again, and what the reviewer was typing stays.
         await page.waitForFunction(()=>document.querySelector('#waveformCanvas').getAttribute('aria-valuemax')==='6');
-        await agent.tool('set_transcript',{videoId:'demo',transcript:{words:[{id:'new-word',text:'Updated',startMs:0,endMs:900}]}});
+        await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===6&&document.querySelector('#waveformCanvas').ariaBusy==='false');
+        await agent.tool('set_transcript',{videoId:'demo',transcript:{revision:'new',words:[{id:'new1',text:'Updated',startMs:0,endMs:900}]}});
         await page.locator('.transcript-word',{hasText:'Updated'}).click();
-        assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');
+        assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought','a note whose old timing changed waits for the next selection');
         for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
         await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
@@ -165,7 +184,7 @@ try{
       await context.close();await stop(server);
     }
   }
-  {// What a reviewer and an agent can do out of order, in the browser app.
+  if(!process.env.VERSIONS_ASSOCIATION_ONLY){// What a reviewer and an agent can do out of order, in the browser app.
     const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);const server=await serve(data),size={viewport:{width:1440,height:900}};
     const other=silence(8,1),third=silence(6,2),unrelated=silence(8,3);
     const length=(page,n)=>page.waitForFunction(n=>Math.round(document.querySelector('#video').duration)===n,n);
@@ -494,17 +513,15 @@ try{
       console.log('PASS an older version without a fingerprint can still get the right file');
     }
 
-    {// New words from the agent wait for a note the reviewer is typing on the old ones.
+    {// New words cannot silently move a half-typed note onto a different selection.
       const app=await begin(),{page}=app,word=i=>page.locator('.transcript-word').nth(i);
       await word(1).click();await page.locator('#transcriptNote').fill('half a thought');
       await app.op({action:'set-transcript',videoId:'demo',transcript:{...words('Corrected'),keepRanges:entry.keepRanges}});
-      await page.waitForTimeout(1500); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
-      assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');assert.equal((await word(1).innerText()).trim(),'back');
-      assert.equal(await page.locator('.transcript-word.selected').count(),1,'the selection stays');
-      await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
       await page.waitForFunction(()=>document.querySelector('.transcript-word')?.textContent.trim()==='Corrected');
+      assert.equal(await page.locator('.transcript-word.selected').count(),0,'changed words are not selected');
+      await word(0).click();assert.equal(await page.locator('#transcriptNote').inputValue(),'half a thought');
       assert.deepEqual(app.errors,[]);await app.context.close();
-      console.log('PASS new words wait for a half-typed note');
+      console.log('PASS new words keep a half-typed note for the next selection');
     }
     }
     }

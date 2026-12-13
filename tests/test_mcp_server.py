@@ -81,6 +81,14 @@ class McpServerTests:
         assert comment['sourceSpans']==[{'sourceFrame':1050,'sourceMs':35000}]
         assert result['versions'][0]['video']['path']==str(self.media)
 
+    def test_a_deleted_comment_never_reaches_the_agent(self):
+        added=store.apply(self.data,{'action':'add','videoId':'example-v1','startMs':1000,'text':'Gone for good'})[1]
+        store.apply(self.data,{'action':'delete','id':added['id']})
+        listed,_=self.tool('list_comments',videoId='example-v1')
+        assert 'Gone for good' not in json.dumps(listed)
+        _,error=self.tool('get_comment',commentId=added['id'])
+        assert error
+
     def test_reply_and_resolve_are_saved_as_ai(self):
         self.tool('reply_to_comment',commentId='c1',text='Cut the whole pause or keep a breath?')
         assert self.comments_on_disk()['c1']['status']=='open'

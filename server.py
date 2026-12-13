@@ -46,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
             key=route[7:];item=next((x for x in store.videos(DATA) if x['id']==key),None)
             if not item:return self.send_error(404)
             path=Path(store.available_file(item))
-        elif route in ['/','/index.html','/app.js','/backend.js','/review-core.js','/sha256.js','/file-identity.js','/transcript-core.js','/transcript-panel.js','/transcript-editing.js','/edit-bar-core.js','/cut-core.js','/cut-boundary.js','/cut-playback.js','/join-fade.js','/waveform-core.js','/waveform-panel.js','/mp4-audio.js','/library-panel.js','/time-format.js','/player-settings.js','/cut-preferences.json','/review-rules.json','/panel-layout.js','/panels.js','/demo.js','/demo-data.js','/demo/shapes.mp4','/demo/shapes-v1.mp4','/style.css']:
+        elif route in ['/','/index.html','/app.js','/backend.js','/review-core.js','/sha256.js','/file-identity.js','/transcript-core.js','/transcript-panel.js','/transcript-editing.js','/edit-bar-core.js','/cut-core.js','/cut-boundary.js','/cut-playback.js','/join-fade.js','/waveform-core.js','/waveform-panel.js','/mp4-audio.js','/library-panel.js','/time-format.js','/player-settings.js','/cut-preferences.json','/review-rules.json','/panel-layout.js','/pin-layout.js','/panels.js','/demo.js','/demo-data.js','/demo/shapes.mp4','/demo/shapes-v1.mp4','/style.css']:
             path=WEB/('index.html' if route=='/' else route[1:])
         else:return self.send_error(404)
         if not path.is_file():return self.send_error(404)
@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.send_error(415)
         try:
             size=int(self.headers.get('Content-Length','0'))
-            limit=8*1024*1024 if self.path.startswith('/api/transcript/') else 65536
+            limit=8*1024*1024 if self.path.startswith('/api/transcript/') or self.path=='/api/comments' else 65536
             if size<=0 or size>limit:raise ValueError('Invalid request size')
             cmd=json.loads(self.rfile.read(size))
             # Every request below reads fields from the body, so null or a list gets a plain 400, not a dropped connection.
@@ -106,9 +106,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(store.save_transcript(DATA,self.path[len('/api/transcript/'):],cmd,edits_only=cmd.get('editsOnly') is True))
             if self.path=='/api/view':store.set_view(DATA,cmd);return self.send_json({'ok':True})
             # The browser always speaks as the reviewer; only the MCP server writes as the AI.
-            if cmd.get('action') in ['add','reply']:cmd['author']=store.RULES['pageAuthor']
+            if cmd.get('action') in ['add','update','reply']:cmd['author']=store.RULES['pageAuthor']
             data,_=store.apply(DATA,cmd)
-            self.send_json(data)
+            self.send_json({'comments':data['comments']})
         except (ValueError,KeyError,TypeError,json.JSONDecodeError) as e:self.send_json({'error':str(e)},400)
         except OSError as e:self.send_json({'error':f'The change could not be saved: {e}'},500)
 
