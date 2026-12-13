@@ -286,14 +286,14 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   }
   /** Shows these words with the selection and the typed note kept, and `text` beside them. A note whose words are gone
    *  waits for the next selection; with exact, so does one whose words, pause or join are not the same any more. */
-  function showKept(transcript,v,{text='',exact=false}={}){
+  function showKept(transcript,v,{text='',exact=false,dropSelection=false}={}){
     // Read once the words are in, so a word picked or letters typed while they loaded are kept.
     const selected=editing.selection,opened=editing.noteId&&{id:editing.noteId,base:editing.noteBase,text:noteBox.value},draft=opened?'':noteBox.value,scroll=body.scrollTop;
     const active=document.activeElement,focus=!active||active===document.body||bar.contains(active)||body.contains(active);
     // A span set with the handles belongs to the old cut's times, so on a new cut the whole words are selected.
     const times=({words})=>JSON.stringify(words.map(w=>[w.id,w.startMs,w.endMs]));
     const precise=()=>selected.precise&&shownMs===v.durationMs&&times(editing.transcript)===times(transcript);
-    const chosen=!exact?selected:transcript&&selected&&sameIn(selected,editing.transcript,transcript)?{...selected,precise:precise()}:null;
+    const chosen=dropSelection?null:!exact?selected:transcript&&selected&&sameIn(selected,editing.transcript,transcript)?{...selected,precise:precise()}:null;
     const waiting=carriedNote;show(transcript,v);tick(tickedMs,!media.paused,false);body.scrollTop=scroll;
     if(transcript&&chosen&&reselect(chosen,{focus})){
       if(opened){noteState(opened.id,opened.text,opened.base);carriedNote=waiting;}else keepDraft(draft);
@@ -457,10 +457,10 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function show(transcript,v){$('#cutPreviewBar').hidden=true;waveform.setCuts([]);editing.load(transcript,v);shownMs=v.durationMs;$('#transcriptSummary').textContent=transcript?`${transcript.words.length} words · ${transcript.label} · timings approximate`:'Use your existing HappyScribe word timings';render();}
   function inUse(){return dragAnchor!=null||editing.busy;}
   function focusPending(){if(!pendingFocus)return;const focus=pendingFocus;pendingFocus=null;focusAt(focus.ms,focus.editRequest,focus.comment);}
-  async function reloadWords(v,backend){
+  async function reloadWords(v,backend,{dropSelection=false}={}){
     const token=++loadToken;backendRef=backend;videoRef=v;waveform.load(v);
     // A note being sent leaves the box first, so it does not come back as a half-typed one.
-    try{const data=await backend.transcript(v);await noteSaving;if(token!==loadToken)return false;showKept(data?normalizeTranscript(data,v.durationMs):null,v,{exact:true});focusPending();return true;}
+    try{const data=await backend.transcript(v);await noteSaving;if(token!==loadToken)return false;showKept(data?normalizeTranscript(data,v.durationMs):null,v,{exact:true,dropSelection});focusPending();return true;}
     catch(error){await noteSaving;if(token===loadToken){showKept(null,v);$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}return false;}
   }
   const panel={
@@ -480,9 +480,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },
     /** The open video changed (an agent's new cut): its words and waveform follow, and a half-typed note stays. */
-    async reload(v,backend){
+    async reload(v,backend,{dropSelection=false}={}){
       if(v.id!==videoId)return this.load(v,backend);
-      return renewing(()=>reloadWords(v,backend));
+      return renewing(()=>reloadWords(v,backend,{dropSelection}));
     },
     /** Loads the open video's newer words in place: the text keeps its scroll, and a waiting note or line stays. False when
      *  they are not shown: something is selected or being saved, or another load took over. */

@@ -306,10 +306,10 @@ async function local(name,run,{said=words,original}={}){if(process.env.COMMENT_F
   const data=await mkdtemp(join(temp,'local-')),port=process.env.COMMENT_FIXES_PORT||'8892',file=join(data,'cut.mp4'),base=`http://127.0.0.1:${port}`;
   const put=async(path,content)=>{await writeFile(path+'.new',content);await rename(path+'.new',path);};
   const save=(name,value)=>put(join(data,name),JSON.stringify(value));
-  const replace=async({media,durationMs=10000,words,original})=>{
-    if(words)await save('transcripts/v.json',{...tenSecondReview.transcripts.v,words,...(original?{original}:{})});
+  const replace=async({media,durationMs=10000,words,original,keepRanges})=>{
+    if(words)await save('transcripts/v.json',{...tenSecondReview.transcripts.v,words,...(original?{original}:{}),...(keepRanges?{keepRanges,fps:30}:{})});
     if(media)await put(file,media.buffer);
-    await save('manifest.json',[{...video,durationMs,path:file}]);
+    await save('manifest.json',[{...video,durationMs,path:file,...(keepRanges?{keepRanges}:{})}]);
   };
   await mkdir(join(data,'transcripts'));await save('comments.json',{comments:[mine]});await replace({media:tenSeconds,words:said,original});
   const server=spawn(PYTHON,['server.py','--port',port,'--data-dir',data],{windowsHide:true,stdio:'ignore'});
@@ -326,10 +326,10 @@ async function local(name,run,{said=words,original}={}){if(process.env.COMMENT_F
     if(width===390)await page.locator('.panel[data-on] [data-tab=text]').tap();
     await page.locator('.transcript-word').first().waitFor();
     // Keeps the requests of one kind waiting: `asked` is there when the first one is sent, `go` lets them through.
-    const hold=async(method,path)=>{
+    const hold=async(method,path,{response=false}={})=>{
       let asked,go;const gate=new Promise(done=>go=done);
       const first=new Promise((done,fail)=>{const late=setTimeout(()=>fail(Error(`No ${method} ${path} within 10 seconds`)),10000);asked=()=>{clearTimeout(late);done();};});first.catch(()=>{}); // Prevent an unhandled timeout before the test awaits this same rejecting promise.
-      await page.route('**'+path,async route=>{if(route.request().method()!==method)return route.fallback();asked();await gate;await route.continue();});
+      await page.route('**'+path,async route=>{if(route.request().method()!==method)return route.fallback();if(response){const saved=await route.fetch();asked();await gate;return route.fulfill({response:saved});}asked();await gate;await route.continue();});
       return {asked:first,go};
     };
     await run({page,replace,hold,note:page.locator('#transcriptNote'),word:i=>page.locator('.transcript-word').nth(i),
@@ -393,7 +393,7 @@ await local('Enter after a refused cut never sends the note on the words that ca
 
 await local('a note that is being sent when a new render comes is not offered again',async({page,replace,hold,note,word,saved})=>{
   await word(1).click();await note.fill('Sent already');
-  const send=await hold('POST','/api/comments');
+  const send=await hold('POST','/api/comments',{response:true});
   await note.press('Enter');await send.asked;await note.press('End');await note.pressSequentially(' and more');
   const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
   await replace({media:fiveSeconds,durationMs:5000});await loaded;await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
@@ -405,7 +405,7 @@ await local('a note that is being sent when a new render comes is not offered ag
 
 await local('a note that is being sent when the new words fail to load is not offered again',async({page,replace,hold,note,word,saved})=>{
   await word(1).click();await note.fill('Sent already');
-  const send=await hold('POST','/api/comments');
+  const send=await hold('POST','/api/comments',{response:true});
   await note.press('Enter');await send.asked;await note.press('End');await note.pressSequentially(' and more');
   await page.route('**/api/transcript/v',route=>route.fulfill({status:500,contentType:'application/json',body:'{"error":"No words"}'}));
   const refused=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v')&&r.status()===500);
@@ -414,6 +414,24 @@ await local('a note that is being sent when the new words fail to load is not of
   await page.unroute('**/api/transcript/v');await replace({media:tenSeconds});await word(2).waitFor();await page.waitForTimeout(300);await word(2).click(); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.equal(await note.inputValue(),'and more','Only the letters typed after Enter are left');
   assert.deepEqual(await saved(),['Sent already']);
+});
+
+await local('an unsent request refused after a render keeps its whole draft',async({page,replace,hold,note,word,saved})=>{
+  await word(1).click();await note.fill('Unsent thought');const send=await hold('POST','/api/comments');
+  await note.press('Enter');await send.asked;const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
+  await replace({media:fiveSeconds,durationMs:5000});await loaded;
+  const refused=page.waitForResponse(r=>r.url().endsWith('/api/comments')&&r.request().method()==='POST'&&r.status()===400);send.go();await refused;
+  await page.waitForTimeout(300); // Let the refused save finish before checking that its entire unsent draft remains.
+  assert.deepEqual(await saved(),[]);assert.equal(await note.inputValue(),'Unsent thought');
+});
+
+await local('the same words map to different source footage without carrying the old selection',async({page,replace,note,word,selected,saved})=>{
+  await word(1).click();await note.fill('Half typed mapping');
+  const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
+  await replace({words,keepRanges:[[300,600]]});await loaded;
+  await page.waitForTimeout(300); // Let the metadata-triggered reload settle before checking that the old selection was discarded.
+  assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');assert.deepEqual(await saved(),[]);
+  await word(1).click();assert.equal(await note.inputValue(),'Half typed mapping');
 });
 
 const taken=(from,clipId)=>words.map((w,i)=>({...w,sourceStartMs:from+i*1000,sourceEndMs:from+i*1000+850,clipId}));
