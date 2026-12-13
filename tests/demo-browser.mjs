@@ -164,4 +164,13 @@ try{
     await first.close();
     console.log(`PASS the demo, ${mode==='local'?'on this computer':'hosted'}, at ${width}`);
   }
+  const blocked=await browser.newContext(),blockedPage=await blocked.newPage();
+  await blockedPage.addInitScript(()=>{
+    for(const name of ['getItem','setItem','clear']){const method=Storage.prototype[name];Storage.prototype[name]=function(...args){if(this===sessionStorage)throw Error('Storage blocked');return method.apply(this,args);};}
+  });
+  await blockedPage.goto(base+'/?demo');
+  await blockedPage.waitForFunction(()=>document.querySelector('#video').readyState>=2&&document.querySelector('.transcript-word'),null,{timeout:8000});
+  await blockedPage.locator('#noteText').fill('A comment without browser storage');await blockedPage.locator('#saveNote').click();
+  await blockedPage.locator('.comment',{hasText:'A comment without browser storage'}).waitFor();await blocked.close();
+  console.log('PASS the demo plays and accepts comments when session storage methods throw');
 }finally{await browser?.close();server.kill();await rm(temp,{recursive:true,force:true});}
