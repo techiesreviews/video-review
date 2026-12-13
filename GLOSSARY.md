@@ -12,6 +12,10 @@ This file names the ideas. The exact words on screen, the words to avoid in the 
 One piece of content under review, such as an episode or a Short, listed in the library with its versions.
 _Avoid_: Project, clip, file
 
+**The demo**:
+The example video behind Try the demo, with ready-made comments and a transcript. It lives in one browser tab, apart from every real video, and shows each feature the app has.
+_Avoid_: Sample project, tutorial, test site
+
 **Version**:
 One exact edit of a video, listed in the video's Versions list; when a new version comes in, its open comments move to the new version, and a replacement render stays the same version.
 _Avoid_: Revision, copy, build, take
@@ -108,8 +112,8 @@ _Avoid_: Redo, second try, re-record
 A line Lex said that is not in the script and that no later take replaces.
 _Avoid_: Off-script line, improvisation
 
-**Demo**:
-A stretch of screen demo with no speech, which is never cut.
+**Demo** (in a cut list):
+A stretch of screen demo with no speech, which is never cut. The example video in the app is the other demo, under Videos and versions.
 _Avoid_: Screen recording
 
 **Approval**:

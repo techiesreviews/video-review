@@ -68,6 +68,7 @@ test('the status line is honest about the agent',()=>{
   assert.match(sentLine(null),/Agent status unavailable/);assert.match(sentLine(null),/saved/);
   assert.match(sentLine(false),/No agent connected/);assert.match(sentLine(false),/saved/);
   assert.match(sentLine(true),/Sent to your agent/);
+  assert.equal(sentLine('demo'),'Your note is saved in this demo.');
 });
 test('a long recent note is still a suggestion; only the browser bar hides one that does not fit',()=>{
   const long='Please keep the whole sentence here because the punchline only lands when the setup before it is complete and unhurried okay';

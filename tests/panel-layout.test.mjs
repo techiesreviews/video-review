@@ -308,3 +308,14 @@ test('a layout is the first one again after everything is put back',()=>{
   assert.ok(!same(resize(WIDE,arrange(WIDE,W,H).seams[0],80),WIDE));
   assert.ok(!same(drop(WIDE,'comments',{root:true,side:'left'}),WIDE));
 });
+
+test('a two-choice question gets more room when the buttons must stay below its words',()=>{
+  const question={...NARROW,asking:'video'};
+  assert.equal(crowded(question,448,275),false);
+  assert.equal(crowded(question,448,275,{choices:2}),true);
+});
+
+test('two wrapped choices need the full question height in a 250 by 200 panel',()=>{
+  const question={...NARROW,asking:'video'};
+  assert.equal(crowded(question,250,344,{choices:2}),true);
+});

@@ -1,5 +1,6 @@
 import {audioPeaks,peakMeter,waveformWindow,zoomWaveformWindow,adjustBoundary} from './waveform-core.js';
 import {clock} from './time-format.js';
+import {pageStorage} from './demo.js';
 import {removedRanges} from './cut-core.js';
 import {decodeRate,stretchRate,envelopeFromSamples,loudnessMeter,nextTask} from './cut-boundary.js';
 import {readIndex,soundTrack,stretches,adtsFile,placement,NotReadable} from './mp4-audio.js';
@@ -16,7 +17,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   let duration=0,fps=30,range=null,removed=[],peaks=null,peakMax=1,bucketMs=8,readyMs=Infinity,at=0,generation=0,loading=false,source=null,request=null,drag=null,view={startMs:0,endMs:1},spanMs=4000;
   // Showing the old panel never opted anyone into decoding every video.
   const preference='techies-review-waveform-auto',retry=$('#buildWaveform');
-  let visible=false;try{visible=localStorage.getItem(preference)==='true';}catch{} // Blocked storage leaves waveform decoding off until this tab opts in.
+  let visible=false;try{visible=pageStorage().getItem(preference)==='true';}catch{} // Blocked storage leaves waveform decoding off until this tab opts in.
   let zoomView=null;
   // The media a read in stretches is handing its loudness over for, until it has handed over all of it.
   let handing=null;
@@ -27,7 +28,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   function visibility(){panel.hidden=!visible;document.body.classList.toggle('waveform-enabled',visible);$('#waveformToggle').setAttribute('aria-pressed',String(visible));positionPins();if(visible)draw();}
   visibility();
   $('#waveformToggle').onclick=()=>{
-    visible=!visible;try{localStorage.setItem(preference,String(visible));}catch{} // Blocked storage keeps this tab’s selected visibility in memory.
+    visible=!visible;try{pageStorage().setItem(preference,String(visible));}catch{} // Blocked storage keeps this tab’s selected visibility in memory.
     visibility();
     if(visible)build();
     else if(loading)resetBuild();
