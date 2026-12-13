@@ -280,16 +280,16 @@ await check('an opened comment stays open in the transcript when the agent sends
 
 // The local app finds a replaced file, a new length or new words by itself (it looks every 4 seconds).
 const PYTHON=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3');
-async function local(name,run,{said=words}={}){for(const width of [1440,390]){
+async function local(name,run,{said=words,original}={}){for(const width of [1440,390]){
   const data=await mkdtemp(join(temp,'local-')),port=process.env.COMMENT_FIXES_PORT||'8892',file=join(data,'cut.mp4'),base=`http://127.0.0.1:${port}`;
   const put=async(path,content)=>{await writeFile(path+'.new',content);await rename(path+'.new',path);};
   const save=(name,value)=>put(join(data,name),JSON.stringify(value));
-  const replace=async({media,durationMs=10000,words})=>{
-    if(words)await save('transcripts/v.json',{...tenSecondReview.transcripts.v,words});
+  const replace=async({media,durationMs=10000,words,original})=>{
+    if(words)await save('transcripts/v.json',{...tenSecondReview.transcripts.v,words,...(original?{original}:{})});
     if(media)await put(file,media.buffer);
     await save('manifest.json',[{...video,durationMs,path:file}]);
   };
-  await mkdir(join(data,'transcripts'));await save('comments.json',{comments:[mine]});await replace({media:tenSeconds,words:said});
+  await mkdir(join(data,'transcripts'));await save('comments.json',{comments:[mine]});await replace({media:tenSeconds,words:said,original});
   const server=spawn(PYTHON,['server.py','--port',port,'--data-dir',data],{windowsHide:true,stdio:'ignore'});
   let stopped=false;
   const gone=new Promise(done=>{const end=()=>{stopped=true;done();};server.once('exit',end);server.once('error',end);});
@@ -305,7 +305,8 @@ async function local(name,run,{said=words}={}){for(const width of [1440,390]){
     await page.locator('.transcript-word').first().waitFor();
     // Keeps the requests of one kind waiting: `asked` is there when the first one is sent, `go` lets them through.
     const hold=async(method,path)=>{
-      let asked,go;const first=new Promise(done=>asked=done),gate=new Promise(done=>go=done);
+      let asked,go;const gate=new Promise(done=>go=done);
+      const first=new Promise((done,fail)=>{const late=setTimeout(()=>fail(Error(`No ${method} ${path} within 10 seconds`)),10000);asked=()=>{clearTimeout(late);done();};});first.catch(()=>{});
       await page.route('**'+path,async route=>{if(route.request().method()!==method)return route.fallback();asked();await gate;await route.continue();});
       return {asked:first,go};
     };
@@ -341,14 +342,30 @@ await local('Enter sends nothing while a render without those words loads, and t
   await word(0).click();assert.equal(await note.inputValue(),'Half typed');
 });
 
-await local('Enter while a render with the same words loads sends the note once',async({page,replace,hold,note,word,saved})=>{
+await local('Enter, Delete and the Delete button say to wait while a render with the same words loads',async({page,replace,hold,note,word,selected,saved})=>{
+  const status=page.locator('#barStatus'),said=async()=>{const text=await status.innerText();await status.evaluate(n=>{n.textContent='';});return text;};
   await word(1).click();await note.fill('On word1');
   const load=await hold('GET','/api/transcript/v');
-  await replace({media:fiveSeconds,durationMs:5000});
-  await load.asked;await note.press('Enter');await note.press('Enter');await page.waitForTimeout(300);
-  load.go();await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');
-  await page.waitForTimeout(400);
+  await replace({media:fiveSeconds,durationMs:5000});await load.asked;
+  for(const act of [()=>note.press('Enter'),()=>page.locator('.bar-delete').click(),async()=>{await word(1).focus();await page.keyboard.press('Delete');}]){
+    await act();await page.waitForTimeout(200);assert.equal(await said(),'New words are loading. Try again in a moment.');
+  }
+  load.go();await page.waitForTimeout(600);
+  assert.deepEqual(await saved(),[],'Nothing goes out by itself');
+  assert.deepEqual(await selected(),['word1']);assert.equal(await note.inputValue(),'On word1');assert.equal(await status.innerText(),'');
+  await note.press('Enter');await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');
   assert.deepEqual(await saved(),['On word1']);
+});
+
+// A cut refused because the words changed elsewhere loads the newer words; Enter in that moment must not send on them.
+await local('Enter after a refused cut never sends the note on the words that came instead',async({page,replace,hold,note,word,saved})=>{
+  await word(1).click();
+  await page.route('**/api/**',async route=>route.request().method()==='GET'?route.fallback():(await replace({words:words.map(w=>({...w,text:'other'+w.id}))}),await route.continue()),{times:1});
+  const load=await hold('GET','/api/transcript/v');
+  await word(1).focus();await page.keyboard.press('Delete');await load.asked;
+  await note.fill('About word1');await note.press('Enter');await page.waitForTimeout(200);
+  load.go();await page.locator('.transcript-word',{hasText:'otherW1'}).waitFor();await page.waitForTimeout(400);
+  assert.deepEqual((await saved()).filter(text=>/About word1/.test(text)),[]);
 });
 
 await local('a note that is being sent when a new render comes is not offered again',async({page,replace,hold,note,word,saved})=>{
@@ -363,14 +380,29 @@ await local('a note that is being sent when a new render comes is not offered ag
   assert.deepEqual(await saved(),['Sent already']);
 });
 
+await local('a note that is being sent when the new words fail to load is not offered again',async({page,replace,hold,note,word,saved})=>{
+  await word(1).click();await note.fill('Sent already');
+  const send=await hold('POST','/api/comments');
+  await note.press('Enter');await send.asked;await note.press('End');await note.pressSequentially(' and more');
+  await page.route('**/api/transcript/v',route=>route.fulfill({status:500,contentType:'application/json',body:'{"error":"No words"}'}));
+  const refused=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v')&&r.status()===500);
+  await replace({media:fiveSeconds,durationMs:5000});await refused;await page.waitForTimeout(300);
+  send.go();await page.locator('.transcript-empty').waitFor();
+  await page.unroute('**/api/transcript/v');await replace({media:tenSeconds});await word(2).waitFor();await page.waitForTimeout(300);await word(2).click();
+  assert.equal(await note.inputValue(),'and more','Only the letters typed after Enter are left');
+  assert.deepEqual(await saved(),['Sent already']);
+});
+
 const taken=(from,clipId)=>words.map((w,i)=>({...w,sourceStartMs:from+i*1000,sourceEndMs:from+i*1000+850,clipId}));
-for(const [what,later] of [['another moment',taken(60000,'A')],['another clip',taken(0,'B')]])await local(`a half-typed note does not move to the same word recorded at ${what}`,async({page,replace,note,word,selected,saved})=>{
+const recorded=from=>({durationMs:600000,label:'Original',words:words.map(w=>({...w,startMs:w.startMs+from,endMs:w.endMs+from}))});
+for(const [what,later,first] of [['another moment',{words:taken(60000,'A')},{said:taken(0,'A')}],['another clip',{words:taken(0,'B')},{said:taken(0,'A')}],
+  ['another moment of the original',{words,original:recorded(60000)},{original:recorded(0)}]])await local(`a half-typed note does not move to the same word recorded at ${what}`,async({page,replace,note,word,selected,saved})=>{
   await word(1).click();await note.fill('Half typed');
   const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
-  await replace({media:tenSeconds,words:later});await loaded;await page.waitForTimeout(400);
+  await replace({media:tenSeconds,...later});await loaded;await page.waitForTimeout(400);
   assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');await page.waitForTimeout(300);assert.deepEqual(await saved(),[]);
   await word(2).click();assert.equal(await note.inputValue(),'Half typed');
-},{said:taken(0,'A')});
+},first);
 
 await local('a cut set to exact times stays when the same words come again',async({page,replace,note,word,selected})=>{
   const start=page.locator('#waveformIn'),end=page.locator('#waveformOut'),span=async()=>[await start.inputValue(),await end.inputValue()].map(Number);
