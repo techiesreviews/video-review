@@ -407,7 +407,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const rest=()=>noteBox.value.startsWith(sent)?noteBox.value.slice(sent.length).trimStart():noteBox.value;
     try{
       const saving=editing.send(sent).then(done=>{if(done?.current)noteState(null,rest());return done;});
-      noteSaving=saving.catch(()=>{});
+      noteSaving=saving.catch(()=>{}); // Reload waits for completion; the awaited saving promise below reports the error in this function’s catch.
       const done=await saving;
       if(done?.current){barStatus(done.kind==='updated'?'Note updated.':sentLine(await agentConnected()));}
     }catch(error){showError(error.message);}finally{focusBar();ghostState();}
