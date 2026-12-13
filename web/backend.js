@@ -104,7 +104,9 @@ export async function pickVideoFile(){
 }
 
 async function browserBackend(events){
-  const identity=createFileIdentityCache({onCheck:file=>{if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');}});
+  const checking=file=>{if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');};
+  const identity=createFileIdentityCache({load:id=>idbGet('verified-hash:'+id),save:(id,record)=>idbSet('verified-hash:'+id,record),onCheck:checking});
+  const checkChosen=async file=>{checking(file);return {file,fingerprint:await fileSha256(file)};};
   let state=(await idbGet('state'))||{videos:[],comments:[],appliedOps:[]};
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
   const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
@@ -135,7 +137,6 @@ async function browserBackend(events){
     // The hash a video was registered with is its first version's.
     const hash=[video.fingerprint,versionNumber(state.videos,video)===1?video.sha256:null].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
     if(hash){
-      if(file.size>256*1024*1024)events.onMediaNotice?.('Checking that this is the right file. A long video can take a minute.');
       return fingerprint===hash.toLowerCase();
     }
     if(video.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)!==video.fingerprint)return false;
@@ -148,13 +149,13 @@ async function browserBackend(events){
    * file under its new name. */
   async function openFile({id},file,handle,chosen=false){
     // The waiting comes first: another tab or the agent can replace the review state meanwhile.
-    const checked=handle?await identity.read(id,handle):{file,fingerprint:await fileSha256(file)};file=checked.file;
+    const checked=handle?await identity.read(id,handle):await checkChosen(file);file=checked.file;
     const fingerprint=checked.fingerprint,length=await measuredLength(file),asked=current(id);
-    // Reading a whole file takes a while, so only where there is more than one file it can be.
-    const match=await isFileOf(asked,file,fingerprint);
+    let match=await isFileOf(asked,file,fingerprint);
     const legacyChoice=chosen&&!asked.versionOf&&asked.fingerprint?.startsWith('sample-')&&match===false&&await sampledFingerprint(file)===asked.fingerprint;
     const legacyConfirmed=legacyChoice&&confirm('This looks like the video already reviewed here, but its old file record differs. Keep your notes with this file as the current version?');
     if(legacyChoice&&!legacyConfirmed)throw new DOMException('File association cancelled','AbortError');
+    if(legacyConfirmed)match=true;
     const canIdentify=legacyConfirmed||!asked.fingerprint&&asked.registrationUpdated||match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
     const manual=chosen&&!asked.versionOf&&!asked.announced&&!!asked.fingerprint&&!canIdentify;
     if(!asked.fingerprint&&asked.sha256&&!asked.announced&&!asked.registrationUpdated&&match===false)throw Error('That is another video. Choose the registered review file.');
@@ -191,6 +192,7 @@ async function browserBackend(events){
     if(v.fingerprint&&handle)try{
       if(await handle.queryPermission({mode:'read'})==='granted'){
         const {file,fingerprint}=await identity.read(v.id,handle),match=await isFileOf(v,file,fingerprint);
+        if(match===false&&v.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===v.fingerprint)return {newFile:null};
         if(match===true&&longer)return {newFile:true};
         return {newFile:match===null?null:!match,fingerprint,fileSize:file.size};
       }
@@ -291,7 +293,7 @@ async function browserBackend(events){
       }}catch{staleHandle=true;}}
       if(old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
       if(cached?.key===key&&cached.file instanceof Blob)return useFile(v.id,cached.file,false);
-      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');return openFile(v,await handle.getFile(),handle);}};
+      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');return openFile(v,await handle.getFile(),handle,true);}};
       return {needsFile:true,newRender:!!v.mediaRevision,fileName:v.fileName};
     },
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */
@@ -302,7 +304,7 @@ async function browserBackend(events){
     },
     async addVideo({file,handle,title,fps,durationMs}){
       const id=(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'video')+'-'+randomKey().slice(0,5).toLowerCase().replace(/[^a-z0-9]/g,'x');
-      const checked=handle?await identity.read(id,handle):{file,fingerprint:await fileSha256(file)};file=checked.file;
+      const checked=handle?await identity.read(id,handle):await checkChosen(file);file=checked.file;
       checkLength({durationMs,fps},await measuredLength(file));
       const v=checkVideo({id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:checked.fingerprint},state.videos);
       state.videos.push(v);const mediaRemembered=await rememberFile(v,file,handle);useFile(id,file,true);await save();return {...v,mediaRemembered};
