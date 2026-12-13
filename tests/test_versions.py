@@ -46,6 +46,17 @@ class Versions(unittest.TestCase):
     def places(self):
         return {c['id']: (c['videoId'], c['startMs']) for c in store.comments(self.data)}
 
+    def test_a_note_from_before_the_page_noticed_a_render_is_refused(self):
+        video = store.find_video(self.data, 'cut')
+        context = {'durationMs': video['durationMs'], 'fps': video['fps'],
+                   'keepRanges': video.get('keepRanges'), 'fileVersion': store.file_version(store.available_file(video))}
+        self.render(b'second render')
+        store.update_render(self.data, 'cut', 3000, [[30, 120]])
+        with self.assertRaisesRegex(ValueError, 'video changed'):
+            store.apply(self.data, {'action': 'add', 'videoId': 'cut', 'startMs': 1000,
+                                   'text': 'Old selected words', 'reviewContext': context})
+        self.assertEqual(store.comments(self.data), [])
+
     def test_each_render_keeps_the_version_before_it_with_its_own_file(self):
         self.render(b'second render')
         store.update_render(self.data, 'cut', 3000, [[30, 120]])

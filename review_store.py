@@ -383,6 +383,9 @@ def apply(directory,cmd):
             return c
         if action=='add':
             video=find_video(directory,cmd.get('videoId'))
+            if 'reviewContext' in cmd:
+                current={'durationMs':video['durationMs'],'fps':video['fps'],'keepRanges':video.get('keepRanges'),'fileVersion':file_version(available_file(video))}
+                if cmd['reviewContext']!=current:raise ValueError('The video changed. Select the words or moment again before sending this note.')
             start=whole_number(cmd.get('startMs'));end=cmd.get('endMs')
             if start is None or start<0 or start>video['durationMs']:raise ValueError(MESSAGES['timestampOutside'])
             if end is not None:

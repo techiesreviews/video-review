@@ -435,13 +435,13 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       if($('#barStatus').textContent===message&&sentLine(status)!==message)barStatus(sentLine(status));
     },
     mediaReady:waveform.mediaReady,
-    newRender(v){const draft=editing.noteId?'':noteBox.value;carriedNote=draft||carriedNote;noteBox.value='';return this.load(v,backendRef);},
-    async load(v,backend){
+    newRender(v){const draft=editing.noteId?'':noteBox.value;carriedNote=draft||carriedNote;noteBox.value='';return this.load(v,backendRef,{loudness:false});},
+    async load(v,backend,{loudness=true}={}){
       const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
       const token=++loadToken;if(v?.id!==videoId)carriedNote='';backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
       // A transcript import keeps the same bars. A server without ffmpeg must not erase their measurement.
-      if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
+      if(loudness&&backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
       try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);focusPending();}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },
