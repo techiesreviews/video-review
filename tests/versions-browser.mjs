@@ -111,6 +111,7 @@ try{
       assert.equal(await page.locator('#versionsBtn').isVisible(),false,'a stored video with one version looks as it did');
       const agent=agentFor(data);await agent.start();
       await rename(media,join(data,'edit-v1.wav'));await writeFile(media,second);
+      if(width>=700){await page.locator('#waveformToggle').click();await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');}
       const wave=page.locator('#waveformCanvas'),wide=width>=700,loudness=[];page.on('request',r=>{if(r.url().includes('/api/loudness/'))loudness.push(r.url());});
       if(wide){await page.locator('.transcript-word').nth(1).click();await page.locator('#transcriptNote').fill('half a thought');}
       await agent.tool('open_video',{videoId:'demo',...render});
@@ -120,7 +121,7 @@ try{
         for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
         await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
-        await page.locator('#buildWaveform').click();await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden);
+        await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');
         assert.equal(await wave.getAttribute('aria-valuemax'),'6');assert.equal(await wave.getAttribute('data-end-ms'),'6000');
       }
       await checkVersions(page,{width,name:'offline'});
@@ -171,7 +172,7 @@ try{
       await app.put('edit.wav',third);for(let i=0;i<2;i++)await app.op({action:'open-video',videoId:'demo',render});
       await version(page,3);await page.locator('#gateBtn').click();await length(page,6);
       if(await page.locator('#waveformToggle').getAttribute('aria-pressed')==='false')await page.locator('#waveformToggle').click();else if(await page.locator('#buildWaveform').isVisible())await page.locator('#buildWaveform').click();
-      await page.waitForFunction(()=>!document.querySelector('#buildWaveform').disabled);
+      await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');
       assert.equal(await page.locator('#waveformStatus').innerText(),'','The replacement waveform builds without a duration mismatch');
       assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'6000','A chosen replacement resets the waveform length');
       state=await app.state();assert.deepEqual(state.videos.map(v=>v.id),['demo','demo.v1','demo.v2'],'announcing a render again adds nothing');
