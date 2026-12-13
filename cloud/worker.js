@@ -26,7 +26,7 @@ export default {
     if(url.pathname==='/api/machine-token')return machineTokenHttp(request,env,url);
     if(url.pathname==='/api/local')return Response.json({local:false});
     if(url.pathname.startsWith('/api/'))return new Response('Not found',{status:404});
-    if(url.pathname==='/demo/shapes.mp4')return demoMedia(request,env.ASSETS);
+    if(['/demo/shapes.mp4','/demo/shapes-v1.mp4'].includes(url.pathname))return demoMedia(request,env.ASSETS);
     return env.ASSETS.fetch(request);
   }
 };

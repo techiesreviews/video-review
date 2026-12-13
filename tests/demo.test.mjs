@@ -48,7 +48,7 @@ test('words cut in the demo stay cut after a reload',async()=>{
 
 test('a demo kept by an older version, or one that cannot be read, starts fresh',async()=>{
   const storage=tab();await demoBackend(storage).apply(note);
-  const [key,kept]=[...storage.items][0],count=DEMO.comments.length;
+  const [key,kept]=[...storage.items][0],count=DEMO.comments.length+DEMO.olderComments.length;
   for(const value of [JSON.stringify({...JSON.parse(kept),seed:'older'}),'{broken','null','{}'])
     assert.equal(demoBackend(tab({[key]:value})).comments().length,count,value.slice(0,20));
 });
@@ -67,4 +67,20 @@ test('the demo has a removed original passage ready for a restore request',async
   const backend=demoBackend(tab()),[video]=backend.videos(),transcript=await backend.transcript(video);
   const omitted=originalOmissions(transcript,video).flatMap(group=>group.words);
   assert.equal(omitted.map(word=>word.text).join(' '),'This sentence was removed.');
+});
+
+test('the demo has two playable versions and searches the video only once',async()=>{
+  const {versionsOf}=await import('../web/review-core.js');
+  const backend=demoBackend(tab()),versions=versionsOf(backend.videos(),DEMO.video.id);
+  assert.deepEqual(versions.map(v=>v.durationMs),[20000,18000]);
+  assert.equal((await backend.searchVideos('Moving shapes')).length,1);
+  const old=versions[1],media=await backend.media(old);
+  assert.equal(media.url,'/demo/shapes-v1.mp4');
+  assert.equal(readFileSync(new URL('../web'+media.url,import.meta.url)).subarray(4,8).toString(),'ftyp');
+  assert.ok(backend.comments().some(c=>c.videoId===old.id&&c.status==='done'));
+});
+test('demo transcript refresh identity ignores preview cuts',async()=>{
+  const backend=demoBackend(tab()),video=backend.videos()[0],transcript=await backend.transcript(video),before=backend.wordsVersion(video),word=transcript.words[0];
+  await backend.saveTranscript(video,{...transcript,draftEdits:[{id:'demo-cut',kind:'words',startMs:word.startMs,endMs:word.endMs,wordIds:[word.id],quote:word.text}]},{editsOnly:true});
+  assert.equal(backend.wordsVersion(video),before);
 });

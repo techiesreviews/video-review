@@ -170,7 +170,8 @@ try{
       let state=await app.state();assert.deepEqual([on(state,'demo'),on(state,'demo.v1')],[['open-late'],['done-early']]);
       await app.put('edit.wav',third);for(let i=0;i<2;i++)await app.op({action:'open-video',videoId:'demo',render});
       await version(page,3);await page.locator('#gateBtn').click();await length(page,6);
-      await page.locator('#buildWaveform').click();await page.waitForFunction(()=>!document.querySelector('#buildWaveform').disabled);
+      if(await page.locator('#waveformToggle').getAttribute('aria-pressed')==='false')await page.locator('#waveformToggle').click();else if(await page.locator('#buildWaveform').isVisible())await page.locator('#buildWaveform').click();
+      await page.waitForFunction(()=>!document.querySelector('#buildWaveform').disabled);
       assert.equal(await page.locator('#waveformStatus').innerText(),'','The replacement waveform builds without a duration mismatch');
       assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'6000','A chosen replacement resets the waveform length');
       state=await app.state();assert.deepEqual(state.videos.map(v=>v.id),['demo','demo.v1','demo.v2'],'announcing a render again adds nothing');
