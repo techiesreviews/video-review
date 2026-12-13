@@ -9,6 +9,7 @@ Two rules, for every program (the web server, the MCP server, the take intake an
   write_text(path, text): a temporary file with its own name in the same folder, then a rename into place. A reader
       sees the old file or the new one, never half of it; a failed save leaves the old file and no temporary file;
       and on Windows a rename that a reader blocks for a moment is tried again.
+  write_json_together(changes): the same save for JSON files that belong together: all of them change, or none.
   write_new_text(path, text): the same save for an output that must never replace a file already there, under
       the file's lock.
 
@@ -100,16 +101,24 @@ def lock_for(path):
     return path.with_name(path.name + '.lock')
 
 
+def _temporary(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.with_name(f'{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp')
+
+
+def _write_temporary(temporary, text):
+    with open(temporary, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def write_text(path, text):
     """Save a whole text file safely (see the module notes)."""
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f'{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp')
+    temporary = _temporary(path)
     try:
-        with open(temporary, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
+        _write_temporary(temporary, text)
         retry_on_windows(lambda: os.replace(temporary, path))
     except BaseException:
         temporary.unlink(missing_ok=True)
@@ -128,6 +137,31 @@ def write_new_text(path, text):
 
 def write_json(path, data):
     write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def write_json_together(changes):
+    """Save JSON files that belong together, given as (path, data) in order. Every new text is on disk before the first
+    file changes, and when a later file cannot be replaced the earlier ones get their old text back. A program that
+    stops halfway leaves the earlier files new, so the one the others refer to goes first."""
+    ready = []
+    old = []
+    try:
+        for path, data in changes:
+            path = Path(path)
+            temporary = _temporary(path)
+            ready.append((temporary, path))
+            _write_temporary(temporary, json.dumps(data, indent=2, ensure_ascii=False))
+        for temporary, path in ready:
+            before = read_text(path) if path.exists() else None
+            retry_on_windows(lambda: os.replace(temporary, path))
+            old.append((path, before))
+    except BaseException:
+        for path, before in reversed(old):
+            path.unlink(missing_ok=True) if before is None else write_text(path, before)
+        raise
+    finally:
+        for temporary, _ in ready:
+            temporary.unlink(missing_ok=True)
 
 
 def read_text(path):

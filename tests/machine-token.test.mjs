@@ -30,7 +30,7 @@ function setup({adminKey=ADMIN,sessionHash=SESSION}={}){
   async function read(response){const text=await response.text();bodies.push(text);let json=null;try{json=JSON.parse(text);}catch{} // Safe to drop: a plain-text answer keeps json null and the test checks text.
     return {status:response.status,json,text,headers:response.headers};}
   return {
-    stored,tab,env,
+    stored,tab,env,session,
     async mint(key=ADMIN,body={session:SESSION},init={}){
       const headers={'Content-Type':'application/json',...(key===null?{}:{Authorization:`Bearer ${key}`}),...init.headers};
       const out=await read(await worker.fetch(new Request(`${ORIGIN}/api/machine-token`,{method:init.method||'POST',headers,body:init.method==='GET'?undefined:(init.raw??JSON.stringify(body))}),env));
@@ -46,6 +46,45 @@ function setup({adminKey=ADMIN,sessionHash=SESSION}={}){
     async shareContext(state){await send({type:'context',state});},
   };
 }
+test('hosted agent can read, add and replace labels through the reviewer tab',async()=>{
+  const {session,connect,mcp,shareContext}=setup(),token=await connect();
+  const tools=(await mcp(token)).json.result.tools;
+  for(const name of ['add_comment','set_comment_labels']){
+    assert.deepEqual(tools.find(t=>t.name===name).inputSchema.properties.labels.items.enum,['Edit','Graphics','Important','Music','SFX']);
+  }
+  const state={videos:[{id:'v',fps:30,durationMs:1000}],comments:[]};
+  const {applyChange}=await import('../web/review-core.js');
+  session.enqueue=async cmd=>applyChange(state,cmd);
+  await shareContext(state);
+  const added=await session.callTool('add_comment',{videoId:'v',start:500,text:'Mix',labels:['Music','SFX']});
+  assert.deepEqual(added.labels,['Music','SFX']);
+  await shareContext(state);
+  const commentId=added.id;
+  await session.callTool('set_comment_labels',{commentId,labels:['Important']});
+  await shareContext(state);
+  assert.deepEqual((await session.callTool('get_comment',{commentId})).comment.labels,['Important']);
+  await assert.rejects(session.callTool('set_comment_labels',{commentId,labels:null}));
+});
+
+test('a label change by the reviewer reaches a watching agent once; a label change by an agent never does',async()=>{
+  const {session,connect,shareContext}=setup();await connect();
+  const {applyChange}=await import('../web/review-core.js');
+  const state={videos:[{id:'v',label:'Cut',fps:30,durationMs:1000}],comments:[]};
+  const wait=async()=>{await shareContext(state);return (await session.callTool('wait_for_comments',{waitSeconds:0})).comments;};
+  const mine=applyChange(state,{action:'add',videoId:'v',startMs:100,text:'Mix',author:'you'},'2026-01-01T00:00:00.000Z');
+  const agents=applyChange(state,{action:'add',videoId:'v',startMs:200,text:'Cut here?',author:'ai'},'2026-01-01T00:00:00.000Z');
+  assert.deepEqual((await wait()).map(c=>c.id),[mine.id]);
+  let hour=1;
+  for(const c of [mine,agents]){
+    applyChange(state,{action:'update',id:c.id,labels:['Music'],author:'you'},`2026-01-01T0${hour++}:00:00.000Z`);
+    assert.deepEqual((await wait()).map(x=>[x.id,x.labels]),[[c.id,['Music']]]);
+    assert.deepEqual(await wait(),[],'The same change is sent once');
+  }
+  session.enqueue=async cmd=>applyChange(state,cmd,'2026-01-01T09:00:00.000Z');
+  await session.callTool('set_comment_labels',{commentId:mine.id,labels:['SFX']});
+  assert.deepEqual(await wait(),[],'The agent does not hear its own change');
+});
+
 const initialize=name=>({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',clientInfo:{name}}});
 
 test('a mint with the right admin key gives a machine token that works on /mcp',async()=>{

@@ -143,6 +143,47 @@ class ReviewServerTests:
             replies=json.load(r)['comments'][-1]['replies']
         assert [(x['author'],x['text']) for x in replies]==[('you','Keep the breath')]
 
+    def test_label_changes_in_the_browser_are_always_from_the_reviewer(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        note={'action':'add','videoId':'example-v1','startMs':3000,'endMs':None,'text':'Labels'}
+        with self.request('/api/comments',note,headers) as r:
+            saved=json.load(r)['comments'][-1]
+        with self.request('/api/comments',{'action':'update','id':saved['id'],'labels':['Music'],'author':'ai'},headers) as r:
+            changed=json.load(r)['comments'][-1]
+        assert changed['labels']==['Music'] and changed['labelsEditedAt']==changed['updatedAt']
+
+    def test_undo_brings_a_comment_back_with_a_reply_the_page_had_not_seen(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        added=server.store.apply(self.data,{'action':'add','videoId':'example-v1','startMs':1000,'text':'Mix','author':'ai','labels':['Music']})[1]
+        # The page last refreshed here; the agent answers just before the reviewer presses Delete.
+        server.store.apply(self.data,{'action':'reply','id':added['id'],'text':'Fixed','author':'ai','status':'done'})
+        saved=server.store.comments(self.data)[-1]
+        with self.request('/api/comments',{'action':'delete','id':added['id']},headers) as r:
+            answer=json.load(r)
+            assert list(answer)==['comments'] and all(c['id']!=added['id'] for c in answer['comments'])
+        with self.request('/api/comments',{'action':'restore','id':added['id']},headers) as r:
+            answer=json.load(r)
+            assert list(answer)==['comments'] and answer['comments'][-1]==saved
+        assert (saved['author'],saved['status'],saved['replies'][0]['text'])==('ai','done','Fixed')
+        server.store.apply(self.data,{'action':'delete','id':added['id']})
+
+    def test_a_deleted_comment_shows_nowhere_in_the_page(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        added=server.store.apply(self.data,{'action':'add','videoId':'example-v1','startMs':1000,'text':'Gone for good'})[1]
+        with self.request('/api/comments',{'action':'delete','id':added['id']},headers) as r:
+            assert b'Gone for good' not in r.read()
+        with self.request('/api/comments') as r:
+            assert b'Gone for good' not in r.read()
+
+    def test_the_browser_cannot_restore_a_comment_that_was_never_deleted(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        before=server.store.comments(self.data)
+        comment={'id':'made-up','videoId':'example-v1','startMs':1000,'endMs':None,'text':'Mix','author':'ai'}
+        try:self.request('/api/comments',{'action':'restore','id':'made-up','comment':comment},headers)
+        except HTTPError as error:assert error.code==400 and json.load(error)['error']==server.store.MESSAGES['restoreComment']
+        else:raise AssertionError('The server restored a comment that was never deleted')
+        assert server.store.comments(self.data)==before
+
     def test_page_reports_what_the_reviewer_is_watching(self):
         headers={'Content-Type':'application/json','Origin':self.origin}
         with self.request('/api/view',{'videoId':'example-v1','playheadMs':1234.4},headers) as r:
@@ -161,6 +202,16 @@ class ReviewServerTests:
         try:self.request('/api/comments',{**note,'editRequest':{'type':'change','wordIds':'W1'}},headers)
         except HTTPError as error:assert error.code==400
         else:raise AssertionError('A malformed change request was accepted')
+
+    def test_large_change_request_preserves_every_word_id_and_unicode_quote(self):
+        ids=[f'word-{i:04d}-'+'x'*26 for i in range(1700)]
+        quote='Привет '*400
+        note={'action':'add','videoId':'example-v1','startMs':1000,'endMs':2000,'text':'Long selection','editRequest':{'type':'change','quote':quote,'firstWordId':ids[0],'lastWordId':ids[-1],'wordIds':ids}}
+        assert len(json.dumps(note).encode())>65536
+        with self.request('/api/comments',note,{'Content-Type':'application/json','Origin':self.origin}) as response:
+            saved=json.load(response)['comments'][-1]
+        assert saved['editRequest']['wordIds']==ids
+        assert saved['editRequest']['quote']==quote
 
     def test_invalid_range_is_rejected(self):
         note={'action':'add','videoId':'example-v1','startMs':2000,'endMs':1000,'text':'Example','createdAt':'now'}
@@ -211,6 +262,13 @@ class ReviewServerTests:
                 assert kind==('application/json' if name.endswith('.json') else 'text/javascript'),(name,kind)
                 assert r.read()==(web/name).read_bytes(),name
 
+    def test_the_demo_video_is_served_in_parts(self):
+        # The browser asks for the demo video in parts, as it does for a reviewer's own video.
+        movie=(Path(server.__file__).resolve().parent/'web'/'demo'/'shapes.mp4').read_bytes()
+        with self.request('/demo/shapes.mp4',headers={'Range':'bytes=100-199'}) as r:
+            assert (r.status,r.headers['Content-Type'])==(206,'video/mp4')
+            assert r.headers['Content-Range']==f'bytes 100-199/{len(movie)}'
+            assert r.read()==movie[100:200]
 
     def raw_request(self,host,path='/api/videos',method='GET',headers=None):
         connection=http.client.HTTPConnection('127.0.0.1',self.httpd.server_port,timeout=3)

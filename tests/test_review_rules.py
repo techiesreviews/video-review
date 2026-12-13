@@ -64,7 +64,7 @@ class DataFolder:
         self.path = store.data_dir(self.temp.name)
         missing = str(Path(self.temp.name) / 'not-rendered-yet.mp4')
         store.write(self.path / 'manifest.json', [{**video, 'path': missing} for video in state['videos']])
-        store.write(self.path / 'comments.json', {'comments': state['comments']})
+        store.write(self.path / 'comments.json', {key: state[key] for key in ('comments', 'deleted') if key in state})
         self.clock = mock.patch.object(store, 'now', return_value=TABLE['now'])
         self.clock.start()
 
@@ -73,6 +73,9 @@ class DataFolder:
 
     def comments(self):
         return store.comments(self.path)
+
+    def deleted(self):
+        return store.read(self.path / 'comments.json', {}).get('deleted', [])
 
     def close(self):
         self.clock.stop()
@@ -101,7 +104,7 @@ def run_local(case):
             answer = {'returns': calls[call]()}
         except ValueError as error:  # a refused change: the saved state shows what it left behind
             answer = {'error': error}
-        return {**answer, 'comments': folder.comments(), 'videos': folder.videos()}
+        return {**answer, 'comments': folder.comments(), 'deleted': folder.deleted(), 'videos': folder.videos()}
     finally:
         folder.close()
 
@@ -117,7 +120,7 @@ class TheLocalAppFollowsTheTable(unittest.TestCase):
                     answer = {'error': error}
                 if 'error' in case or 'error' in answer:
                     self.assertEqual(str(answer.get('error')), RULES['messages'].get(case.get('error')))
-                for key in ('returns', 'comments', 'videos'):
+                for key in ('returns', 'comments', 'deleted', 'videos'):
                     if key in case:
                         self.assertEqual(plain(answer[key]), expand(case[key]), key)
 

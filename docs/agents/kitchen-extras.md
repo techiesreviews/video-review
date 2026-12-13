@@ -18,7 +18,7 @@ file wins.
 - **Checks:** `checks.test` runs `scripts/agents/run-tests.sh`: the Python tests (`unittest discover -s
   tests`, plus `tests/test_server.py` and `tests/test_mcp_server.py`, which are plain scripts discovery
   does not collect) and the Node tests (`tests/*.test.mjs`), with no installs. GitHub runs the same
-  script (`.github/workflows/checks.yml`: Node 24, no secrets, no deploy) on every pull request and on
+  script (`.github/workflows/checks.yml`, unit job, Node 24, no secrets) on every pull request and on
   every push to `dev`; `kit pr` also runs them here for a code change, then lands after the review. A
   CSS-only change gets a review but no tests. A docs-only change (`paths.docs`) gets neither, as in every
   project.
@@ -37,7 +37,7 @@ file wins.
 
 ## After a merge
 
-- No preview deploys.
+- A passing push to `dev` updates [Video Review preview](../preview.md).
 - **Keep LexTop current.** Lex records and edits on LexTop (Windows), whose checkout `D:\Projects\video-review`
   stays on `dev`. T3 pulls it by itself (the LexTop project has auto pull on). After a change lands on `dev`
   that Lex will use there, a lead checks on LexTop (T3 environment `LexTop`) that the landed commit is there:
@@ -50,4 +50,4 @@ file wins.
 
 ## Release
 
-- No release command is set up in the kit. Going live (`main`, the hosted site) needs Lex's say-so.
+- Going live needs Lex's say-so. Follow the [manual release and rollback steps](../preview.md).

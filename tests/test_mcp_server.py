@@ -45,6 +45,21 @@ class McpServerTests:
     def test_running_server_marks_the_agent_as_attached(self):
         assert store.agent_connected(self.data),'the heartbeat is written as soon as the server starts'
 
+    def test_label_tools(self):
+        tools={t['name']:t['inputSchema'] for t in self.rpc('tools/list')['result']['tools']}
+        for name in ['add_comment','set_comment_labels']:
+            assert tools[name]['properties']['labels']['items']['enum']==['Edit','Graphics','Important','Music','SFX']
+        legacy,_=self.tool('get_comment',commentId='c1')
+        assert legacy['comment']['labels']==[]
+        added,_=self.tool('add_comment',videoId='example-v1',start=500,text='Mix',labels=['Music','SFX'])
+        cid=added['comment']['id']
+        assert added['comment']['labels']==['Music','SFX']
+        self.tool('set_comment_labels',commentId=cid,labels=['Graphics'])
+        _,error=self.tool('set_comment_labels',commentId=cid,labels=['Invalid'])
+        assert error and self.comments_on_disk()[cid]['labels']==['Graphics']
+        cleared,_=self.tool('set_comment_labels',commentId=cid,labels=[])
+        assert cleared['comment']['labels']==[]
+
     def test_lists_tools(self):
         names={t['name'] for t in self.rpc('tools/list')['result']['tools']}
         assert {'list_comments','reply_to_comment','resolve_comment','add_comment','register_video'}<=names
@@ -65,6 +80,14 @@ class McpServerTests:
         assert comment['start']=='00:00:25.000' and comment['startFrame']==750
         assert comment['sourceSpans']==[{'sourceFrame':1050,'sourceMs':35000}]
         assert result['versions'][0]['video']['path']==str(self.media)
+
+    def test_a_deleted_comment_never_reaches_the_agent(self):
+        added=store.apply(self.data,{'action':'add','videoId':'example-v1','startMs':1000,'text':'Gone for good'})[1]
+        store.apply(self.data,{'action':'delete','id':added['id']})
+        listed,_=self.tool('list_comments',videoId='example-v1')
+        assert 'Gone for good' not in json.dumps(listed)
+        _,error=self.tool('get_comment',commentId=added['id'])
+        assert error
 
     def test_reply_and_resolve_are_saved_as_ai(self):
         self.tool('reply_to_comment',commentId='c1',text='Cut the whole pause or keep a breath?')
@@ -114,6 +137,29 @@ class McpServerTests:
             message,error=self.tool('open_video',videoId='example-v1',keepRanges=[[5,2]])
             assert error and 'keepRanges' in message
         finally:manifest.write_text(original)
+
+    def test_a_new_file_becomes_the_next_version_for_the_agent(self):
+        kept={name:(self.data/name).read_bytes() for name in ('manifest.json','comments.json')};reviewed=self.media.read_bytes()
+        moved=self.data/'moved';moved.mkdir();old=moved/'reviewed.mp4'
+        manifest=json.loads(kept['manifest.json']);manifest[0]['fingerprint']=store.fingerprint(self.media)
+        (self.data/'manifest.json').write_text(json.dumps(manifest))
+        try:
+            self.media.rename(old);self.media.write_bytes(b'the next render')
+            shown,error=self.tool('open_video',videoId='example-v1',durationMs=20000,keepRanges=[[0,600]],previousPath=str(old));assert not error,shown
+            listed,_=self.tool('list_videos');video=next(v for v in listed['videos'] if v['id']=='example-v1')
+            assert (video['version'],video['path'],video['comments']['open'])==(2,str(self.media),1)
+            assert 'versionOf' not in video
+            [older]=video['olderVersions']
+            assert (older['version'],older['versionOf'],older['path'],older['durationMs'],older['comments']['open'])==(1,'example-v1',str(old),60000,0)
+            assert older['id'] not in [v['id'] for v in listed['videos']]
+            comments,_=self.tool('list_comments',videoId='example-v1')
+            assert [c['id'] for c in comments['versions'][0]['comments']]==['c1']
+            message,error=self.tool('open_video',videoId=older['id'],durationMs=10000)
+            assert error and 'older version' in message
+            shown,error=self.tool('open_video',videoId=older['id']);assert not error,shown
+        finally:
+            self.media.write_bytes(reviewed);old.unlink(missing_ok=True);moved.rmdir()
+            for name,content in kept.items():(self.data/name).write_bytes(content)
 
     def test_new_cut_can_be_registered_once(self):
         result,_=self.tool('register_video',id='example-v2',title='Example',label='v2',path=str(self.media),fps=30,durationMs=60000)

@@ -17,9 +17,13 @@
    transcript, struck through. This changes preview playback, not the original video file or a Resolve timeline.
 6. Connect an editing agent using the private connection prompt. Keep the tab open. The agent can read comments,
    request the transcript, and apply approved changes to its local editable project. Export the cut list when needed.
-7. For a replacement render, keep the same review entry and file name. Render to a temporary name, preserve
-   the old review copy under a backup name, and only then rename the completed render into place. The agent
-   announces actual duration and source ranges with `open_video`. It resolves notes only after checking the fix.
+7. For a replacement render, keep the same review entry and file name. Render to a temporary name and check the
+   fixes in it. Mark the fixed notes done, so they stay with the version they were made on. Rename the old review
+   copy and leave it in its folder, then rename the completed render into place. The agent announces actual
+   duration and source ranges with `open_video`. The render is now the newest version and takes the open notes along.
+   The words and preview cuts stay with the older version, so the agent sends the transcript of the new cut after it.
+8. The **Version** button lists the versions of the video, newest first. Open an older one to look back; the top row
+   returns to the newest. The online app may ask for an older version's file once. No version is uploaded.
 
 The hosted app remembers the selected video and agent connection on refresh. A changed render invalidates
 the old browser copy. If the browser cannot reopen the file, choose the new copy in the waiting entry.
@@ -40,24 +44,30 @@ tokens, footage, transcripts or private review backups.
 
 ## Listen and edit through the words
 
-The app starts with the picture hidden, larger transcript text, and playback controls pinned below the words.
-Use **Show video** to bring the picture back. The view is remembered after refresh. **Follow playback** keeps
+The screen has four panels: Video, Timeline, Text and Comments. Drag a panel by its name to move it: the middle of
+another panel makes tabs, an edge puts it beside, and a preview shows where it lands. Drag the line between two panels
+to resize them. The x on a panel hides it, and the **Panels** menu brings it back where it was. **Reset layout** returns
+to the first layout, with the comments as a side panel. The browser remembers the layout after a refresh.
+
+To work by ear, hide the Video panel: the words get its room and grow with it. **Follow playback** keeps
 the current word or long-pause marker vertically centred; switch it off to browse freely. Selecting words
 pauses playback. The **Pauses ≥** setting chooses which approximate word-timing gaps to show; a shorter gap, or the stretch before the first word or after the last, still shows while it holds a cut with no words, so that cut can be selected and restored. A cut with no words
 inside a word (the waveform handles moved there) marks the pause on the nearer side of that word as cut, and
 selecting that pause restores it.
 
-When **Waveform** is enabled, it replaces the ordinary seek bar in the bottom playback controls. With no
-selection it spans the whole video; selecting a passage opens a close-up and a small full-video overview.
-Click the overview to jump elsewhere. Turning Waveform off brings the ordinary seek bar back. Comment
-markers remain available on the active playback surface.
+The Timeline panel starts with the seek bar and comment markers. You can cut words right away.
+Turn on **Waveform** to replace the bar with a picture of the sound. The browser remembers your choice
+and builds the waveform for each video you open while it’s on. If a build fails, press **Retry**.
+
+Selecting a passage opens a close-up and a small overview of the whole video. Click the overview to jump
+elsewhere. Comment markers stay on the full timeline in either view.
 
 Hold **Ctrl** and scroll over the waveform to zoom in or out around the playhead. Scrolling up zooms in;
 scrolling down zooms out. This changes only the view, never the cut or playback position. **View → Fit video**
 returns to the full recording. The overview stays available while zoomed in.
 
-1. Press **Build waveform** to decode the loaded video's audio locally in the browser. No upload, paid service,
-   or new transcription is involved. An MP4 or MOV with AAC sound, of any size, is read about 20 seconds at a time:
+1. Turn on **Waveform**. The browser reads the audio on your computer without uploading the video.
+   For an MP4 or MOV with AAC sound, it reads about 20 seconds at a time. As it reads,
    the waveform fills in from left to right, and the part already shown works as below while the rest comes in.
    Other files, and an MP4 or MOV the browser cannot read that way, are decoded whole, up to 512 MB; use an MP4
    review copy if the browser cannot decode the original format or the file is larger.
@@ -86,7 +96,7 @@ not touched. These controls let you hear and feel the result first.
   It works from the keyboard (Space or Enter) and takes effect while playing. **Play whole cut** switches it on.
   **Hear cut** always skips the range you are trying. The words you removed stay struck through in the transcript
   either way.
-- The timecodes, seek bar, comment times and pins all use the review file's own clock, which is not the
+- The timecodes, seek bar, comment times and markers all use the review file's own clock, which is not the
   original recording's. Comments are always saved in that time.
 - With Web Audio available, every join is faded for 15 ms out and back in, like the native audio fades in the
   Resolve cut. It applies to
@@ -103,7 +113,7 @@ a lot. The measurements are in [`docs/agents/evidence/browser-cut-preview.md`](a
 ## Ask the agent to change something
 
 Select words or a pause, choose **Ask agent**, write what should change, and choose **Send to agent**. For a single
-moment or a range with no words selected, write in the comment box and choose **Ask agent** instead of Comment.
+moment or a range with no words selected, write in the comment box, open the time chip and choose **Ask agent**.
 The request appears in the comment list marked **For agent**, with its quote and frames. You can edit, reply to or
 delete it like any comment. Nothing changes until your connected agent acts on it.
 
@@ -140,18 +150,19 @@ deleted); other cuts remain. Playback and the exported cut list still skip the d
 Drag across words, or click one and Shift+click another, to select whole words; the selection shows as one band in the
 transcript and one on the waveform. The playing word has a soft ground with an underline instead, so it never looks
 selected; inside a selection it shows as a white underline. **Delete** makes one cut, and takes in any deleted words
-next to or inside it. The cut's edges come from the sound itself: the real pause around the words (or the quietest
-moment, when words run together), keeping the longer of the two pauses, on whole video frames. The local server
-measures each video's loudness once and keeps it; online, the decoded waveform supplies it once **Build waveform** has
-run (until then, cuts follow the transcript's word times; a Delete just after the build waits a moment for the
-measurement). Read 20 seconds at a time, it decodes at the same 16 kHz the server measures at, whatever the length, so
+next to or inside it. The local server measures each video's loudness even with **Waveform** off. Online, cuts
+follow the transcript's word times until the waveform supplies that measurement. Turning off a finished waveform
+keeps the measurement for that video in this tab. Once the sound is available, new cuts use the pauses around
+the words, or the quietest moment when words run together. The edges fall on whole frames and keep the longer pause.
+
+The browser reads 20-second stretches at the same 16 kHz the server uses, whatever the length of the video, so
 a word's last soft sound ("s", "f", "th") is kept the same way; the tab holds one stretch of sound at a time, and reads
 it from the file in pieces of 4 MB at most (the file's index is read once, whole, before the sound). While the waveform
 is still filling in, a cut whose pause lies in the part already shown (with about 2 seconds to spare) uses the sound,
 and one further on follows the word times. What counts as a pause there is judged on the part already shown, which
-settles within the first seconds of speech. A build that stops before its end (the file can no longer be read, or
-another video is opened) takes its bars and its loudness with it: cuts follow the word times again until **Build
-waveform** has run. The cut shown for a selection keeps up as the loudness comes in or goes, so **Delete** saves the
+settles within the first seconds of speech. Turning off a waveform mid-build, switching files or losing access to the file
+discards the partial measurement. Without another measurement, cuts follow the word times again.
+The cut shown for a selection keeps up as the loudness comes in or goes, so **Delete** saves the
 cut that is shown; times you set yourself stay as they are, and so does a time you are typing. A file decoded whole
 decodes at 16 kHz up to 30 minutes and at 8 kHz beyond, as before, so the tab holds no more audio than it did for an
 hour: online, its cut edges can clip a word's last soft sound. With the server's loudness in, the waveform decodes at

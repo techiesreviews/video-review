@@ -57,6 +57,13 @@ try{
       window.WebSocket=class {readyState=0;};
     },failure);
     await page.goto(base);await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
+    // Watch from before the first play, so a slow sound check cannot miss the jump at 1 s.
+    await page.evaluate(()=>{
+      window.__seeks=[];window.__times=[];
+      const video=document.querySelector('video');
+      video.addEventListener('seeking',()=>window.__seeks.push(video.currentTime));
+      video.addEventListener('timeupdate',()=>window.__times.push(video.currentTime));
+    });
     await page.locator('#play').click();
     await page.waitForFunction(()=>document.querySelector('video').currentTime>.1);
     if(failure==='available')assert.equal(await page.locator('#cutsSwitch').innerText(),'Cuts on');
@@ -76,7 +83,15 @@ try{
         context.createMediaStreamSource(video.captureStream()).connect(analyser);await context.resume();
       }
       await new Promise(resolve=>setTimeout(resolve,150));
-      const pcm=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(pcm);
+      // The app's own output is measured once, as it is. The browser's recorder (context) can drop in a stretch of
+      // silence (1024 samples) as it starts, which is not the app's sound: there, and for at most 500 ms, measure
+      // the first full window without a stretch of zeros.
+      const pcm=new Float32Array(analyser.fftSize),silentStretch=()=>{let run=0;return pcm.some(value=>(run=value===0?run+1:0)>=64);};
+      for(const until=performance.now()+(context?500:0);;){
+        analyser.getFloatTimeDomainData(pcm);
+        if(!silentStretch()||performance.now()>=until)break;
+        await new Promise(resolve=>setTimeout(resolve,20));
+      }
       const rms=Math.sqrt(pcm.reduce((sum,value)=>sum+value*value,0)/pcm.length);
       await context?.close();return {rms,paused:video.paused,muted:video.muted,volume:video.volume};
     });
@@ -88,12 +103,6 @@ try{
     if(failure==='available')assert.equal(await page.locator('#cutsSwitch').innerText(),'Cuts on');
     else assert.match(await page.locator('#cutsSwitch').innerText(),/Fades unavailable/);
     if(failure==='missing'&&width===1440){
-      await page.evaluate(()=>{
-        window.__seeks=[];window.__times=[];
-        const video=document.querySelector('video');
-        video.addEventListener('seeking',()=>window.__seeks.push(video.currentTime));
-        video.addEventListener('timeupdate',()=>window.__times.push(video.currentTime));
-      });
       await page.waitForFunction(()=>document.querySelector('video').currentTime>4.2,{},{timeout:7000});
       const seeks=await page.evaluate(()=>window.__seeks);
       for(const end of [2,4])assert.ok(seeks.some(time=>time>=end&&time<end+.1),`Cuts on still skips to ${end}s without fades`);

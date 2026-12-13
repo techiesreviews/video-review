@@ -86,8 +86,9 @@ export function broughtBackLine({noteResolved=false,selectedAgain=false}={}){
   return 'Brought back.'+(noteResolved?' Its note is under Resolved.':'')+(selectedAgain?' Backspace deletes it again.':'');
 }
 
-/** The one plain line shown after a request is saved. */
+/** The one plain line shown after a request is saved. agentConnected: true, false, null when unknown, or 'demo'. */
 export function sentLine(agentConnected){
+  if(agentConnected==='demo')return 'Your note is saved in this demo.';
   if(agentConnected==null)return 'Agent status unavailable: your note is saved.';
   return agentConnected?'Sent to your agent. It shows in the comment list.':'No agent connected: your note is saved and waits for it.';
 }
@@ -112,12 +113,23 @@ export function barSpot({first,last,w,h,top,vw,vh,line=0}){
   else y=vh-last.bottom>=first.top-top?high:low;
   return {x:Math.max(EDGE,Math.min(from.left-4,vw-w-EDGE)),y:clamp(y,low,high)};
 }
-/** barSpot inside the words area (which ends at end); when that would put the bar on the selected words, as in a short
- *  transcript on a phone, the bar may reach down to the end of what is seen (seenEnd) instead. */
-export function barSpotOffWords({end,seenEnd,...place}){
-  const spot=barSpot({...place,vh:end});
-  if(seenEnd<=end||spot.y>=place.last.bottom||spot.y+place.h<=place.first.top)return spot;
-  return barSpot({...place,vh:seenEnd});
+/** barSpot inside the words area (which ends at end). In a low Text panel that can put the bar on the selected words: then it
+ *  goes right above them, over the search row, as long as it stays in the panel (which starts at panelTop); else it may reach
+ *  down to the end of what is seen (seenEnd). Up comes first, because Undo cut is below the words. With the selected words
+ *  scrolled out of a panel that has room for few lines, it waits over the search row, so the words in view can be used.
+ *  What is seen (seenTop to seenEnd) always wins: a phone keyboard over the Text panel pushes the bar up above the panel. */
+export function barSpotOffWords({seenTop=0,...place}){
+  const spot=besideWords(place),{first,top,h,seenEnd}=place,lowest=seenEnd-EDGE-h;
+  if(spot.y<=lowest)return spot;
+  return {...spot,y:Math.max(seenTop,first.top>=top?Math.min(lowest,first.top-GAP-h):lowest)};
+}
+function besideWords({end,seenEnd,panelTop=Infinity,...place}){
+  const spot=barSpot({...place,vh:end}),above=place.first.top-GAP-place.h;
+  const {first,last,top,h,line=0}=place,away=last.bottom<=top||first.top>=end,overTools=top-GAP-h;
+  if(away&&end-top<h+3*line&&overTools>=panelTop)return {...spot,y:overTools};
+  if(spot.y>=place.last.bottom||spot.y+place.h<=place.first.top)return spot;
+  if(above>=panelTop)return {...barSpot({...place,last:place.first,vh:end}),y:above};
+  return seenEnd>end?barSpot({...place,vh:seenEnd}):spot;
 }
 
 /* Deleted words stay in the transcript, marked, so the original text is always there to read. */

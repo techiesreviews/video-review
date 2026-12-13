@@ -1,5 +1,6 @@
 import {audioPeaks,peakMeter,waveformWindow,zoomWaveformWindow,adjustBoundary} from './waveform-core.js';
 import {clock} from './time-format.js';
+import {pageStorage} from './demo.js';
 import {removedRanges} from './cut-core.js';
 import {decodeRate,stretchRate,envelopeFromSamples,loudnessMeter,nextTask} from './cut-boundary.js';
 import {readIndex,soundTrack,stretches,adtsFile,placement,NotReadable} from './mp4-audio.js';
@@ -14,7 +15,9 @@ const WHOLE_LIMIT=512*1024*1024;
 export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=()=>{},onLoudnessLost=()=>{},needsLoudness=()=>false}){
   const panel=$('#waveformPanel'),canvas=$('#waveformCanvas'),wrap=$('#waveformWrap'),ctx=canvas.getContext('2d'),overview=$('#waveformOverview'),overviewWrap=$('#waveformOverviewWrap'),overviewCtx=overview.getContext('2d');
   let duration=0,fps=30,range=null,removed=[],peaks=null,peakMax=1,bucketMs=8,readyMs=Infinity,at=0,generation=0,loading=false,source=null,request=null,drag=null,view={startMs:0,endMs:1},spanMs=4000;
-  let visible=true;try{visible=localStorage.getItem('techies-review-waveform')!=='false';}catch{}
+  // Showing the old panel never opted anyone into decoding every video.
+  const preference='techies-review-waveform-auto',retry=$('#buildWaveform');
+  let visible=false;try{visible=pageStorage().getItem(preference)==='true';}catch{} // Blocked storage leaves waveform decoding off until this tab opts in.
   let zoomView=null;
   // The media a read in stretches is handing its loudness over for, until it has handed over all of it.
   let handing=null;
@@ -24,7 +27,12 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   function positionPins(){const pins=$('#pins'),parent=visible?(range||zoomed()?overviewWrap:wrap):$('.track');if(pins&&pins.parentElement!==parent)parent.append(pins);}
   function visibility(){panel.hidden=!visible;document.body.classList.toggle('waveform-enabled',visible);$('#waveformToggle').setAttribute('aria-pressed',String(visible));positionPins();if(visible)draw();}
   visibility();
-  $('#waveformToggle').onclick=()=>{visible=!visible;try{localStorage.setItem('techies-review-waveform',String(visible));}catch{}visibility();};
+  $('#waveformToggle').onclick=()=>{
+    visible=!visible;try{pageStorage().setItem(preference,String(visible));}catch{} // Blocked storage keeps this tab’s selected visibility in memory.
+    visibility();
+    if(visible)build();
+    else if(loading)resetBuild();
+  };
   function status(text){$('#waveformStatus').textContent=text;}
   function x(ms,w){return (ms-view.startMs)/(view.endMs-view.startMs)*w;}
   function positionHandles(w){
@@ -35,7 +43,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   }
   function draw(){
     if(!visible)return;const w=wrap.clientWidth;if(!w)return;
-    const h=82,dpr=Math.min(2,devicePixelRatio||1);if(canvas.width!==Math.round(w*dpr)||canvas.height!==h*dpr){canvas.width=Math.round(w*dpr);canvas.height=h*dpr;}
+    const h=Math.max(82,wrap.clientHeight),band=h-32,middle=band/2+15,tallest=h-38,dpr=Math.min(2,devicePixelRatio||1);if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
     if(!drag)view=zoomView??(range?waveformWindow(duration||1,at,range,spanMs):{startMs:0,endMs:duration||1});
     canvas.dataset.startMs=String(view.startMs);canvas.dataset.endMs=String(view.endMs);
@@ -43,10 +51,10 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
     const preset=[4,8,16,32].find(n=>Math.abs(size-n*1000)<1);
     custom.textContent=size<1000?(size/1000).toFixed(2)+' s':(size/1000).toFixed(1)+' s';
     zoom.value=!zoomed()?'fit':preset?String(preset):'custom';
-    ctx.fillStyle='#353340';ctx.fillRect(0,40,w,1);
+    ctx.fillStyle='#353340';ctx.fillRect(0,middle,w,1);
     // Cut stretches sit on a darker band with dimmed bars; the selection is one band with bright edges and bright bars.
-    for(const [a,b] of removed){ctx.fillStyle='#121118';ctx.fillRect(x(a,w),17,x(b,w)-x(a,w),50);}
-    if(range){const a=x(range.startMs,w),b=x(range.endMs,w);ctx.fillStyle='rgba(98,93,245,0.32)';ctx.fillRect(a,17,b-a,50);ctx.fillStyle='#8f8bff';ctx.fillRect(a,17,1,50);ctx.fillRect(b-1,17,1,50);}
+    for(const [a,b] of removed){ctx.fillStyle='#121118';ctx.fillRect(x(a,w),17,x(b,w)-x(a,w),band);}
+    if(range){const a=x(range.startMs,w),b=x(range.endMs,w);ctx.fillStyle='rgba(98,93,245,0.32)';ctx.fillRect(a,17,b-a,band);ctx.fillStyle='#8f8bff';ctx.fillRect(a,17,1,band);ctx.fillRect(b-1,17,1,band);}
     if(peaks){
       let cut=0;
       for(let px=0;px<w;px+=2){
@@ -56,12 +64,15 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
         let peak=0;for(let j=a;j<b;j++)peak=Math.max(peak,peaks[j]);
         while(cut<removed.length&&removed[cut][1]<=ms)cut++;
         ctx.fillStyle=range&&ms>=range.startMs&&ms<range.endMs?'#ecebff':cut<removed.length&&ms>=removed[cut][0]?'#4a4756':'#b3adc9';
-        const height=Math.max(1,Math.min(44,peak/peakMax*44));ctx.fillRect(px,41-height/2,1.5,height);
+        const height=Math.max(1,Math.min(tallest,peak/peakMax*tallest));ctx.fillRect(px,middle+1-height/2,1.5,height);
       }
     }
     ctx.fillStyle='#b1a9c6';ctx.font='10px monospace';
-    for(let i=0;i<=4;i++){const p=i*w/4;ctx.textAlign=i===0?'left':i===4?'right':'center';ctx.fillText(stamp(view.startMs+(view.endMs-view.startMs)*i/4),p,12);}
-    if(at>=view.startMs&&at<=view.endMs){ctx.fillStyle='#fff';ctx.fillRect(x(at,w),17,1.5,50);}
+    // Five times, or fewer when they would touch; the narrowest timeline has room for the first only.
+    const timeAt=share=>stamp(view.startMs+(view.endMs-view.startMs)*share),widest=Math.max(...[0,.25,.5,.75,1].map(share=>ctx.measureText(timeAt(share)).width));
+    const steps=[4,2,1].find(n=>w/n>=widest*(n===1?2:1.5)+8)||0;
+    for(let i=0;i<=steps;i++){ctx.textAlign=i===0?'left':i===steps?'right':'center';ctx.fillText(timeAt(i/(steps||1)),i*w/(steps||1),12);}
+    if(at>=view.startMs&&at<=view.endMs){ctx.fillStyle='#fff';ctx.fillRect(x(at,w),17,1.5,band);}
     for(const node of [canvas,overview]){node.setAttribute('aria-valuemin','0');node.setAttribute('aria-valuemax',String(duration/1000));node.setAttribute('aria-valuenow',String(at/1000));node.setAttribute('aria-valuetext',stamp(at));}
     overviewWrap.hidden=!range&&!zoomed();
     positionPins();
@@ -94,7 +105,7 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
     const loudness=needsLoudness(),rate=stretchRate(loudness),total=Math.ceil(Math.max(duration,track.durationMs)/1000*rate);
     const bars=peakMeter(rate,total),meter=loudness?loudnessMeter(rate,total):null;
     peaks=bars.peaks;peakMax=.00001;bucketMs=bars.bucketMs;readyMs=0;source=url;
-    // A Delete just after Build waits a moment for the first stretch's loudness, as it does for the server's.
+    // A Delete just after turning the waveform on waits a moment for the first stretch's loudness, as it does for the server's.
     let handOver=null;if(meter){handing=url;onLoudness(new Promise(done=>{handOver=done;}));}
     // The loudness so far is handed over after every stretch, so a cut is placed by the sound wherever the bars show it.
     // Part way in, that costs only the new steps (the meter keeps a running count of levels, not a sort of every step).
@@ -137,10 +148,15 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
     if(loudness)onLoudness(envelopeFromSamples(channels,audio.sampleRate));
     peaks=result.peaks;peakMax=.00001;for(const value of peaks)peakMax=Math.max(peakMax,value);bucketMs=result.bucketMs;readyMs=Infinity;source=url;
   }
+  function resetBuild(){
+    generation++;request?.abort();request=null;loading=false;canvas.ariaBusy='false';
+    peaks=null;source=null;readyMs=Infinity;dropHanded();retry.hidden=true;status('');draw();
+  }
   async function build(){
-    const url=media.currentSrc||media.getAttribute('src');if(!url||!duration){status('Open the video file to build its waveform.');return;}
-    if(loading||url===source&&peaks)return;
-    const token=++generation;loading=true;request?.abort();request=new AbortController();$('#buildWaveform').disabled=true;status('Reading audio on this computer…');
+    const url=media.currentSrc;
+    if(!visible||!duration||!media.getAttribute('src')||!url||!media.readyState||loading||url===source&&peaks)return;
+    const token=++generation;loading=true;canvas.ariaBusy='true';request=new AbortController();
+    retry.hidden=true;status('Reading audio on this computer…');
     try{
       const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Offline)throw Error('This browser cannot decode a local waveform. Try Chrome or Edge.');
       // An MP4 with AAC sound is read in stretches; any other file, or one whose ranges cannot be read, whole.
@@ -166,17 +182,18 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
       if(token!==generation)return;
       if(!track)await whole(url,request.signal,token,Offline);
       if(token!==generation)return;
-      status('');$('#buildWaveform').hidden=true;draw();
+      status('');draw();
     }catch(error){
-      if(token!==generation||error.name==='AbortError')return;
-      // A stretched read that stops part way drops the bars it drew and the loudness it handed over, and Build waveform
+      if(token!==generation)return;
+      // A stretched read that stops part way drops the bars it drew and the loudness it handed over, and Retry
       // reads it again from the start.
       peaks=null;source=null;readyMs=Infinity;dropHanded();draw();
+      retry.hidden=false;
       status(error.name==='EncodingError'?'This browser could not read the audio. Try an MP4 review copy.':error.message);
     }
-    finally{if(token===generation){loading=false;$('#buildWaveform').disabled=false;}}
+    finally{if(token===generation){loading=false;request=null;canvas.ariaBusy='false';}}
   }
-  $('#buildWaveform').onclick=build;
+  retry.onclick=()=>{canvas.focus({preventScroll:true});build();};
   $('#waveformZoom').onchange=()=>{const value=$('#waveformZoom').value;if(value==='custom')return;if(value==='fit')zoomView={startMs:0,endMs:duration||1};else{spanMs=Number(value)*1000;zoomView=waveformWindow(duration||1,at,null,spanMs);}draw();};
   panel.addEventListener('wheel',event=>{
     if(!event.ctrlKey)return;event.preventDefault();if(!duration||drag||!event.deltaY)return;
@@ -210,9 +227,30 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
   overview.onpointerdown=e=>{if(e.button!==0||e.target.closest('.pin'))return;pause();const rect=overview.getBoundingClientRect();range=null;zoomView=null;onRange(null);seek(Math.max(0,Math.min(duration,(e.clientX-rect.left)/rect.width*duration)));draw();};
   for(const node of [canvas,overview])node.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();seek(e.key==='Home'?0:e.key==='End'?duration:Math.max(0,Math.min(duration,at+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?5:1)*1000/fps)));}};
   new ResizeObserver(draw).observe(wrap);
-  media.addEventListener('emptied',()=>{generation++;request?.abort();loading=false;peaks=null;source=null;readyMs=Infinity;dropHanded();$('#buildWaveform').hidden=false;$('#buildWaveform').disabled=false;status('');draw();});
+  // The transcript can load before the player switches files, or refresh without a file change.
+  // Wait for the new file's metadata and keep the bars through a transcript-only refresh.
+  media.addEventListener('emptied',resetBuild);
+  let videoId=null;
   return {
-    load(video){generation++;request?.abort();duration=video?.durationMs||0;fps=video?.fps||30;at=0;range=null;zoomView=null;removed=[];peaks=null;source=null;readyMs=Infinity;dropHanded();loading=false;$('#buildWaveform').hidden=false;$('#buildWaveform').disabled=!video;status('');this.setRange(null);draw();},
+    mediaReady(video){
+      // A replacement render can change length while the player waits for the file.
+      if(duration!==video.durationMs)zoomView=null;
+      duration=video.durationMs;fps=video.fps||30;draw();build();
+    },
+    load(video){
+      if(video?.id!==videoId)resetBuild();
+      videoId=video?.id;duration=video?.durationMs||0;fps=video?.fps||30;at=0;zoomView=null;removed=[];
+      this.setRange(null);
+    },
+    /** Another file of the same video took this one's place: the drawing takes its length, and the selection and the cuts
+     *  stay. A view of the whole video stays one. */
+    renew(video){
+      const whole=zoomView&&zoomView.endMs-zoomView.startMs>=Math.min(duration,video.durationMs)-1;
+      duration=video.durationMs;fps=video.fps;at=Math.min(at,duration);
+      if(whole)zoomView={startMs:0,endMs:duration||1};else if(zoomView)zoomView=waveformWindow(duration,(zoomView.startMs+zoomView.endMs)/2,null,zoomView.endMs-zoomView.startMs);
+      draw();
+
+    },
     setRange(next){if(next&&!drag&&zoomView&&zoomView.endMs-zoomView.startMs>=duration-1)zoomView=null;range=next;if(range&&zoomView&&!drag&&(range.startMs<view.startMs||range.endMs>view.endMs))zoomView=waveformWindow(duration,(range.startMs+range.endMs)/2,range,view.endMs-view.startMs);showRange();},
     /** The cut of what is still selected changed by itself (its loudness came in, or went). A cut that has not moved
      *  changes nothing. One that has is shown where it is now: a view zoomed by hand stays where it was (the plain

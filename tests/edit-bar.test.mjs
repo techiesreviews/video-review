@@ -68,6 +68,7 @@ test('the status line is honest about the agent',()=>{
   assert.match(sentLine(null),/Agent status unavailable/);assert.match(sentLine(null),/saved/);
   assert.match(sentLine(false),/No agent connected/);assert.match(sentLine(false),/saved/);
   assert.match(sentLine(true),/Sent to your agent/);
+  assert.equal(sentLine('demo'),'Your note is saved in this demo.');
 });
 test('a long recent note is still a suggestion; only the browser bar hides one that does not fit',()=>{
   const long='Please keep the whole sentence here because the punchline only lands when the setup before it is complete and unhurried okay';
@@ -106,6 +107,33 @@ test('when the transcript is too short to keep the bar off the words, it may rea
   assert.ok(inside.y<294&&inside.y+73>259,'inside the words area alone it would cover the word');
   assert.deepEqual(barSpotOffWords({...words,end:366,seenEnd:844}),{x:8,y:302},'so it goes just below the word instead');
   assert.deepEqual(barSpotOffWords({...room,first:box(200,300),last:box(240,120),end:900,seenEnd:900}),{x:116,y:278},'with room, nothing changes');
+});
+test('in a low Text panel the bar goes right above the words, over the search row, so Undo cut below stays free',()=>{
+  // The first layout at 1280 by 720: the panel starts at 525, the words area is 605 to 681 and Undo cut is below it.
+  const words={first:box(630,310,20,25),last:box(630,310,20,25),w:480,h:73,top:605,vw:946,line:30,end:681,seenEnd:720};
+  const covers=y=>y<655&&y+73>630;
+  assert.ok(covers(barSpot({...words,vh:681}).y),'inside the words area alone it would cover the word');
+  const {y}=barSpotOffWords({...words,panelTop:525});
+  assert.ok(y>=525&&y+73<=630,`above the word and inside the panel (${y})`);
+  assert.ok(barSpotOffWords({...words,panelTop:555}).y<=720-73,'with no room above it stays in what is seen');
+});
+test('with the selected words scrolled away, the bar leaves the few lines of a low Text panel free',()=>{
+  // The first layout on a phone: the panel starts at 540 and the words area is 682 to 767.
+  const gone={first:box(640,120,20,25),last:box(640,120,20,25),w:374,h:73,top:682,vw:390,line:32,end:767,seenEnd:844,panelTop:540};
+  const {y}=barSpotOffWords(gone);
+  assert.ok(y>=540&&y+73<=682,`over the search row (${y})`);
+  const tall={...gone,end:1100,seenEnd:1200};
+  assert.equal(barSpotOffWords(tall).y,barSpot({...tall,vh:1100}).y,'a taller panel keeps the bar in the words area');
+});
+test('a phone keyboard over the Text panel pushes the whole bar up into what is seen',()=>{
+  // A 390 by 844 phone: the words area is 589 to 767, and with the keyboard open the screen ends at 544.
+  const word=box(600,120,20,25),phone={first:word,last:word,w:374,h:81,top:589,vw:390,line:32,end:544,panelTop:540,seenTop:0};
+  const {y}=barSpotOffWords({...phone,seenEnd:544});
+  assert.ok(y>=0&&y+81<=544,`the whole bar is in sight (${y})`);
+  // Scrolled down by the browser: what is seen then starts lower.
+  const moved=barSpotOffWords({...phone,end:700,seenTop:300,seenEnd:700}).y;
+  assert.ok(moved>=300&&moved+81<=700,`also in a scrolled screen (${moved})`);
+  assert.equal(barSpotOffWords({...phone,seenTop:500,seenEnd:544}).y,500,'with less room than the bar is high, its top stays in sight');
 });
 // Deleted words stay in the transcript, marked; a selection of only deleted words can be brought back.
 const edits=[{id:'e1',wordIds:['b','c'],kind:'words'},{id:'e2',wordIds:[],kind:'pause'},{id:'e3',wordIds:['e'],kind:'words'}];

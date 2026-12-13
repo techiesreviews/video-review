@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {keptRanges,cutLength,fileToCut,cutToFile,jumpPlan,JOIN_FADE_MS,removedRanges,playbackRemovals,skipRemoved} from '../web/cut-core.js';
 import {wordsInSpan,normalizeTranscript} from '../web/transcript-core.js';
-import {applyChange,checkVideo,describe} from '../web/review-core.js';
+import {applyChange,applyRender,checkVideo,describe} from '../web/review-core.js';
 import {createCutPlayback} from '../web/cut-playback.js';
 
 const edits=[{startMs:2000,endMs:3000},{startMs:5000,endMs:6000}],duration=8000;
@@ -187,6 +187,16 @@ test('the hosted worker returns the change request in list_comments, get_comment
   assert.deepEqual(one.comment.agentRequest.wordIds,['W5','W6','W7']);
   const waited=await session.callTool('wait_for_comments',{waitSeconds:0,all:true},'https://example.test');
   assert.equal(waited.comments[0].agentRequest.startFrame,750);
+});
+
+test('the hosted worker lists a video as its newest version, with the older ones in it',async()=>{
+  const state=reviewed(),request=applyChange(state,ask()),before=state.videos[0].durationMs;
+  applyRender(state,'v',{durationMs:before-1000},{newFile:true});
+  const session=hostedSession(state),listed=await session.callTool('list_videos',{},'https://example.test');
+  assert.deepEqual(listed.videos.map(v=>[v.id,v.version,v.durationMs,v.comments.open]),[['v',2,before-1000,1]]);
+  assert.deepEqual(listed.videos[0].olderVersions.map(v=>[v.versionOf,v.version,v.durationMs,v.comments.open]),[['v',1,before,0]]);
+  const one=await session.callTool('get_comment',{commentId:request.id},'https://example.test');
+  assert.deepEqual([one.video.id,one.video.version],['v',2]);
 });
 
 test('both agent connections tell the agent about change requests and preview removals',async()=>{

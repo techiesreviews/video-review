@@ -1,4 +1,4 @@
-// Browser check of Build waveform on a review copy of 3 GB (TOOLS-479), made up on the spot: a 70 s MP4 whose index is
+// Browser check of the waveform on a review copy of 3 GB (TOOLS-479), made up on the spot: a 70 s MP4 whose index is
 // moved behind 3 GB of padding (a sparse file, so the padding takes no disk space). It never opens a real review.
 // The video in it weighs what a recording does (8 Mbit/s of noise, 70 MB), so real video lies between the sound's
 // frames and the limits on what is read mean something (TOOLS-481).
@@ -142,26 +142,27 @@ try{
   const onDisk=async()=>JSON.parse(await readFile(join(temp,'transcripts/big.json'),'utf8')).draftEdits||[];
   const word=i=>page.locator('.transcript-word').nth(i);
   await page.goto(base);await page.waitForSelector('.transcript-word');
-  await page.waitForFunction(()=>document.querySelector('video').readyState>=1&&!document.querySelector('#buildWaveform').disabled);
-  // Show the video and its waveform as an editor would.
-  if(await page.locator('body').evaluate(n=>n.classList.contains('transcript-only')))await page.locator('#toggleTranscriptView').click();
+  await page.waitForFunction(()=>document.querySelector('video').readyState>=1);
 
-  // The waveform's pixels at a time, on the whole video's view (Escape lets go of a selection, which zooms in on it).
+  // The waveform's pixels at a time, y px from the top or (a y below 0) above the middle line, on the whole video's view
+  // (Escape lets go of a selection, which zooms in on it).
   const pixels=async(ms,y,width)=>{
     await page.keyboard.press('Escape');
     return page.evaluate(([ms,y,width])=>{
       const canvas=document.querySelector('#waveformCanvas'),scale=canvas.width/canvas.clientWidth,start=Number(canvas.dataset.startMs),end=Number(canvas.dataset.endMs);
       if(start!==0||end<69000)throw new Error(`the waveform shows ${start}-${end} ms, not the whole video`);
       const x=Math.round((ms-start)/(end-start)*canvas.width);
-      return [...canvas.getContext('2d').getImageData(Math.max(0,x-(width>>1)),Math.round(y*scale),width,1).data];
+      // The middle line moves with the panel's height (draw in waveform-panel.js): read it from the height drawn now.
+      const middle=(canvas.height/scale-32)/2+15,row=y<0?middle+y:y;
+      return [...canvas.getContext('2d').getImageData(Math.max(0,x-(width>>1)),Math.round(row*scale),width,1).data];
     },[ms,y,width]);
   };
-  // Bars at a time: any pixel of a bar 5 px above the middle line (41 px), which silence (a 1 px bar) never reaches and
-  // a quarter of the loudest sound does.
-  const barAt=async ms=>(await pixels(ms,36,9)).some((value,i)=>i%4===3&&value>0);
+  // Bars at a time: any pixel of a bar 4 px above the middle line, which silence (a 1 px bar) never reaches and a
+  // quarter of the loudest sound does.
+  const barAt=async ms=>(await pixels(ms,-4,9)).some((value,i)=>i%4===3&&value>0);
 
   await page.evaluate(()=>{window.heldPauses=[];});
-  await page.locator('#buildWaveform').click();
+  await page.locator('#waveformToggle').click();
   await page.waitForFunction(()=>window.heldPauses?.length>0);
   // Held after the first stretch, about 20 s in: the bars are in on the left only, and it says how far it is.
   const first=await page.locator('#waveformStatus').innerText();
@@ -169,6 +170,16 @@ try{
   assert.ok(percent>20&&percent<40,`the first stretch is about 20 s of 70: "${first}"`);
   assert.equal(await barAt(9400),true,'bars at 9.4 s, in the part that is in');
   assert.equal(await barAt(45400),false,'no bars yet at 45.4 s');
+  // The same in the lowest panel and in a tall one: the middle line lies elsewhere in each.
+  const flex=value=>page.evaluate(value=>{document.querySelector('#waveformWrap').style.flex=value;},value);
+  const drawnAt=height=>page.waitForFunction(height=>document.querySelector('#waveformCanvas').height===height,height);
+  const usual=await page.evaluate(()=>document.querySelector('#waveformCanvas').height);
+  for(const height of [82,300]){
+    await flex(`0 0 ${height}px`);await drawnAt(height);
+    assert.equal(await barAt(9400),true,`bars at 9.4 s in a panel of ${height} px`);
+    assert.equal(await barAt(45400),false,`no bars yet at 45.4 s in a panel of ${height} px`);
+  }
+  await flex('');await drawnAt(usual);
 
   // A Delete now: in the part that is in, the cut goes by the sound; past it, by the word times, as with no loudness.
   const transcript={words};
@@ -193,9 +204,9 @@ try{
   // by the sound too: the loudness keeps up with the bars.
   const seen=[percent];let midway=null;
   for(;;){
-    const done=await page.evaluate(()=>{window.releasePauses();window.heldPauses=[];return document.querySelector('#buildWaveform').hidden;});
+    const done=await page.evaluate(()=>{window.releasePauses();window.heldPauses=[];return document.querySelector('#waveformCanvas').ariaBusy==='false';});
     if(done)break;
-    await page.waitForFunction(()=>window.heldPauses?.length>0||document.querySelector('#buildWaveform').hidden);
+    await page.waitForFunction(()=>window.heldPauses?.length>0||document.querySelector('#waveformCanvas').ariaBusy==='false');
     const text=await page.locator('#waveformStatus').innerText(),match=/^Building waveform… (\d+)%$/.exec(text);
     if(!match)continue;
     seen.push(Number(match[1]));
@@ -224,6 +235,15 @@ try{
   assert.ok(total<=bytes.length+MB,`the media is read through once at most: ${mb(total)} MB of a file of 3 GB`);
   const heap=(await (await page.context().newCDPSession(page)).send('Performance.getMetrics').catch(()=>null))?.metrics?.find(m=>m.name==='JSHeapUsedSize')?.value;
   if(heap!=null)assert.ok(heap<150*1024*1024,`the page holds little: ${(heap/1024/1024).toFixed(0)} MB`);
+
+  // Reloading just the transcript keeps the waveform and its measurement when the server has no loudness.
+  const updated=JSON.parse(await readFile(join(temp,'transcripts/big.json'),'utf8'));
+  updated.label='Updated transcript';
+  const [importer]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#importTranscript').click()]);
+  await importer.setFiles({name:'updated.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(updated))});
+  await page.waitForFunction(()=>document.querySelector('#transcriptSummary').textContent.includes('Updated transcript'));
+  assert.equal(await barAt(45400),true,'Import keeps the bars');
+  assert.equal(await page.evaluate(()=>window.decodeRates.length),4,'Import does not read the file again');
 
   // With all of the sound in: click word 40 back, and its new Delete goes by the sound too.
   await word(40).click();
@@ -276,31 +296,34 @@ try{
     };
   });
   const play=async i=>{
-    await page.evaluate(i=>{document.querySelector('video').src=window.blobs[i];},i);
-    await page.waitForFunction(i=>{const video=document.querySelector('video');return video.currentSrc===window.blobs[i]&&video.readyState>=1;},i);
+    // readyState can change before the loadedmetadata handler starts the new build.
+    await page.evaluate(i=>{
+      const video=document.querySelector('video');
+      video.addEventListener('loadedmetadata',()=>{window.loadedSource=video.currentSrc;},{once:true});
+      video.src=window.blobs[i];
+    },i);
+    await page.waitForFunction(i=>window.loadedSource===window.blobs[i],i);
   };
-  await play(0);
-  assert.equal(await page.locator('#buildWaveform').isVisible(),true,'a new video asks for its waveform again');
   await page.evaluate(()=>{window.heldPauses=[];});
-  await page.locator('#buildWaveform').click();
+  await play(0);
   await page.waitForFunction(()=>window.heldPauses?.length>0);
   assert.match(await page.locator('#waveformStatus').innerText(),/^Building waveform… \d+%$/,'the chosen file builds a stretch at a time');
   await play(1);
+  await page.waitForFunction(()=>window.heldPauses.length===2);
+  await page.locator('#waveformToggle').click();
   const decodesBefore=await page.evaluate(()=>window.decodeRates.length);
   await page.evaluate(()=>window.releasePauses());
   // The stopped build gets its turn (the pause it was held in, then a few more tasks) and must do nothing with it.
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(()=>window.decodeRates.length),decodesBefore,'the stopped build decodes no further stretch');
-  assert.equal(await page.locator('#buildWaveform').isVisible(),true,'Build waveform is still offered');
-  assert.equal(await page.locator('#waveformStatus').innerText(),'','a stopped build says nothing');
-  assert.equal(await page.locator('#buildWaveform').isEnabled(),true,'and Build waveform can start again');
-  assert.equal(await barAt(9400),false,'its bars are gone with the video they came from');
+  assert.ok(await page.locator('#seek').isVisible(),'Turning off during a build brings the timeline back');
+  assert.equal(await page.locator('#waveformStatus').textContent(),'','a stopped build says nothing');
   await word(20).click();await page.locator('.bar-delete').click();
   await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===4);
   const stopped=(await onDisk()).find(c=>c.wordIds[0]==='W20');
   assert.deepEqual([stopped.startMs,stopped.endMs],[fromWords(20).startMs,fromWords(20).endMs],'a Delete after a stopped build is not held up, and goes by the word times');
   // A build that fails part way (TOOLS-481): the first stretch is read, then the file cannot be read (from the second
-  // stretch's second read on). It says so, offers Build waveform again and shows no bars. A Delete then follows the
+  // stretch's second read on). It says so, offers Retry and shows no bars. A Delete then follows the
   // word times, also in the first stretch: no cut is placed by sound the waveform does not show.
   // The cut shown for a chosen word (the two times below the waveform, which Hear cut plays around) keeps up with the
   // loudness: by the word times before the build, by the sound once the word's stretch is in, and by the word times
@@ -309,16 +332,16 @@ try{
   await word(5).click();
   assert.deepEqual(await shown(),[fromWords(5).startMs,fromWords(5).endMs].map(Math.round),'before the build, the cut shown for word 5 follows the word times');
   const saidBefore=await page.evaluate(part=>{window.failReads=part;window.heldPauses=[];return window.statuses.length;},[layout[0].end,moovAt]);
-  await page.locator('#buildWaveform').click();
+  await page.locator('#waveformToggle').click();
   await page.waitForFunction(()=>window.heldPauses?.length>0);
   const [soundStart,soundEnd]=await shown();
   bySound({startMs:soundStart,endMs:soundEnd},5,'word 5\'s cut as shown, once the first stretch is in,');
   await page.evaluate(()=>window.releasePauses());
-  await page.waitForFunction(()=>!document.querySelector('#buildWaveform').disabled&&document.querySelector('#waveformStatus').textContent);
+  await page.waitForFunction(()=>!document.querySelector('#buildWaveform').hidden);
   assert.equal(await page.locator('#waveformStatus').innerText(),'Could not read part of the local video.','a build that cannot read on says so');
   const said=(await page.evaluate(()=>window.statuses)).slice(saidBefore).map(text=>/^Building waveform… (\d+)%$/.exec(text)?.[1]).filter(Boolean);
   assert.deepEqual(said,[String(percent)],`its first stretch had come in, and no more: ${said}%`);
-  assert.equal(await page.locator('#buildWaveform').isVisible(),true,'Build waveform is offered again');
+  assert.equal(await page.locator('#buildWaveform').isVisible(),true,'Retry is offered');
   assert.equal(await page.locator('#waveformRange').isVisible(),true,'the chosen word\'s cut is still shown');
   const atDelete=await shown();
   assert.deepEqual(atDelete,[fromWords(5).startMs,fromWords(5).endMs].map(Math.round),`the cut shown for the chosen word follows the word times once the build has failed (it was ${soundStart}-${soundEnd} ms by the sound)`);
@@ -341,7 +364,7 @@ try{
   const [shortStart,shortEnd]=await shown();
   assert.ok(shortEnd-shortStart>=33&&shortStart<=2700&&shortEnd>=2760,`a cut of a frame or more, with word 1's whole sound: ${shortStart}-${shortEnd}`);
   await page.evaluate(()=>window.releasePauses());
-  await page.waitForFunction(()=>!document.querySelector('#buildWaveform').disabled&&document.querySelector('#waveformStatus').textContent);
+  await page.waitForFunction(()=>!document.querySelector('#buildWaveform').hidden);
   assert.equal(await page.locator('#waveformStatus').innerText(),'Could not read part of the local video.','this build fails as the last one did');
   assert.deepEqual(await cutShown(),[false,false],'the build has failed: word 1 is too short to cut again, and no cut is shown');
   await page.evaluate(()=>{window.failReads=null;window.blobReads=[];});
@@ -378,7 +401,7 @@ try{
   await page.keyboard.press('Enter');
   assert.deepEqual(await shown(),[23900,endBySound],'the typed time is taken when it is entered');
   await page.evaluate(()=>window.releasePauses());
-  await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden,null,{timeout:120000});
+  await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false',null,{timeout:120000});
   assert.deepEqual(await shown(),[23900,endBySound],'and stays to the end of the build');
   // Out of the box, so Escape lets go of the selection for the look at the bars, on the whole video again.
   await page.locator('#waveformIn').blur();await page.locator('#waveformZoom').selectOption('fit');
@@ -387,24 +410,23 @@ try{
   assert.ok(blobReads.length>3&&blobReads.every(read=>read.range&&read.status===206),`the chosen file is read in ranges: ${JSON.stringify(blobReads.slice(0,3))}`);
   const blobTotal=stretchReads(blobReads.map(read=>span(read.range)),'from the chosen file').reduce((n,read)=>n+read,0);
   const allStatuses=await page.evaluate(()=>window.statuses);
-  // Chooses another file and plays it, as online; returns once Build waveform has ended, built or with a message.
+  // Chooses another file and plays it, as online; returns once the build has ended, built or with a message.
   const choose=async path=>{
     await picker.setInputFiles(path);
     await play(await page.evaluate(()=>window.blobs.push(URL.createObjectURL(document.querySelector('input[type=file][hidden]').files[0]))-1));
   };
   const built=async()=>{
-    await page.locator('#buildWaveform').click();
-    await page.waitForFunction(()=>{const button=document.querySelector('#buildWaveform');return button.hidden||!button.disabled&&document.querySelector('#waveformStatus').textContent;},null,{timeout:120000});
+    await page.locator('#waveformCanvas[aria-busy=false]').waitFor({timeout:120000});
     return page.locator('#waveformStatus').innerText();
   };
   // The 3 GB file, when the browser refuses its sound in stretches, is not decoded whole (it is over 512 MB): it says
-  // so, offers Build waveform again, and a Delete follows the word times.
-  await choose(big);
+  // so, offers Retry, and a Delete follows the word times.
   await page.evaluate(()=>{window.refuseStretches=true;});
   const wholeReads=await page.evaluate(()=>window.blobReads.filter(read=>!read.range).length);
+  await choose(big);
   assert.equal(await built(),'This browser could not read the audio. Try an MP4 review copy.','a big file the browser cannot read in stretches says so');
   assert.equal(await page.evaluate(()=>window.blobReads.filter(read=>!read.range).length),wholeReads,'and is not read whole');
-  assert.equal(await page.locator('#buildWaveform').isVisible(),true,'Build waveform is offered again');
+  assert.equal(await page.locator('#buildWaveform').isVisible(),true,'Retry is offered');
   await word(14).click();await page.locator('.bar-delete').click();
   await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===6);
   const refused=(await onDisk()).find(c=>c.wordIds[0]==='W14');
@@ -414,15 +436,15 @@ try{
   await choose(small);
   assert.equal(await built(),'','a small file the browser cannot read in stretches builds its waveform from the whole file');
   await page.evaluate(()=>{window.refuseStretches=false;});
-  assert.equal(await page.locator('#buildWaveform').isHidden(),true,'and Build waveform is done');
+  assert.equal(await page.locator('#buildWaveform').isHidden(),true,'and Retry is hidden');
   assert.equal(await barAt(45400),true,'its bars, all the way in');
   await word(10).click();await page.locator('.bar-delete').click();
   await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===7);
   bySound((await onDisk()).find(c=>c.wordIds[0]==='W10'),10,'word 10\'s cut, on the whole file\'s decode,');
   // So is a small file whose index the page cannot read in stretches at all (a fragmented MP4, 70 MB): no stretch is
   // tried, the whole file is decoded, and its loudness places a Delete.
-  await choose(fragmentedSmall);
   const decodes=await page.evaluate(()=>window.decodeRates.length);
+  await choose(fragmentedSmall);
   assert.equal(await built(),'','a small fragmented MP4 builds its waveform from the whole file');
   assert.equal(await page.evaluate(()=>window.decodeRates.length),decodes+1,'in one decode');
   assert.equal(await barAt(45400),true,'its bars, all the way in');
