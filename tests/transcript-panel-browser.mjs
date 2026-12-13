@@ -342,21 +342,21 @@ try{
     await word(9).click();
     assert.equal(await page.locator('#transcriptNote').inputValue(),'keep me',`${name}: the typed note survives the transcript being away.`);
 
-    // This page does hear of newer words: a selection with a half typed note stays as it is, and the words come in once
-    // it is closed, with the text at the same place.
+    // New words elsewhere appear while the unchanged selected word and its half-typed note stay intact.
     await replace('W15','fifteen-again');
     const heard=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/videos');
     await page.unroute('**/api/videos',unheard);
     await heard();await heard();await heard();
     assert.deepEqual(await page.locator('.transcript-word.selected').allInnerTexts(),['word9'],`${name}: newer words do not drop the selection.`);
     assert.equal(await page.locator('#transcriptNote').inputValue(),'keep me',`${name}: newer words do not drop a half typed note.`);
-    assert.equal(await word(15).innerText(),'word15',`${name}: the words wait while the panel is in use.`);
+    assert.equal(await word(15).innerText(),'fifteen-again',`${name}: other words refresh without disturbing this selection.`);
     await page.locator('#transcriptNote').fill('');await page.locator('#clearTranscriptSelection').click();
     // With Follow on the text centres on the spoken word whenever its room changes, so the place is checked with it off.
     const follow=on=>page.locator('#followTranscript').evaluate((n,on)=>{n.checked=on;n.dispatchEvent(new Event('change',{bubbles:true}));return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));},on);
     await follow(false);
     const place=await page.locator('#transcriptText').evaluate(n=>n.scrollTop=Math.min(20,n.scrollHeight-n.clientHeight));
-    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[15].textContent==='fifteen-again');
+    await replace('W15','fifteen-scroll');
+    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[15].textContent==='fifteen-scroll');
     assert.ok(Math.abs(await page.locator('#transcriptText').evaluate(n=>n.scrollTop)-place)<=2,`${name}: newer words keep the place in the text.`);
     await follow(true);
     await replace('W15','word15');

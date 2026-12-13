@@ -62,3 +62,11 @@ test('reducing the largest pushed crowd first keeps a nearer pair separate too',
     assert.ok(Math.abs(places.at(-1)-wanted.at(-1))<17&&Math.abs(places.at(-2)-wanted.at(-2))<17);
   }
 });
+
+test('uniformly crowded markers group when their individual targets cannot fit',()=>{
+  const wanted=Array.from({length:200},(_,i)=>i*349/199),{groups,places}=groupedMarkerLayoutForTest(wanted,Array(199).fill(17),349);
+  assert.ok(groups.length>0,'overfull targets need a chooser even when none moves far');
+  const hidden=new Set(groups.flatMap(group=>group.slice(1))),visible=places.filter((_,i)=>!hidden.has(i));
+  assert.ok(apart(visible,Array(visible.length-1).fill(17)),'every remaining target has its full clickable room');
+  assert.equal(new Set([...groups.flat(),...wanted.map((_,i)=>i).filter(i=>!groups.some(group=>group.includes(i)))]).size,200);
+});

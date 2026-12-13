@@ -20,7 +20,7 @@ export function spreadMarkers(wanted,gaps,room){
   return groups.flatMap(({sum,size})=>Array(size).fill(Math.max(0,Math.min(end,sum/size)))).map((at,i)=>at+before[i]);
 }
 
-/** Groups only nearby runs that would move more than six marker widths from their actual time. */
+/** Groups nearby runs when individual targets cannot fit, or would move more than six marker widths from their time. */
 export function crowdedMarkerGroups(wanted,gaps,room){return groupedMarkerLayout(wanted,gaps,room).groups;}
 
 /** A grouped run takes one marker's room. Recheck the remaining letters after each reduction, so a group never keeps
@@ -37,22 +37,22 @@ export function groupedMarkerLayout(wanted,gaps,room){
     const spaces=slots.slice(1).map((group,i)=>group.length>1||slots[i].length>1?17:gaps[slots[i].at(-1)]);
     const packed=spreadMarkers(desired,spaces,room),places=[];
     slots.forEach((group,i)=>group.forEach(index=>{places[index]=packed[i];}));
-    return {groups,places};
+    return {groups,places,needed:spaces.reduce((sum,gap)=>sum+gap,0)};
   };
   let result=pack();
   const moved=i=>Math.abs(result.places[i]-wanted[i])>102;
-  while(result.places.some((_,i)=>moved(i))){
+  while(result.needed>room||result.places.some((_,i)=>moved(i))){
     const available=runs.map((group,i)=>({group,i})).filter(({i})=>!selected.has(i));
     const pushed=available.filter(({group})=>group.some(moved));
-    let next=pushed.sort((a,b)=>b.group.length-a.group.length)[0];
+    let next=(result.needed>room?available:pushed).sort((a,b)=>b.group.length-a.group.length)[0];
     if(!next){
       const far=wanted.map((_,i)=>i).filter(moved),distance=group=>Math.min(...group.flatMap(i=>far.map(j=>Math.abs(wanted[i]-wanted[j]))));
       next=available.sort((a,b)=>distance(a.group)-distance(b.group)||b.group.length-a.group.length)[0];
     }
-    if(!next)return result;
+    if(!next)return {groups:result.groups,places:result.places};
     selected.add(next.i);result=pack();
   }
-  return result;
+  return {groups:result.groups,places:result.places};
 }
 
 /** Moves the letters in #pins aside where two authors would cover each other. A range keeps its bar at its true times. */

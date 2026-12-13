@@ -123,6 +123,21 @@ await check('dense markers keep their time and every comment can be chosen',[...
   assert.equal(await group.evaluate(n=>n===document.activeElement),true);
 });
 
+await check('uniformly crowded markers leave every comment reachable',[...Array(200)].map((_,i)=>({...(i%2?agents:mine),id:'uniform'+i,startMs:i*7200000/200,text:'Uniform '+i})),async(page,context,width)=>{
+  const pins=page.locator('#pins .pin');
+  const layout=await pins.evaluateAll(nodes=>{
+    const visible=nodes.filter(n=>!n.classList.contains('pin-group-member'));
+    return {covered:visible.flatMap(n=>n.groupMembers?n.groupMembers.map(m=>m.reviewComment.id):[n.reviewComment.id]),hiddenCenters:visible.filter(n=>{const letter=n.querySelector('.pin-author'),b=letter.getBoundingClientRect();return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)!==letter;}).length};
+  });
+  assert.equal(layout.hiddenCenters,0,'no visible marker center is covered by another marker');assert.equal(new Set(layout.covered).size,200,'all comments have a visible marker or chooser');
+  for(const i of [0,100,199]){
+    const id='uniform'+i,owner=await pins.evaluateAll((nodes,id)=>nodes.findIndex(n=>n.groupMembers?.some(m=>m.reviewComment.id===id)||!n.classList.contains('pin-group-member')&&n.reviewComment.id===id),id),pin=pins.nth(owner);assert.ok(owner>=0);
+    const grouped=await pin.evaluate(n=>!!n.groupMembers);await pin.locator('.pin-author').click();
+    if(grouped)await page.locator('#markerMenu button').filter({hasText:new RegExp('Uniform '+i+'$')}).click();
+    await page.locator(`.comment.flash[data-id="${id}"]`).waitFor();
+  }
+});
+
 await check('on one frame the reviewer comes first and a range keeps its true start',[{...agents,startMs:3600000},{...mine,startMs:3600010,endMs:5400000}],async page=>{
   const state=await page.locator('.pin').evaluateAll(pins=>pins.map(pin=>{
     const area=pin.parentNode.getBoundingClientRect(),letter=pin.querySelector('.pin-author'),box=letter.getBoundingClientRect();
