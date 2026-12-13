@@ -172,13 +172,13 @@ async function browserBackend(events){
    * reviewed makes the new version the agent announced while this browser could not read the file. The same file ends
    * that announcement, unless words wait for the new render or the reviewer chose the file (chosen): it may be the old
    * file under its new name. */
-  async function openFile({id},file,handle,chosen=false){
+  async function openFile({id},file,handle,chosen=false,legacyPermission=false){
     const asked=structuredClone(current(id)),expected=videoStamp(asked,state.videos);
     const checked=handle?await identity.read(id,handle):await checkChosen(file);file=checked.file;
     const fingerprint=checked.fingerprint,length=await measuredLength(file);
     let match=await isFileOf(asked,file,fingerprint);
-    const legacyChoice=chosen&&!asked.versionOf&&asked.fingerprint?.startsWith('sample-')&&match===false&&await sampledFingerprint(file)===asked.fingerprint;
-    const legacyConfirmed=legacyChoice&&confirm('This looks like the video already reviewed here, but its old file record differs. Keep your notes with this file as the current version?');
+    const legacyChoice=(chosen||legacyPermission)&&asked.fingerprint?.startsWith('sample-')&&match===false&&await sampledFingerprint(file)===asked.fingerprint;
+    const legacyConfirmed=legacyChoice&&confirm('This looks like the video already reviewed here, but its old file record differs. Keep your notes with this file for this version?');
     if(legacyChoice&&!legacyConfirmed)throw new DOMException('File association cancelled','AbortError');
     if(legacyConfirmed)match=true;
     const canIdentify=legacyConfirmed||!asked.fingerprint&&asked.registrationUpdated||match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
@@ -332,7 +332,7 @@ async function browserBackend(events){
       }}catch{staleHandle=true;}}
       if(old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
       if(cached?.key===key&&cached.file instanceof Blob)return useFile(v.id,cached.file,false);
-      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');return openFile(v,await handle.getFile(),handle,true);}};
+      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');return openFile(v,await handle.getFile(),handle,false,true);}};
       return {needsFile:true,newRender:!!v.mediaRevision,fileName:v.fileName};
     },
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */

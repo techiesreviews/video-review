@@ -198,6 +198,21 @@ try{
       const state=await app.state();assert.equal(state.videos.length,1,'confirmation of the reviewed file leaves the new render waiting');assert.deepEqual(state.transcripts.demo.draftEdits.map(c=>c.id),['legacy-cut']);assert.equal(state.videos[0].incoming.transcript.words[0].text,'WaitingWords');assert.ok(state.videos[0].identityCorrections.length);
       await app.context.close();console.log('PASS ambiguous legacy agent updates do not split versions; confirmed current file leaves waiting render separate');
     }
+    if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='permission'){
+      const app=await begin(),{page}=app;await app.locked();await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
+      await page.locator('#gateBtn').click();await length(page,8);let state=await app.state();assert.equal(state.videos[0].announced,undefined,'granting permission does not choose another file');assert.equal(state.videos[0].fileUnsure,undefined);
+      for(const text of ['PermissionOne','PermissionTwo'])await app.op({action:'set-transcript',videoId:'demo',transcript:{fps:30,words:[{id:'one',text,startMs:0,endMs:700}]}});
+      await page.locator('.transcript-word',{hasText:'PermissionTwo'}).waitFor();state=await app.state();assert.equal(state.videos.length,1);
+      await app.context.close();console.log('PASS restoring permission for unchanged bytes ends the announcement and keeps corrected words visible');
+    }
+    if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='legacy-older'){
+      const sha256=createHash('sha256').update(first).digest('hex'),sample='sample-sha256:'+createHash('sha256').update(`${other.length}:`).update(other).digest('hex'),app=await browserApp(size,{change:{sha256,fingerprint:sample},words:{...transcript,draftEdits:[{id:'legacy-cut',startMs:0,endMs:900,wordIds:['W1'],quote:'Welcome',kind:'words'}]}}),{page}=app;page.on('dialog',dialog=>dialog.accept());
+      await app.put('edit-v1.wav',other);await app.put('edit.wav',third);await page.evaluate(async()=>{const handle=await(await navigator.storage.getDirectory()).getFileHandle('edit.wav');await new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').put(handle,'handle:demo');tx.oncomplete=()=>{open.result.close();done();};};});});
+      await app.op({action:'open-video',videoId:'demo',render});await length(page,6);await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();
+      await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8||document.querySelector('#toast').classList.contains('error'));assert.equal(await page.locator('#video').evaluate(v=>Math.round(v.duration)),8,'an older legacy version can confirm and open its own file');
+      const state=await app.state(),older=state.videos.find(v=>v.versionOf);assert.equal(state.videos.length,2);assert.equal(older.sha256,sha256);assert.ok(older.identityCorrections.length);assert.deepEqual(state.transcripts[older.id].draftEdits.map(c=>c.id),['legacy-cut']);
+      await app.context.close();console.log('PASS an older legacy version opens its confirmed file without a false additional version or lost cuts');
+    }
     if(!process.env.VERSIONS_P2_ONLY){
     {// A cached File is a snapshot, not permission to read the current disk file.
       const app=await begin(),{page}=app;
