@@ -245,9 +245,10 @@ await check('ordinary file input opens an existing review and adds a new video',
   const choose=async selector=>{const [picker]=await Promise.all([page.waitForEvent('filechooser'),page.locator(selector).click()]);await picker.setFiles(tenSeconds);};
   await choose('#gateBtn');await page.waitForFunction(()=>document.querySelector('#video').readyState>=1||document.querySelector('#toast').classList.contains('error'));
   assert.equal(await page.locator('#video').evaluate(v=>Math.round(v.duration)),10,'ordinary file input opens the existing review copy');
+  const previousUrl=await page.locator('#video').getAttribute('src');
   await page.locator('#libraryBtn').click();await choose('#libraryAdd');await page.waitForFunction(()=>!document.querySelector('#addConfirm').disabled);await page.locator('#addConfirm').click();
   await page.waitForFunction(()=>document.querySelector('#videoSelect').options.length===2||document.querySelector('#toast').classList.contains('error'));
-  assert.equal(await page.locator('#videoSelect option').count(),2,'ordinary file input also adds a new video');await page.waitForFunction(()=>document.querySelector('#video').readyState>=1);
+  assert.equal(await page.locator('#videoSelect option').count(),2,'ordinary file input also adds a new video');await page.waitForFunction(previous=>document.querySelector('#video').getAttribute('src')!==previous&&document.querySelector('#video').readyState>=1,previousUrl);
 },tenSecondReview);
 
 for(const where of ['the tab the agent uses','another tab'])await check(`a prompt open in ${where} takes the file of the agent’s new cut, not the old one`,[mine],async(page,context,width)=>{

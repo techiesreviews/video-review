@@ -87,7 +87,7 @@ async function changeReview(edit){
   const tx=(await db).transaction('kv','readwrite'),store=tx.objectStore('kv');
   return new Promise((resolve,reject)=>{
     let review,result,refused;const read=store.get('state');
-    read.onsuccess=()=>{try{review=read.result||emptyReview();result=edit(review);store.put(review,'state');}catch(error){refused=error;tx.abort();}};
+    read.onsuccess=()=>{try{review=read.result||emptyReview();result=edit(review,store);store.put(review,'state');}catch(error){refused=error;tx.abort();}};
     tx.oncomplete=()=>resolve({review,result});tx.onabort=()=>reject(refused||tx.error||Error('Browser storage was interrupted.'));
   });
 }
@@ -185,15 +185,21 @@ async function browserBackend(events){
     const manual=chosen&&!asked.versionOf&&!asked.announced&&!!asked.fingerprint&&!canIdentify;
     if(!asked.fingerprint&&asked.sha256&&!asked.announced&&!asked.registrationUpdated&&match===false)throw Error('That is another video. Choose the registered review file.');
     if(!manual&&!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
-    let arrived=false,previousKey;
-    await change(saved=>{
+    let arrived=false,previousKey;const disowned=[];
+    await change((saved,store)=>{
       const v=saved.videos.find(video=>video.id===id);if(!v)throw Error(RULES.messages.unknownVideo);
       if(videoStamp(v,saved.videos)!==expected)throw changedWhileOpening();
       const unopened=!v.fingerprint,number=versionNumber(saved.videos,v),others=versionsOf(saved.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
       if(other)throw Error(`That file is version ${versionNumber(saved.videos,other)} of this video. Choose the file of version ${number}.`);
       if(v.versionOf&&match===false&&!v.fileUnsure)throw Error(`That is another video. Choose the file of version ${number}.`);
       checkLength(v,length);previousKey=mediaKey(v);
-      for(const x of others)for(const key of ['fingerprint','fileSize','fileUnsure'])delete x[key];
+      for(const x of others){
+        disowned.push({id:x.id,key:mediaKey(x)});
+        for(const key of ['fingerprint','fileSize','fileUnsure'])delete x[key];
+        // Identity and private media are disowned together, so no tab can reopen the wrong bytes after commit.
+        x.mediaRevision=crypto.randomUUID();
+        for(const prefix of ['media:','handle:','verified-hash:'])store.delete(prefix+x.id);
+      }
       arrived=!!(manual||v.announced&&(match===false||match===null&&v.incoming));
       if(arrived){applyRender(saved,id,{},{newFile:true,stamp:new Date().toISOString()});v.mediaRevision=crypto.randomUUID();Object.assign(v,{fingerprint,fileSize:file.size});}
       else{
@@ -203,6 +209,7 @@ async function browserBackend(events){
         else if(match!==false){delete v.outgoing;if(v.announced&&chosen&&!unopened)v.fileUnsure=true;else if(!v.incoming&&!v.fileUnsure)delete v.announced;}
       }
     });
+    for(const old of disowned)if(files.get(old.id)?.key===old.key){files.delete(old.id);URL.revokeObjectURL(urls.get(old.id));urls.delete(old.id);}
     if(arrived)await settleVersion(id,previousKey);
     const v=current(id),key=mediaKey(v),remembered=await rememberFile({...v},file,handle);
     if(mediaKey(current(id))!==key)throw changedWhileOpening();
