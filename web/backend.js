@@ -152,8 +152,8 @@ async function browserBackend(events){
     const match=await isFileOf(asked,file,fingerprint);
     const canIdentify=!asked.fingerprint&&asked.registrationUpdated||match===true||!asked.fingerprint&&match!==false||match===null&&asked.fingerprint?.startsWith('sample-')&&await sampledFingerprint(file)===asked.fingerprint;
     const manual=chosen&&!asked.versionOf&&!asked.announced&&!!asked.fingerprint&&!canIdentify;
-    if(!manual&&!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
     if(!asked.fingerprint&&asked.sha256&&!asked.announced&&!asked.registrationUpdated&&match===false)throw Error('That is another video. Choose the registered review file.');
+    if(!manual&&!asked.versionOf&&!asked.announced&&!asked.outgoing&&!canIdentify)throw Error('The file changed. Wait for the agent to register the updated render.');
     const v=current(id),unopened=!v.fingerprint,number=versionNumber(state.videos,v),others=versionsOf(state.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
     if(other)throw Error(`That file is version ${versionNumber(state.videos,other)} of this video. Choose the file of version ${number}.`);
     if(v.versionOf&&match===false&&!v.fileUnsure)throw Error(`That is another video. Choose the file of version ${number}.`);
