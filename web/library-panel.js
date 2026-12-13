@@ -22,7 +22,7 @@ export function createLibraryPanel({getBackend,open,add,remove,restore,showError
         if(removed){choose.append(node('span','library-restore-label','Restore video'));choose.onclick=async()=>{try{await restore(entry.id);removed=false;close();}catch(e){showError(e.message);}};}
         else choose.onclick=()=>{close();open(entry.id,entry.atMs);};
         row.append(choose);
-        if(!removed){const forget=node('button','library-remove','×');forget.type='button';forget.setAttribute('aria-label','Remove '+entry.title+' from library');forget.title='Remove from library; keep the recording';forget.onclick=async()=>{try{if(await remove(entry.id,entry.title))refresh();}catch(e){showError(e.message);}};row.append(forget);}
+        if(!removed&&backend.removeVideo){const forget=node('button','library-remove','×');forget.type='button';forget.setAttribute('aria-label','Remove '+entry.title+' from library');forget.title='Remove from library; keep the recording';forget.onclick=async()=>{try{if(await remove(entry.id,entry.title))refresh();}catch(e){showError(e.message);}};row.append(forget);}
         results.append(row);
       }
       markActive();
@@ -34,5 +34,5 @@ export function createLibraryPanel({getBackend,open,add,remove,restore,showError
   menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();close();button.focus();}});
   $('#libraryAdd').onclick=()=>{close();add();};
   $('#libraryRemoved').onclick=()=>{removed=!removed;search.value='';refresh();search.focus();};
-  return {setActive(video){const version=$('#libraryLabel');version.textContent=video?.label||'';version.hidden=!video?.label;activeId=video?.id??null;markActive();},refresh};
+  return {setActive(video){const version=$('#libraryLabel');version.textContent=video?.label||'';version.hidden=!video?.label;activeId=video?.versionOf??video?.id??null;markActive();},refresh};
 }

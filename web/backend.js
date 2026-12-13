@@ -2,9 +2,10 @@
 //  - local:   the Python app (server.py) on this computer stores videos and comments in its data folder.
 //  - browser: the hosted app keeps comments in this browser (IndexedDB) and plays videos straight from disk.
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
-import { applyChange, applyRender, checkVideo, checkLabels, describe, timecode, RULES } from './review-core.js';
+import { applyChange, announceRender,applyRender, checkVideo, checkLabels, describe, lengthMargin, newestVideos, parseTime, timecode, versionNumber, versionsOf, RULES } from './review-core.js';
 import { normalizeTranscript, searchLibrary, storeTranscript } from './transcript-core.js';
 import { envelopeFromBytes } from './cut-boundary.js';
+import { fileSha256 } from './sha256.js';
 
 async function api(route,body,signal){const r=await fetch(route,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'}),...(signal?{signal}:{})});const result=await r.json();if(!r.ok)throw Error(result.error||'Could not save.');return result;}
 // The agent-status and open-video polls give up after three seconds, so a stalled server cannot hold them open. Comment refresh has no such deadline.
@@ -56,6 +57,8 @@ function localBackend(events){
     async removeVideo(id){return api('/api/library',{action:'remove',videoId:id});},
     async restoreVideo(id){return api('/api/library',{action:'restore',videoId:id});},
     async addPath(path,title){const video=await api('/api/library',{action:'add',path,title});videos=await api('/api/videos');return video;},
+    /** Changes when a video's transcript is replaced, not when only its preview cuts are saved. */
+    wordsVersion:v=>videos.find(x=>x.id===v.id)?.wordsVersion??null,
     async transcript(v){return api('/api/transcript/'+encodeURIComponent(v.id));},
     // How loud the video is every 5 ms, measured once on this computer (loudness.py), for cutting words at real pauses.
     // Null when it cannot be measured (no ffmpeg, no sound): cuts then use the waveform's decode or the word times.
@@ -70,8 +73,9 @@ function localBackend(events){
 }
 
 // IndexedDB: one key-value store for the review state, file handles and the session key.
-const db=new Promise((resolve,reject)=>{const r=indexedDB.open('video-review',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-async function idb(mode,fn){const tx=(await db).transaction('kv',mode),store=tx.objectStore('kv');return new Promise((resolve,reject)=>{let result;const r=fn(store);r.onsuccess=()=>{result=r.result;};tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error||r.error);tx.onabort=()=>reject(tx.error||Error('Browser storage was interrupted.'));});}
+// Opened when it is first needed: the demo, or a page with the local app, never makes it.
+let db;const openDb=()=>db??=new Promise((resolve,reject)=>{const r=indexedDB.open('video-review',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+async function idb(mode,fn){const tx=(await openDb()).transaction('kv',mode),store=tx.objectStore('kv');return new Promise((resolve,reject)=>{let result;const r=fn(store);r.onsuccess=()=>{result=r.result;};tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error||r.error);tx.onabort=()=>reject(tx.error||Error('Browser storage was interrupted.'));});}
 const idbGet=key=>idb('readonly',s=>s.get(key)), idbSet=(key,value)=>idb('readwrite',s=>s.put(value,key)), idbDelete=key=>idb('readwrite',s=>s.delete(key));
 const emptyReview=()=>({videos:[],comments:[],appliedOps:[]});
 /**
@@ -93,13 +97,16 @@ export async function sampledFingerprint(file){const MiB=1<<20,head=await file.s
 function randomKey(){const bytes=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 
 const mediaKey=video=>video.mediaRevision||'duration:'+video.durationMs;
-async function checkMediaDuration(video,file){
-  const actual=await new Promise((resolve,reject)=>{const probe=document.createElement('video'),url=URL.createObjectURL(file);let timer;
+/** How long a file plays, in ms. */
+function measuredLength(file){
+  return new Promise((resolve,reject)=>{const probe=document.createElement('video'),url=URL.createObjectURL(file);let timer;
     const finish=(error,value)=>{clearTimeout(timer);probe.removeAttribute('src');probe.load();URL.revokeObjectURL(url);error?reject(error):resolve(value);};
     probe.preload='metadata';probe.onloadedmetadata=()=>finish(null,Math.round(probe.duration*1000));probe.onerror=()=>finish(Error('This browser cannot read that video. Choose an H.264 MP4.'));
     timer=setTimeout(()=>finish(Error('Could not read the video duration. Please choose the file again.')),20000);probe.src=url;
   });
-  if(!Number.isFinite(actual)||Math.abs(actual-video.durationMs)>Math.max(60,1000/video.fps))throw Error(`That file is a different cut (${timecode(actual)}). This review needs ${timecode(video.durationMs)}. Choose the updated render; your comments are kept.`);
+}
+function checkLength(video,actual){
+  if(!Number.isFinite(actual)||Math.abs(actual-video.durationMs)>lengthMargin(video))throw Error(`That file is a different cut (${timecode(actual)}). This review needs ${timecode(video.durationMs)}. Choose the updated render; your comments are kept.`);
 }
 
 const canRememberFiles='showOpenFilePicker' in window;
@@ -111,7 +118,7 @@ export async function pickVideoFile(){
 async function browserBackend(events){
   let state=(await idbGet('state'))||emptyReview();
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
-  const contextState=()=>({videos:state.videos.map(v=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
+  const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
   // The page holds on to its videos, e.g. in the prompt that asks for a file and in the transcript, so a change made
   // here or in another tab updates those same objects.
   function take(review){
@@ -132,7 +139,8 @@ async function browserBackend(events){
     take((await idbGet('state'))||state);relay.share();events.onExternalChange?.('tab');
   };
 
-  function useFile(id,file){const video=state.videos.find(v=>v.id===id);files.set(id,{file,key:mediaKey(video)});URL.revokeObjectURL(urls.get(id));const url=URL.createObjectURL(file);urls.set(id,url);relay.share();return {url};}
+  // onDisk: the file itself, not this browser's copy of it, so reading it again shows whether it changed.
+  function useFile(id,file,onDisk){const video=state.videos.find(v=>v.id===id);files.set(id,{file,key:mediaKey(video),onDisk});URL.revokeObjectURL(urls.get(id));const url=URL.createObjectURL(file);urls.set(id,url);relay.share();return {url};}
   async function rememberFile(v,file,handle){
     let remembered=false;
     if(handle){try{await idbSet('handle:'+v.id,handle);remembered=true;}catch{}}
@@ -142,24 +150,117 @@ async function browserBackend(events){
     return remembered;
   }
 
+  function current(id){const v=state.videos.find(x=>x.id===id);if(!v)throw Error(RULES.messages.unknownVideo);return v;}
+  const videoStamp=(v,videos)=>JSON.stringify([v.id,v.versionOf,versionNumber(videos,v),v.durationMs,v.fps,v.keepRanges,v.fingerprint,v.fileSize,v.fileUnsure,v.mediaRevision,v.sha256,v.announced]);
+  const changedWhileOpening=()=>Error('The video changed while its file was being checked. Choose the updated file again.');
+  /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
+  async function isFileOf(video,file,fingerprint){
+    if(video.fingerprint?.startsWith('sample-'))return video.fingerprint===fingerprint;
+    // The hash a video was registered with is its first version's.
+    const hash=[versionNumber(state.videos,video)===1?video.sha256:null,video.fingerprint].find(x=>/^[0-9a-f]{64}$/i.test(x??''));
+    if(hash){
+      if(file.size>256*1024*1024)events.onMediaNotice?.('Checking that this is the right file. A long video can take a minute.');
+      return await fileSha256(file)===hash.toLowerCase();
+    }
+    return video.fileSize&&video.fileSize!==file.size?false:null;
+  }
+  /** Opens a file for a version and remembers it. An older version takes its own file only; when nothing can say which
+   * file that is, the reviewer's choice stays open to change (fileUnsure). On the newest, another file than the one
+   * reviewed makes the new version the agent announced while this browser could not read the file. The same file ends
+   * that announcement, unless words wait for the new render or the reviewer chose the file (chosen): it may be the old
+   * file under its new name. */
+  async function openFile({id},file,handle,chosen=false){
+    const asked=structuredClone(current(id)),expected=videoStamp(asked,state.videos);
+    const fingerprint=await sampledFingerprint(file),length=await measuredLength(file);
+    const match=asked.versionOf||asked.announced||asked.outgoing?await isFileOf(asked,file,fingerprint):null;
+    let arrived=false,previousKey;
+    await change(saved=>{
+      const v=saved.videos.find(video=>video.id===id);if(!v)throw Error(RULES.messages.unknownVideo);
+      if(videoStamp(v,saved.videos)!==expected)throw changedWhileOpening();
+      const unopened=!v.fingerprint,number=versionNumber(saved.videos,v),others=versionsOf(saved.videos,v.id).filter(x=>x.id!==v.id&&x.fingerprint===fingerprint),other=others.find(x=>!(x.versionOf&&x.fileUnsure));
+      if(other)throw Error(`That file is version ${versionNumber(saved.videos,other)} of this video. Choose the file of version ${number}.`);
+      if(v.versionOf&&match===false&&!v.fileUnsure)throw Error(`That is another video. Choose the file of version ${number}.`);
+      checkLength(v,length);previousKey=mediaKey(v);
+      for(const x of others)for(const key of ['fingerprint','fileSize','fileUnsure'])delete x[key];
+      arrived=!!(v.announced&&(match===false||match===null&&v.incoming));
+      if(arrived){applyRender(saved,id,{},{newFile:true,stamp:new Date().toISOString()});v.mediaRevision=crypto.randomUUID();Object.assign(v,{fingerprint,fileSize:file.size});}
+      else{
+        if(!v.fingerprint?.startsWith('sample-')||v.versionOf&&v.fileUnsure)Object.assign(v,{fingerprint,fileSize:file.size});
+        if(v.versionOf){if(match===null)v.fileUnsure=true;}
+        else if(match!==false){delete v.outgoing;if(v.announced&&chosen&&!unopened)v.fileUnsure=true;else if(!v.incoming&&!v.fileUnsure)delete v.announced;}
+      }
+    });
+    if(arrived)await settleVersion(id,previousKey);
+    const v=current(id),key=mediaKey(v),remembered=await rememberFile({...v},file,handle);
+    if(mediaKey(current(id))!==key)throw changedWhileOpening();
+    const opened={...useFile(id,file,true),remembered,fingerprint};
+    if(arrived)events.onExternalChange?.('version');return opened;
+  }
+
+  /** Whether a video's file changed since it was reviewed: newFile is null when this browser cannot read the file now. */
+  async function readChange(v,{action,render={}}){
+    const opening=action==='open-video';if(v.versionOf)return {newFile:opening?null:false};
+    const longer=render.durationMs!=null&&Math.abs(parseTime(render.durationMs)-v.durationMs)>lengthMargin(v);
+    const open=files.get(v.id),handle=await idbGet('handle:'+v.id);
+    if(v.fingerprint?.startsWith('sample-'))for(const get of [async()=>handle&&await handle.queryPermission({mode:'read'})==='granted'&&handle.getFile(),()=>open?.onDisk&&open.file])try{
+      const file=await get();if(!file)continue;
+      const fingerprint=await sampledFingerprint(file);
+      // The file here is still the reviewed one, but the render has another length: it was made somewhere else.
+      if(fingerprint===v.fingerprint&&longer)return {newFile:true};
+      return {newFile:fingerprint!==v.fingerprint,fingerprint,fileSize:file.size};
+    }catch{} // An unreadable handle leaves file identity unknown; the reviewer must choose the file.
+    // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
+    const only=versionsOf(state.videos,v.id).length===1;
+    if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
+    return {newFile:null};
+  }
+  /** Saves a new version, which starts without a file. The private copy of the old file goes with the older version it
+   * belongs to, after the save, so a copy never belongs to a version that is not stored. */
+  async function settleVersion(id,previousKey){
+    if(files.get(id)?.key===previousKey)files.delete(id);
+    const copy=await idbGet('media:'+id);if(!copy||copy.key!==previousKey)return;
+    try{
+      const sample=await sampledFingerprint(copy.file),owner=versionsOf(state.videos,id).slice(1).find(x=>x.fingerprint?.startsWith('sample-')?x.fingerprint===sample:x.fingerprint&&copy.key===mediaKey(x));
+      if(owner)await idbSet('media:'+owner.id,{...copy,key:mediaKey(owner)});
+    }catch{} // An unreadable cached copy cannot identify an older version; that version asks for its own file.
+    // Another tab may already have remembered the new render. Remove only the cache entry this operation replaced.
+    const tx=(await openDb()).transaction('kv','readwrite'),store=tx.objectStore('kv'),read=store.get('media:'+id);
+    await new Promise((resolve,reject)=>{read.onsuccess=()=>{if(read.result?.key===previousKey)store.delete('media:'+id);};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||read.error);tx.onabort=()=>reject(tx.error||Error('Browser storage was interrupted.'));});
+  }
+  /** File identity is read before a transaction; version changes and all comment remapping commit together. */
+  function applyUpdate(saved,op,read,apply){
+    const v=saved.videos.find(video=>video.id===op.cmd.videoId);if(!v)throw Error(RULES.messages.unknownVideo);
+    if(videoStamp(v,saved.videos)!==read.expected)throw changedWhileOpening();
+    const {newFile:changed,expected,...file}=read,opening=op.cmd.action==='open-video',newFile=v.announced&&!changed?null:changed,stamp=new Date().toISOString(),previousKey=mediaKey(v),count=saved.videos.length,result=apply({newFile,stamp});
+    const settle=saved.videos.length>count;
+    if(settle){v.mediaRevision=op.id;Object.assign(v,{fingerprint:undefined,fileSize:undefined,...file});}
+    else{
+      if(file.fingerprint)delete v.outgoing;
+      if(opening&&newFile===null&&(v.fingerprint||saved.transcripts?.[v.id])){announceRender(saved,v,stamp);v.mediaRevision=op.id;}
+      else if(mediaKey(v)!==previousKey)v.mediaRevision=previousKey;
+    }
+    return {result,settle,previousKey};
+  }
+
   // Applies a change the agent queued, exactly once even if it is delivered twice.
   async function applyAgentOp(op){
     try{
-      const {action,videoId}=op.cmd;let again=false;
+      const {action,videoId}=op.cmd;let again=false,effect,read;
+      if(action==='set-transcript'||action==='open-video'&&Object.keys(op.cmd.render||{}).length){const v=structuredClone(current(videoId)),expected=videoStamp(v,state.videos);read={...await readChange(v,op.cmd),expected};}
       let result=await change(saved=>{
         if(saved.appliedOps?.includes(op.id)){again=true;return {note:'Already applied'};}
-        const find=id=>saved.videos.find(v=>v.id===id);
-        saved.appliedOps=[...(saved.appliedOps||[]).slice(-99),op.id];
-        if(action==='open-video'){const v=find(videoId);if(!v)throw Error(RULES.messages.unknownVideo);if(Object.keys(op.cmd.render||{}).length){applyRender(saved,v.id,op.cmd.render);v.mediaRevision=op.id;}return v;}
-        if(action==='set-transcript'){const transcript=storeTranscript(saved,videoId,op.cmd.transcript);return {videoId,words:transcript.words.length,revision:transcript.revision};}
-        if(action==='get-transcript')return {videoId,transcript:saved.transcripts?.[videoId]??null};
-        if(action==='register-video'){const v=checkVideo(op.cmd.video,saved.videos);saved.videos.push(v);return {video:v,note:'The reviewer is asked to open the file to review it.'};}
-        const c=applyChange(saved,op.cmd);return c?{comment:describe(find(c.videoId),c)}:{};
+        const find=id=>saved.videos.find(v=>v.id===id);let result;
+        if(action==='open-video'){if(read)effect=applyUpdate(saved,op,read,options=>applyRender(saved,videoId,op.cmd.render,options));result=find(videoId);if(!result)throw Error(RULES.messages.unknownVideo);}
+        else if(action==='set-transcript'){effect=applyUpdate(saved,op,read,options=>storeTranscript(saved,videoId,op.cmd.transcript,options));const transcript=effect.result;result={videoId,words:transcript.words.length,revision:transcript.revision,...(find(videoId).incoming?{note:'These words wait for the new render. The reviewer still has the version before it open.'}:{})};}
+        else if(action==='get-transcript')result={videoId,transcript:saved.transcripts?.[videoId]??null};
+        else if(action==='register-video'){const v=checkVideo(op.cmd.video,saved.videos);saved.videos.push(v);result={video:v,note:'The reviewer is asked to open the file to review it.'};}
+        else{const c=applyChange(saved,op.cmd);result=c?{comment:describe(find(c.videoId),c)}:{};}
+        saved.appliedOps=[...(saved.appliedOps||[]).slice(-99),op.id];return result;
       });
       if(again)return {ok:true,result};
-      if(action==='open-video'){const v=result;await events.onOpenVideo?.(op.cmd);const fileOpen=files.get(v.id)?.key===mediaKey(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
-      events.onExternalChange?.('agent',op.cmd);
-      return {ok:true,result};
+      if(effect?.settle)await settleVersion(videoId,effect.previousKey);
+      if(action==='open-video'){await events.onOpenVideo?.(op.cmd);const v=current(videoId),fileOpen=files.get(v.id)?.key===mediaKey(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
+      events.onExternalChange?.('agent',op.cmd);return {ok:true,result};
     }catch(e){return {ok:false,error:e.message};}
   }
 
@@ -198,43 +299,46 @@ async function browserBackend(events){
     async apply(cmd){await change(saved=>applyChange(saved,{...cmd,author:RULES.pageAuthor}));return state.comments;},
     async refresh(){return state.comments;},
     async transcript(v){return state.transcripts?.[v.id]??null;},
+    wordsVersion(v){const {draftEdits,...words}=state.transcripts?.[v.id]??{};return words.words?JSON.stringify(words):null;},
     async saveTranscript(v,data,{editsOnly=false}={}){return change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));},
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
-    async media(v){
-      const handle=await idbGet('handle:'+v.id);
+    async media({id}){
+      const v=current(id),handle=await idbGet('handle:'+v.id);
       const cached=await idbGet('media:'+v.id),old=files.get(v.id),key=mediaKey(v);let staleHandle=false;
       if(handle){try{if(await handle.queryPermission({mode:'read'})==='granted'){
         const file=await handle.getFile(),previous=old?.file||cached?.file;
         const same=previous&&file.size===previous.size&&file.lastModified===previous.lastModified;
         if((!old||old.key===key)&&(!cached||cached.key===key)||!same){
           if(same&&old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
-          await checkMediaDuration(v,file);await rememberFile(v,file,handle);return useFile(v.id,file);
+          return await openFile(v,file,handle);
         }else staleHandle=true;
       }}catch{staleHandle=true;}}
       if(old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
-      if(cached?.key===key&&cached.file instanceof Blob)return useFile(v.id,cached.file);
-      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');const file=await handle.getFile();await checkMediaDuration(v,file);await rememberFile(v,file,handle);return useFile(v.id,file);}};
+      if(cached?.key===key&&cached.file instanceof Blob)return useFile(v.id,cached.file,false);
+      if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');return openFile(v,await handle.getFile(),handle);}};
       return {needsFile:true,newRender:!!v.mediaRevision,fileName:v.fileName};
     },
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */
-    async attach(v,file,handle){
-      await checkMediaDuration(v,file);const remembered=await rememberFile(v,file,handle);
-      const details={fileSize:file.size,fingerprint:await sampledFingerprint(file),fileName:file.name};
-      Object.assign(v,details);await change(saved=>{const video=saved.videos.find(x=>x.id===v.id);if(video)Object.assign(video,details);});
-      return {...useFile(v.id,file),remembered};
-    },
+    async attach(v,file,handle){const opened=await openFile(v,file,handle,true);await change(saved=>{const video=saved.videos.find(x=>x.id===v.id);if(video)video.fileName=file.name;});return opened;},
     async addVideo({file,handle,title,fps,durationMs}){
       const id=(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'video')+'-'+randomKey().slice(0,5).toLowerCase().replace(/[^a-z0-9]/g,'x');
       const entry={id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:await sampledFingerprint(file)};
-      const v=await change(saved=>{const video=checkVideo(entry,saved.videos);saved.videos.push(video);return video;}),mediaRemembered=await rememberFile(v,file,handle);useFile(id,file);return {...v,mediaRemembered};
+      const v=await change(saved=>{const video=checkVideo(entry,saved.videos);saved.videos.push(video);return video;}),mediaRemembered=await rememberFile({...v},file,handle);useFile(id,file,true);return {...v,mediaRemembered};
     },
-    /** Keeps the duration the browser measured, e.g. after the file was re-rendered. */
     async updateVideo(id,changes){await change(saved=>{const v=saved.videos.find(x=>x.id===id);if(v)Object.assign(v,changes);});},
-    async searchVideos(query){return searchLibrary(state.videos,state.transcripts||{},query);},
-    async removedVideos(){return (state.archivedVideos||[]).map(x=>x.video);},
-    async removeVideo(id){await change(saved=>{const video=saved.videos.find(v=>v.id===id);if(!video)throw Error('Unknown video');(saved.archivedVideos||(saved.archivedVideos=[])).push({video,comments:saved.comments.filter(c=>c.videoId===id),transcript:saved.transcripts?.[id]});saved.videos=saved.videos.filter(v=>v.id!==id);saved.comments=saved.comments.filter(c=>c.videoId!==id);if(saved.transcripts)delete saved.transcripts[id];});},
-    async restoreVideo(id){await change(saved=>{const archive=saved.archivedVideos?.find(v=>v.video.id===id);if(!archive)throw Error('No archived video found');if(!saved.videos.some(v=>v.id===id))saved.videos.push(archive.video);for(const c of archive.comments)if(!saved.comments.some(x=>x.id===c.id))saved.comments.push(c);if(archive.transcript)(saved.transcripts||(saved.transcripts={}))[id]=archive.transcript;saved.archivedVideos=saved.archivedVideos.filter(v=>v.video.id!==id);});},
+    async searchVideos(query){return searchLibrary(newestVideos(state.videos),state.transcripts||{},query);},
+    async removedVideos(){return newestVideos((state.archivedVideos||[]).map(x=>x.video));},
+    async removeVideo(id){await change(saved=>{
+      const family=versionsOf(saved.videos,id);if(!family.length)throw Error('Unknown video');
+      for(const video of family){(saved.archivedVideos||(saved.archivedVideos=[])).push({video,comments:saved.comments.filter(c=>c.videoId===video.id),transcript:saved.transcripts?.[video.id]});if(saved.transcripts)delete saved.transcripts[video.id];}
+      const gone=new Set(family.map(v=>v.id));saved.videos=saved.videos.filter(v=>!gone.has(v.id));saved.comments=saved.comments.filter(c=>!gone.has(c.videoId));
+    });},
+    async restoreVideo(id){await change(saved=>{
+      const family=new Set(versionsOf((saved.archivedVideos||[]).map(x=>x.video),id).map(v=>v.id));if(!family.size)throw Error('No archived video found');
+      for(const archive of saved.archivedVideos.filter(x=>family.has(x.video.id))){if(!saved.videos.some(v=>v.id===archive.video.id))saved.videos.push(archive.video);for(const c of archive.comments)if(!saved.comments.some(x=>x.id===c.id))saved.comments.push(c);if(archive.transcript)(saved.transcripts||(saved.transcripts={}))[archive.video.id]=archive.transcript;}
+      saved.archivedVideos=saved.archivedVideos.filter(x=>!family.has(x.video.id));
+    });},
     async importState(data){
       if(!Array.isArray(data?.videos)||!Array.isArray(data?.comments))throw Error('That file is not a Video Review backup.');
       // Checked before anything is added: labels the list cannot show would break it on every visit. Older comments have none.

@@ -86,8 +86,9 @@ export function broughtBackLine({noteResolved=false,selectedAgain=false}={}){
   return 'Brought back.'+(noteResolved?' Its note is under Resolved.':'')+(selectedAgain?' Backspace deletes it again.':'');
 }
 
-/** The one plain line shown after a request is saved. */
+/** The one plain line shown after a request is saved. agentConnected: true, false, null when unknown, or 'demo'. */
 export function sentLine(agentConnected){
+  if(agentConnected==='demo')return 'Your note is saved in this demo.';
   if(agentConnected==null)return 'Agent status unavailable: your note is saved.';
   return agentConnected?'Sent to your agent. It shows in the comment list.':'No agent connected: your note is saved and waits for it.';
 }

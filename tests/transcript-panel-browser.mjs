@@ -34,7 +34,7 @@ try{
     const comments=async()=>JSON.parse(await readFile(join(temp,'comments.json'),'utf8')).comments;
     const word=i=>page.locator('.transcript-word').nth(i);
     const deleted=()=>page.locator('.transcript-word.removed-word').evaluateAll(nodes=>nodes.map(n=>n.textContent));
-    // Notes the sample rate of each audio decode, to see what Build waveform measures the loudness at.
+    // Notes the sample rate of each audio decode, to see what the waveform measures the loudness at.
     await page.addInitScript(()=>{const Native=window.OfflineAudioContext;window.decodeRates=[];window.OfflineAudioContext=class extends Native{constructor(...args){super(...args);window.decodeRates.push(this.sampleRate);}};});
     // While heldPauses is a list, the pauses between measuring slices (a message, nextTask in cut-boundary.js) wait in
     // it until releasePauses().
@@ -44,7 +44,7 @@ try{
       window.releasePauses=()=>{const held=window.heldPauses||[];window.heldPauses=null;for(const post of held)post();};
     });
     // On the desktop width the server cannot measure the loudness (as without ffmpeg), so the decode supplies it, as
-    // online; on the phone width the server's loudness is in before Build waveform, so the decode only draws the bars.
+    // online; on the phone width the server's loudness is in before the waveform builds, so the decode only draws the bars.
     const serverMeasures=name==='phone';
     if(!serverMeasures)await page.route('**/api/loudness/**',route=>route.fulfill({status:503,body:''}));
     const loudnessAnswered=page.waitForResponse(response=>response.url().includes('/api/loudness/'));
@@ -62,20 +62,20 @@ try{
     });
     assert.equal(new Set(looks).size,3,`${name}: the playing, selected, and playing-and-selected words each look different: ${JSON.stringify(looks)}`);
 
-    // Build waveform decodes the audio at the rate the server measures loudness at when the decode supplies the
+    // The waveform decodes the audio at the rate the server measures loudness at when the decode supplies the
     // loudness, so cut edges online match the server's; with the server's loudness in, at 8 kHz for the bars only,
     // which holds half the samples (TOOLS-475).
     await (await loudnessAnswered).body();await page.evaluate(()=>new Promise(done=>setTimeout(done,100)));
     // The bars are measured in slices; when the video goes away meanwhile, the measurement that finishes later is not
-    // used: no bars, and Build waveform stays offered.
+    // used. A new video starts its own measurement.
     await page.evaluate(()=>{window.heldPauses=[];});
-    await page.locator('#buildWaveform').click();
+    await page.locator('#waveformToggle').click();
     await page.waitForFunction(()=>window.heldPauses?.length>0);
     await page.evaluate(()=>{document.querySelector('#video').dispatchEvent(new Event('emptied'));window.releasePauses();});
     await page.evaluate(()=>new Promise(done=>setTimeout(done,200)));
-    assert.deepEqual(await page.evaluate(()=>{const button=document.querySelector('#buildWaveform');return [button.hidden,button.disabled];}),[false,false],`${name}: a measurement that finished after the video went away is not used.`);
-    await page.locator('#buildWaveform').click();
-    await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden||!document.querySelector('#buildWaveform').disabled);
+    assert.ok(await page.locator('#buildWaveform').isHidden(),'An interrupted build is not a failure.');
+    await page.evaluate(()=>document.querySelector('#video').dispatchEvent(new Event('loadedmetadata')));
+    await page.locator('#waveformCanvas[aria-busy=false]').waitFor();
     assert.equal(await page.locator('#waveformStatus').innerText(),'',`${name}: the waveform builds.`);
     const rate=serverMeasures?8000:16000;
     assert.deepEqual(await page.evaluate(()=>window.decodeRates),[rate,rate],`${name}: each decode at ${serverMeasures?'8 kHz with the server\'s loudness in':'16 kHz for the loudness'}.`);
@@ -235,6 +235,8 @@ try{
     // so in a short line on the bar, not in a toast. The newer words are never overwritten, and Delete then saves.
     await page.locator('#toast').evaluate(n=>n.classList.remove('show','error'));
     const replace=async (id,text)=>writeFile(join(temp,'transcripts/words.json'),JSON.stringify({words:words.map(w=>w.id===id?{...w,text}:w),cuts:[{id:'J1',atMs:3000}],revision:'elsewhere-'+id}));
+    const library=await (await page.request.get(new URL('/api/videos',page.url()).href)).text(),unheard=route=>route.fulfill({status:200,contentType:'application/json',body:library});
+    await page.route('**/api/videos',unheard);
     await replace('W10','ten-new');
     await word(10).click();await page.locator('#transcriptNote').fill('tighter');
     const scrolled=await page.locator('#transcriptText').evaluate(n=>n.scrollTop);
@@ -339,7 +341,26 @@ try{
     await page.waitForSelector('.transcript-word');
     await word(9).click();
     assert.equal(await page.locator('#transcriptNote').inputValue(),'keep me',`${name}: the typed note survives the transcript being away.`);
-    await page.locator('#transcriptNote').fill('');
+
+    // This page does hear of newer words: a selection with a half typed note stays as it is, and the words come in once
+    // it is closed, with the text at the same place.
+    await replace('W15','fifteen-again');
+    const heard=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/videos');
+    await page.unroute('**/api/videos',unheard);
+    await heard();await heard();await heard();
+    assert.deepEqual(await page.locator('.transcript-word.selected').allInnerTexts(),['word9'],`${name}: newer words do not drop the selection.`);
+    assert.equal(await page.locator('#transcriptNote').inputValue(),'keep me',`${name}: newer words do not drop a half typed note.`);
+    assert.equal(await word(15).innerText(),'word15',`${name}: the words wait while the panel is in use.`);
+    await page.locator('#transcriptNote').fill('');await page.locator('#clearTranscriptSelection').click();
+    // With Follow on the text centres on the spoken word whenever its room changes, so the place is checked with it off.
+    const follow=on=>page.locator('#followTranscript').evaluate((n,on)=>{n.checked=on;n.dispatchEvent(new Event('change',{bubbles:true}));return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));},on);
+    await follow(false);
+    const place=await page.locator('#transcriptText').evaluate(n=>n.scrollTop=Math.min(20,n.scrollHeight-n.clientHeight));
+    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[15].textContent==='fifteen-again');
+    assert.ok(Math.abs(await page.locator('#transcriptText').evaluate(n=>n.scrollTop)-place)<=2,`${name}: newer words keep the place in the text.`);
+    await follow(true);
+    await replace('W15','word15');
+    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[15].textContent==='word15');
 
     // A note on a join goes to the agent with the join's id.
     await page.locator('.transcript-join',{hasText:'J1'}).click();

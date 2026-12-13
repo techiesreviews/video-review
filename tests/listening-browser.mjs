@@ -24,10 +24,10 @@ try{
  // Listening: with the Video panel hidden, the sound and everything else go on.
  await page.locator('.panel[data-panel=video] .panel-close').click();
  await page.locator('video').waitFor({state:'hidden'});
+ assert.equal(await page.locator('#seek').isVisible(),true,'Timeline is shown first.');
+ await page.locator('#waveformToggle').click();
  assert.equal(await page.locator('#seek').isVisible(),false,'Waveform replaces the seek bar.');
  assert.equal(await page.locator('#waveformPanel').evaluate(n=>Boolean(n.closest('.controls'))),true);
- await page.locator('#waveformToggle').click();assert.equal(await page.locator('#seek').isVisible(),true);
- await page.locator('#waveformToggle').click();
  async function centred(index){
   await page.locator('.transcript-word').nth(index).click();
   await page.waitForFunction(i=>document.querySelector('.transcript-word.spoken')?.dataset.index===String(i),index);
@@ -37,7 +37,7 @@ try{
  await centred(20);const before=await page.locator('video').evaluate(v=>v.currentTime);await page.locator('#play').click();
  await page.waitForFunction(t=>document.querySelector('video').currentTime>t+.5,before);await page.locator('#play').click();
  assert.notEqual(await page.locator('#currentTime').innerText(),'0:00.000','Hidden-video audio playback advances the visible clock.');
- await page.locator('#buildWaveform').click();await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden,{timeout:20000});
+ await page.locator('#waveformCanvas[aria-busy=false]').waitFor();
  assert.equal(await page.locator('#waveformStatus').textContent(),'','No persistent waveform help text.');
  // Ctrl + wheel zooms about the playhead, rather than the cursor or browser page.
  await page.locator('#clearTranscriptSelection').click();
@@ -111,7 +111,7 @@ try{
  await page.setViewportSize({width:390,height:844});await centred(30);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'The page has no sideways scrolling on a phone.');
  await mkdir('data/test-artifacts',{recursive:true});await page.screenshot({path:'data/test-artifacts/listening-mobile.png',fullPage:true});
- await page.setViewportSize({width:1440,height:1040});await page.locator('#clearTranscriptSelection').click();await centred(24);await page.locator('#buildWaveform').click();await page.waitForFunction(()=>document.querySelector('#buildWaveform').hidden);await page.screenshot({path:'data/test-artifacts/listening-desktop.png'});
+ await page.setViewportSize({width:1440,height:1040});await page.locator('#clearTranscriptSelection').click();await centred(24);await page.locator('#waveformStart').waitFor();await page.screenshot({path:'data/test-artifacts/listening-desktop.png'});
  const note=await page.locator('#transcriptNote').boundingBox(),panel=await page.locator('#transcriptPanel').boundingBox();assert.ok(note.y+note.height<=panel.y+panel.height+1,'Inline note remains inside the transcript panel.');
  assert.deepEqual(errors,[]);
  console.log('PASS: hidden-picture playback, centred first/middle/last words, local waveform decoding, handle and keyboard cuts, audition, pause preservation, undo, saved view and mobile layout.');

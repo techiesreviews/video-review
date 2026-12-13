@@ -72,8 +72,8 @@ try{
     assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · SFX');
     await note.hover();await press(note,'Delete');await page.locator('#toastAction').click();
     assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · SFX');
-    for(const enabled of [true,false]){
-      if(!enabled)await page.locator('#waveformToggle').click();
+    for(const enabled of [false,true]){
+      if(enabled)await page.locator('#waveformToggle').click();
       assert.ok(await page.locator('.pin[aria-label*="AI"]').evaluate(pin=>{
         const track=pin.parentNode.getBoundingClientRect();
         return Math.abs(pin.getBoundingClientRect().right-track.left-track.width*.7)<1;

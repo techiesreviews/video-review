@@ -23,6 +23,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   const panels={},seams=[];
   let drawn=null,theater=false,needed=null,asking=null,stopDrag=null,moving=null;
   let lent=null;   // the layout on screen after a line moved with a question open; the saved one has that move in its own sizes
+  let questionChoices=1;
   let alone=false; // the question has the whole dock, for among the other panels it is too small to answer
   let left=false;  // the user chose another panel over that, and keeps it until the question has room again
   let leaving=false; // full screen takes a moment to close; the panels already show, so one can take the focus
@@ -73,7 +74,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
   const showPanel=key=>bringUp(key,own=>show(own,key));
   /** Whether the question gets the whole dock. */
   function giveRoom() {
-    const tight=crowded(among(),dock.clientWidth,dock.clientHeight);
+    const tight=crowded(among(),dock.clientWidth,dock.clientHeight,{choices:questionChoices});
     left&&=tight;alone=tight&&!left;
   }
   /** Move a line by `delta` pixels from where it was in `own`, the saved layout, and in `open`, the one on screen. */
@@ -295,10 +296,10 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     show(key) {if(!onScreen().includes(key))showPanel(key);},
     isOnScreen:key=>onScreen().includes(key),
     /** Show a panel for as long as something in it needs an answer, without changing the saved layout. Null ends it. */
-    need(key) {
-      if(needed===key&&asking===key)return;
+    need(key,{choices=1}={}) {
+      if(needed===key&&asking===key&&questionChoices===choices)return;
       stopDrag?.(false);
-      needed=asking=key;lent=null;left=false;giveRoom();draw();
+      needed=asking=key;questionChoices=choices;lent=null;left=false;giveRoom();draw();
     },
     setTheater(on) {if(theater!==on){theater=on;draw();}},
   };

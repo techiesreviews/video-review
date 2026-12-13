@@ -46,6 +46,7 @@
     "duration": "durationMs must be positive",
     "keepRanges": "keepRanges must be [[startFrame, endFrame], …]",
     "videoIdFormat": "Use letters, digits, dot, dash or underscore for the id",
+    "olderVersion": "That is an older version. Send the new render to the video's own id, the one in versionOf",
     "videoIdTaken": "That id already exists; use a new id for a new cut",
     "fps": "fps must be a positive number",
     "transcriptChanged": "The transcript changed while this was saving (a new render or an import), so this edit was not saved. Check the new transcript and try again."
