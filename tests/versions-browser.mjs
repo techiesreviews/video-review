@@ -106,13 +106,13 @@ try{
       await app.put('edit.wav',first);
       await page.evaluate(({entry,transcript,comments})=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').put({videos:[{...entry,fileName:'edit.wav'},{...entry,id:'demo.v1',versionOf:'demo',version:1}],comments,transcripts:{demo:transcript,'demo.v1':transcript}},'state');tx.oncomplete=()=>{open.result.close();done();};};}),{entry,transcript,comments});
       await page.reload();await page.locator('#versionsBtn').waitFor();
-      const pick=async()=>{if(withHandle)await page.locator('#gateBtn').click();else{const chosen=page.waitForEvent('filechooser');await page.locator('#gateBtn').click();await (await chosen).setFiles({name:'edit.wav',mimeType:'audio/wav',buffer:first});}await page.waitForFunction(()=>document.querySelector('#video').readyState>=2&&Math.round(document.querySelector('#video').duration)===8);};
+      const pick=async()=>{if(withHandle)await page.locator('#gateBtn').click();else{const chosen=page.waitForEvent('filechooser');await page.locator('#gateBtn').click();await (await chosen).setFiles({name:'edit.wav',mimeType:'audio/wav',buffer:first});}await page.waitForFunction(()=>document.querySelector('#gate').hidden&&!!document.querySelector('#video').getAttribute('src')&&document.querySelector('#video').readyState>=2&&Math.round(document.querySelector('#video').duration)===8);};
       const select=async older=>{await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(older?1:0).click();};
       await select(true);await page.locator('#gate').waitFor();await pick();assert.equal((await app.state()).videos.find(v=>v.versionOf).fileUnsure,true);
       await select(false);await page.locator('#gate').waitFor();await pick();
-      await select(true);await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'a corrected association must ask for the older file, not play cached newer bytes');
+      await select(true);await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'a corrected association must ask for the older file, not play cached newer bytes'); // Give wrongly cached playback time to start before checking it is refused.
       await page.reload();await page.locator('#versionsBtn').waitFor();if(await page.locator('#versionsBtn .version-name').innerText()!=='Version 1')await select(true);
-      await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'the older version must still ask after refresh');assert.deepEqual(app.errors,[]);
+      await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'the older version must still ask after refresh');assert.deepEqual(app.errors,[]); // Give wrongly cached playback time to start after refresh before checking it is refused.
       await app.context.close();console.log(`PASS corrected provisional association forgets newer media before and after refresh at ${width}, handle=${withHandle}`);
     }
     await stop(server);
