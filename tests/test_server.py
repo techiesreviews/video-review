@@ -262,6 +262,19 @@ class ReviewServerTests:
                 assert kind==('application/json' if name.endswith('.json') else 'text/javascript'),(name,kind)
                 assert r.read()==(web/name).read_bytes(),name
 
+    def test_only_page_files_in_the_web_folder_are_served(self):
+        with tempfile.TemporaryDirectory() as folder:
+            web=Path(folder)/'web';(web/'demo').mkdir(parents=True);(web/'.private').mkdir()
+            for name in ('index.html','new-module.js','demo/clip.mp4','notes.txt','.hidden.js','.private/secret.js','../outside.js'):
+                (web/name).write_text(name,encoding='utf-8')
+            port=self.httpd.server_port
+            with mock.patch.object(server,'WEB',web):
+                for path,name in (('/','index.html'),('/index.html','index.html'),('/new-module.js?v=2','new-module.js'),('/demo/clip.mp4','demo/clip.mp4')):
+                    assert self.raw_request(f'127.0.0.1:{port}',path)==(200,name.encode()),path
+                for path in ('/missing.js','/demo','/notes.txt','/.hidden.js','/.private/secret.js','/../outside.js','/demo/../../outside.js',
+                             '/%2e%2e/outside.js','/..\\outside.js',str(Path(folder)/'outside.js')):
+                    assert self.raw_request(f'127.0.0.1:{port}',path)[0]==404,path
+
     def test_the_demo_video_is_served_in_parts(self):
         # The browser asks for the demo video in parts, as it does for a reviewer's own video.
         movie=(Path(server.__file__).resolve().parent/'web'/'demo'/'shapes.mp4').read_bytes()
