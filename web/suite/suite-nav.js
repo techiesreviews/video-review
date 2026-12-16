@@ -401,6 +401,18 @@ const ICONS = {
 };
 
 const BaseElement = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
+let cachedSheet = null;
+function attachSuiteStyles(root) {
+  if (typeof CSSStyleSheet !== 'undefined' && 'adoptedStyleSheets' in root) {
+    if (!cachedSheet) {
+      cachedSheet = new CSSStyleSheet();
+      cachedSheet.replaceSync(SHEET_CSS);
+    }
+    root.adoptedStyleSheets = [cachedSheet];
+    return '';
+  }
+  return `<style>${SHEET_CSS}</style>`;
+}
 
 export class TechiesSuiteElement extends BaseElement {
   static get observedAttributes() {
@@ -623,8 +635,9 @@ export class TechiesSuiteElement extends BaseElement {
     if (!this.shadowRoot || this._rendered) return;
     this._rendered = true;
     const root = this.shadowRoot;
+    const styleFallback = attachSuiteStyles(root);
     root.innerHTML = `
-      <style>${SHEET_CSS}</style>
+      ${styleFallback}
       <div class="wrap">
         <button class="trigger" type="button" aria-label="Techies apps" aria-haspopup="dialog" aria-expanded="false" title="Techies apps">
           <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.grid}</svg>

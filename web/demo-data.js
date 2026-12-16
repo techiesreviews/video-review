@@ -41,7 +41,7 @@ export const DEMO={
     {author:'you',labels:['Edit'],startMs:600,text:'Give the opening a little more room.'},
     {author:'ai',labels:['Edit'],startMs:610,text:'Check the contrast behind the words.'},
     {author:'you',labels:['Edit'],startMs:620,text:'Leave space around the caption.'},
-    {author:'ai',labels:['Edit'],startMs:630,text:'Try a quieter first note.'},
+    {author:'ai',labels:['Edit'],startMs:630,text:'Open Techies apps at the top left to try a different theme.'},
     {author:'you',labels:['Edit'],startMs:640,text:'Keep the bottom caption above the edge.'},
     {author:'ai',labels:['Edit'],startMs:650,text:'Use the same font size throughout.'},
     {author:'you',labels:['Edit'],startMs:660,text:'Avoid a sudden volume jump.'},

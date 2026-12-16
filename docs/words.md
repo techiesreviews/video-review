@@ -6,6 +6,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 ## The video and the library
 
+- **Suite switcher** — the **Techies apps** button at the top left. Open it to switch apps or choose a light, dark or system theme. `code:` `techies-suite`.
 - **Preview** — the test site, shown with the first eight characters of its Git commit. *Not:* video version, preview cut. `code:` `preview-version`.
 - **video** — one recording in the library, shown under its title. *Not:* file, project, media (in screens and messages). `code:` `video`, `videoId`.
 - **version** — one exact edit of a video (a new render is a new version). Open comments move to the newest version; done comments stay with the version they were made on. *Not:* revision, copy, build. `code:` `version`, the video's `id` and `label`; an older version has `versionOf`, the id of its video. Careful: `revision` in the code is the transcript's, not the video's.
