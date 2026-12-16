@@ -7,6 +7,47 @@ import { normalizeTranscript, searchLibrary, storeTranscript } from './transcrip
 import { envelopeFromBytes } from './cut-boundary.js';
 import { fileSha256 } from './sha256.js';
 import {createFileIdentityCache} from './file-identity.js';
+import {createHelperClient, DEFAULT_HELPER_URL, SIX_DIRS} from './suite/video-folder.js';
+
+export function setVideoSource(video,url){
+  if(url.startsWith(DEFAULT_HELPER_URL+'/api/videos/'))video.crossOrigin='anonymous';
+  else video.removeAttribute('crossorigin');
+  video.src=url;
+}
+
+// Keep paths and stream URLs out of saved reviews. A replaced file gets its own review.
+export async function discoverRenders(client,videoId){
+  if(!videoId)return [];
+  try{
+    const {items}=await client.listMedia(videoId);
+    return await Promise.all(items.filter(({relPath})=>
+      [SIX_DIRS.edit,SIX_DIRS.final].some(dir=>relPath.startsWith(dir+'/'))
+    ).map(async item=>{
+      const {relPath,name,size,mtimeMs}=item;
+      const id='studio-'+await sha256(JSON.stringify([videoId,relPath,size,mtimeMs]));
+      return {id,videoId,item,title:name,label:'Studio Helper · '+relPath.split('/')[0],
+        url:client.mediaStreamUrl(videoId,relPath)};
+    }));
+  }catch{return [];}
+}
+
+export async function readRenderTranscript(client,{videoId,item}){
+  if(!item.transcriptRel)return null;
+  try{return JSON.parse(await client.readSubfile(videoId,item.transcriptRel));}
+  catch{return null;}
+}
+
+export function saveRender(saved,render,{durationMs,fps},transcript){
+  const {id,title,label,item}=render;
+  if(!saved.videos.some(v=>v.id===id)){
+    const video=checkVideo({id,title,label,durationMs,fps:fps||30,fileName:item.name,fileSize:item.size},saved.videos);
+    saved.videos.push(video);
+  }
+  if(transcript&&!saved.transcripts?.[id]){
+    try{storeTranscript(saved,id,transcript);}
+    catch{ /* An incompatible sidecar must not block playback. */ }
+  }
+}
 
 async function api(route,body,signal){const r=await fetch(route,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'}),...(signal?{signal}:{})});const result=await r.json();if(!r.ok)throw Error(result.error||'Could not save.');return result;}
 // The agent-status and open-video polls give up after three seconds, so a stalled server cannot hold them open. Comment refresh has no such deadline.
@@ -110,19 +151,23 @@ function checkLength(video,actual){
   if(!Number.isFinite(actual)||Math.abs(actual-video.durationMs)>lengthMargin(video))throw Error(`That file is a different cut (${timecode(actual)}). This review needs ${timecode(video.durationMs)}. Choose the updated render; your comments are kept.`);
 }
 
-const canRememberFiles='showOpenFilePicker' in window;
+const canRememberFiles='showOpenFilePicker' in globalThis;
 export async function pickVideoFile(){
   if(canRememberFiles){const [handle]=await window.showOpenFilePicker({id:'video-review',types:[{description:'Video',accept:{'video/*':['.mp4','.mov','.m4v','.webm','.mkv']}}]});return {file:await handle.getFile(),handle};}
   return new Promise((resolve,reject)=>{const input=Object.assign(document.createElement('input'),{type:'file',accept:'video/*'});input.onchange=()=>input.files[0]?resolve({file:input.files[0],handle:null}):reject(new DOMException('No file chosen','AbortError'));input.oncancel=()=>reject(new DOMException('No file chosen','AbortError'));input.click();});
 }
 
 async function browserBackend(events){
+  const helper=createHelperClient({fetchImpl:(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(10000)})});
+  const streams=new Map();
+  let renders=new Map(),generation=0;
   const checking=file=>{if(file.size>256*1024*1024)events.onMediaNotice?.('Checking this file before opening it. A long video can take a minute.');};
   const identity=createFileIdentityCache({load:id=>idbGet('verified-hash:'+id),save:(id,record)=>idbSet('verified-hash:'+id,record),onCheck:checking});
   const checkChosen=async file=>{checking(file);return {file,fingerprint:await fileSha256(file)};};
   let state=(await idbGet('state'))||emptyReview();
   const files=new Map(),urls=new Map(),channel=new BroadcastChannel('video-review'),remoteRequests=new Map();let view={videoId:null,playheadMs:null};
-  const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:files.get(v.id)?.key===mediaKey(v)})),comments:state.comments,view});
+  const fileIsOpen=v=>files.get(v.id)?.key===mediaKey(v)||(!v.mediaRevision&&streams.has(v.id));
+  const contextState=()=>({videos:state.videos.map(({outgoing,incoming,...v})=>({...v,fileOpen:fileIsOpen(v)})),comments:state.comments,view});
   // The page holds on to its videos, e.g. in the prompt that asks for a file and in the transcript, so a change made
   // here or in another tab updates those same objects.
   function take(review){
@@ -282,7 +327,7 @@ async function browserBackend(events){
       });
       if(again)return {ok:true,result};
       if(effect?.settle)await settleVersion(videoId,effect.previousKey);
-      if(action==='open-video'){await events.onOpenVideo?.(op.cmd);const v=current(videoId),fileOpen=files.get(v.id)?.key===mediaKey(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
+      if(action==='open-video'){await events.onOpenVideo?.(op.cmd);const v=current(videoId),fileOpen=fileIsOpen(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
       events.onExternalChange?.('agent',op.cmd);return {ok:true,result};
     }catch(e){return {ok:false,error:e.message};}
   }
@@ -317,6 +362,24 @@ async function browserBackend(events){
 
   return {
     mode:'browser',
+    async discover(videoId){
+      const request=++generation;
+      const found=await discoverRenders(helper,videoId);
+      if(request!==generation)return;
+      renders=new Map(found.map(r=>[r.id,r]));
+      for(const [id,render] of streams)if(render.videoId===videoId&&!renders.has(id))streams.delete(id);
+      for(const video of state.videos){
+        if(!video.mediaRevision&&renders.has(video.id))streams.set(video.id,renders.get(video.id));
+      }
+    },
+    async openRender(id,probe){
+      const render=renders.get(id);
+      if(!render)throw Error('Choose a render from the current video folder.');
+      const [info,transcript]=await Promise.all([probe(render.url),readRenderTranscript(helper,render)]);
+      if(!renders.has(id))throw Error('The render changed. Choose it again from the library.');
+      await change(saved=>saveRender(saved,render,info,transcript));
+      streams.set(id,render);
+    },
     async load(){relay.start();},
     videos:()=>state.videos, comments:()=>state.comments,
     async apply(cmd){await change(saved=>applyChange(saved,{...cmd,author:RULES.pageAuthor}));return state.comments;},
@@ -327,7 +390,9 @@ async function browserBackend(events){
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
     async media({id}){
-      const v=current(id),handle=await idbGet('handle:'+v.id);
+      const v=current(id);
+      if(streams.has(id)&&!v.mediaRevision&&!files.has(id))return {url:streams.get(id).url};
+      const handle=await idbGet('handle:'+v.id);
       const cached=await idbGet('media:'+v.id),old=files.get(v.id),key=mediaKey(v);let staleHandle=false;
       if(handle){try{if(await handle.queryPermission({mode:'read'})==='granted'){
         const file=await handle.getFile(),previous=old?.file||cached?.file;
@@ -352,7 +417,12 @@ async function browserBackend(events){
       const v=await change(saved=>{const video=checkVideo(entry,saved.videos);saved.videos.push(video);return video;}),mediaRemembered=await rememberFile({...v},file,handle);useFile(id,file,true);return {...v,mediaRemembered};
     },
     async updateVideo(id,changes){await change(saved=>{const v=saved.videos.find(x=>x.id===id);if(v)Object.assign(v,changes);});},
-    async searchVideos(query){return searchLibrary(newestVideos(state.videos),state.transcripts||{},query);},
+    async searchVideos(query){
+      const saved=new Set([...state.videos,...(state.archivedVideos||[]).map(a=>a.video)].map(v=>v.id));
+      const available=[...renders.values()].filter(r=>!saved.has(r.id));
+      return [...searchLibrary(available,{},query).map(row=>({...row,discovered:true})),
+        ...searchLibrary(newestVideos(state.videos),state.transcripts||{},query)];
+    },
     async removedVideos(){return newestVideos((state.archivedVideos||[]).map(x=>x.video));},
     async removeVideo(id){await change(saved=>{
       const family=versionsOf(saved.videos,id);if(!family.length)throw Error('Unknown video');

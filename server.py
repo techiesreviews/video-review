@@ -12,6 +12,13 @@ WEB=ROOT/'web'
 DATA=ROOT/'data'
 PORT=8879
 LOCAL_HOSTS=('127.0.0.1','localhost')
+PAGE_FILE_TYPES=('.html','.css','.js','.json','.mp4')
+
+def page_files():
+    """The files that make up the page, by address: everything in web/ of a known type. A request is only looked up
+    here, never turned into a path, so no address reaches a file outside web/."""
+    found={path.relative_to(WEB):path for path in WEB.rglob('*') if path.suffix in PAGE_FILE_TYPES}
+    return {'/'+name.as_posix():path for name,path in found.items() if not any(part.startswith('.') for part in name.parts)}
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args): pass
@@ -46,10 +53,8 @@ class Handler(BaseHTTPRequestHandler):
             key=route[7:];item=next((x for x in store.videos(DATA) if x['id']==key),None)
             if not item:return self.send_error(404)
             path=Path(store.available_file(item))
-        elif route in ['/','/index.html','/app.js','/backend.js','/review-core.js','/sha256.js','/file-identity.js','/transcript-core.js','/transcript-panel.js','/transcript-editing.js','/edit-bar-core.js','/cut-core.js','/cut-boundary.js','/cut-playback.js','/join-fade.js','/waveform-core.js','/waveform-panel.js','/mp4-audio.js','/library-panel.js','/time-format.js','/player-settings.js','/cut-preferences.json','/review-rules.json','/panel-layout.js','/pin-layout.js','/panels.js','/demo.js','/demo-data.js','/demo/shapes.mp4','/demo/shapes-v1.mp4','/style.css']:
-            path=WEB/('index.html' if route=='/' else route[1:])
-        else:return self.send_error(404)
-        if not path.is_file():return self.send_error(404)
+        else:path=page_files().get('/index.html' if route=='/' else route)
+        if not path or not path.is_file():return self.send_error(404)
         size=path.stat().st_size;start=0;end=size-1;status=200
         requested=self.headers.get('Range')
         if requested:

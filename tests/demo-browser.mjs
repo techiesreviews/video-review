@@ -78,6 +78,13 @@ try{
 
     await page.locator('#gateDemo').click();await ready();
     assert.equal(await page.locator('body').getAttribute('data-mode'),'demo');
+    const suite=page.locator('techies-suite[app="video"][placement="header"]');
+    assert.equal(await suite.getAttribute('enable-helper'),null);
+    await suite.getByRole('button',{name:'Techies apps',exact:true}).click();
+    assert.equal(await suite.locator('[aria-current="page"]').innerText(),'Video Review');
+    await shot('suite');
+    await page.keyboard.press('Escape');
+    assert.equal(await suite.getByRole('dialog').isVisible(),false);
     assert.equal(await page.locator('#videoTitle').innerText(),DEMO.video.title);
     assert.equal(await page.locator('#gate').isVisible(),false);
     for(const id of ['#addVideo','#agentBtn'])assert.equal(await page.locator(id).isVisible(),false,`${id} has no use in the demo.`);
@@ -140,6 +147,7 @@ try{
     await page.keyboard.press('Escape');
     await page.locator('#libraryBtn').click();await page.locator('#librarySearch').fill('bounces twice');
     await page.locator('.library-snippet',{hasText:'bounces twice'}).waitFor();
+    assert.equal(await page.locator('.library-open small').innerText(),'Studio Helper · 01 Final');
     for(const selector of ['.library-remove','.library-footer'])assert.equal(await page.locator(selector).filter({visible:true}).count(),0,`${selector} has no use in the demo.`);
     await page.keyboard.press('Escape');
 

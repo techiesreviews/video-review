@@ -20,9 +20,9 @@ export function createLibraryPanel({getBackend,open,add,remove,restore,showError
         choose.append(node('strong',null,entry.title),node('small',null,entry.label));
         if(entry.snippet)choose.append(node('span','library-snippet',stamp(entry.atMs)+' · '+entry.snippet));
         if(removed){choose.append(node('span','library-restore-label','Restore video'));choose.onclick=async()=>{try{await restore(entry.id);removed=false;close();}catch(e){showError(e.message);}};}
-        else choose.onclick=()=>{close();open(entry.id,entry.atMs);};
+        else choose.onclick=async()=>{close();try{await open(entry.id,entry.atMs,entry.discovered);}catch(e){showError(e.message);}};
         row.append(choose);
-        if(!removed&&backend.removeVideo){const forget=node('button','library-remove','×');forget.type='button';forget.setAttribute('aria-label','Remove '+entry.title+' from library');forget.title='Remove from library; keep the recording';forget.onclick=async()=>{try{if(await remove(entry.id,entry.title))refresh();}catch(e){showError(e.message);}};row.append(forget);}
+        if(!removed&&!entry.discovered&&backend.removeVideo){const forget=node('button','library-remove','×');forget.type='button';forget.setAttribute('aria-label','Remove '+entry.title+' from library');forget.title='Remove from library; keep the recording';forget.onclick=async()=>{try{if(await remove(entry.id,entry.title))refresh();}catch(e){showError(e.message);}};row.append(forget);}
         results.append(row);
       }
       markActive();

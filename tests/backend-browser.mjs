@@ -93,7 +93,38 @@ try{
       await context.close();
     }
   }
-  console.log('RESULT: ok backend-browser 24 failure/recovery checks and 16 hosted fallback checks');
+  // A connected helper exposes a render without adding it to the saved library until opened.
+  const page=await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.route('**/api/local',route=>route.fulfill({json:{local:false}}));
+  await page.routeWebSocket('**/api/tab/**',()=>{});
+  const item={name:'Shapes.mp4',relPath:'04 Edit project/Shapes.mp4',transcriptRel:'04 Edit project/Shapes.words.json'};
+  const headers={'Access-Control-Allow-Origin':'*'};
+  await page.route('http://127.0.0.1:47830/**',route=>{
+    const url=new URL(route.request().url());
+    const responses={
+      '/api/health':{ok:true},'/api/videos':{videos:[{id:'example'}]},'/api/active':{id:'example'},
+      '/api/videos/example/media':{items:[item]},'/api/videos/example/file':[['Shapes',0.1,0.4]]
+    };
+    if(url.pathname==='/api/videos/example/media-stream'){
+      assert.equal(url.searchParams.get('rel'),item.relPath);
+      return route.fulfill({headers,path:join(root,'web/demo/shapes.mp4')});
+    }
+    const json=responses[url.pathname];
+    return route.fulfill({headers,status:json?200:404,json:json||{}});
+  });
+  await page.goto(base);
+  await page.locator('#libraryBtn').click();
+  await page.locator('.library-open',{hasText:'Shapes.mp4'}).click();
+  await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+  assert.equal(await page.locator('#video').getAttribute('crossorigin'),'anonymous');
+  assert.equal(await page.locator('.transcript-word').innerText(),'Shapes');
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+  await page.locator('#libraryBtn').click();
+  assert.equal(await page.locator('.library-open').count(),1);
+  await page.close();
+  console.log('RESULT: ok backend-browser 24 failure/recovery checks, 16 hosted fallback checks and helper playback');
 }finally{
   await browser?.close();
   server.kill();await new Promise(resolve=>server.once('exit',resolve));
