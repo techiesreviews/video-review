@@ -186,14 +186,29 @@ export const SUITE_APPS = [
 
 export const DEFAULT_SUITE_HELPER_URL = 'http://127.0.0.1:47830';
 
+/** Rewrite suite app URLs to preview-*.techies.tools when opened on a preview host. */
+export function resolveSuiteHref(
+  href,
+  hostname = typeof location !== 'undefined' ? location.hostname : '',
+) {
+  if (/^preview[-.]/i.test(hostname || '')) {
+    return href.replace(
+      /^https:\/\/([a-z0-9-]+)\.techies\.tools(\/|$)/i,
+      'https://preview-$1.techies.tools$2',
+    );
+  }
+  return href;
+}
+
 /** Return the ordered pipeline items, marking active and new-tab behavior. */
-export function buildAppEntries({ currentApp = '', activeVideo = null } = {}) {
+export function buildAppEntries({ currentApp = '', activeVideo = null, hostname } = {}) {
   const stayOpen = currentApp === 'prompter' || currentApp === 'producer';
   const stages = activeVideo?.stages || null;
   return SUITE_APPS.map((item) => {
     const active = item.id === currentApp;
     return {
       ...item,
+      href: resolveSuiteHref(item.href, hostname),
       active,
       newTab: !active && stayOpen,
       ready: Boolean(stages && stages[item.id]),
