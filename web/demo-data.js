@@ -24,7 +24,7 @@ const originalWords=[...words.map(word=>({...word,startMs:word.sourceStartMs,end
 const um=words.find(word=>word.text==='Um,');
 
 export const DEMO={
-  video:{id:'demo-shapes',title:'Moving shapes',label:'Demo',fps:30,durationMs:20000,keepRanges:[[0,72],[132,660]],fileName:'shapes.mp4',url:'/demo/shapes.mp4'},
+  video:{id:'demo-shapes',title:'Moving shapes',label:'Studio Helper · 01 Final',fps:30,durationMs:20000,keepRanges:[[0,72],[132,660]],fileName:'shapes.mp4',url:'/demo/shapes.mp4'},
   transcript:{label:'Demo transcript',revision:'demo',words,original:{sourceId:'demo-original',label:'Original demo recording',durationMs:22000,words:originalWords},cuts:[{id:'J1',atMs:5000},{id:'J2',atMs:10000},{id:'J3',atMs:15000}]},
   // author: "you" is Lex, "ai" is the agent. replies follow in order; one with status "done" resolves the comment.
   comments:[

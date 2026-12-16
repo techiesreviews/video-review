@@ -1,4 +1,4 @@
-import { openBackend, pickVideoFile } from './backend.js';
+import { openBackend, pickVideoFile, setVideoSource } from './backend.js';
 import { RULES, newestVideos, sourceSpans, thread, versionNumber, versionsOf } from './review-core.js';
 import { createTranscriptPanel } from './transcript-panel.js';
 import { createLibraryPanel } from './library-panel.js';
@@ -31,7 +31,9 @@ const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.read
   updateRequest:async(id,text)=>{const list=await backend.apply({action:'update',id,text});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);},
   cancelRequest:async(id,reason)=>{setNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));}});
 const libraryPanel=createLibraryPanel({getBackend:()=>backend,showError:showToastError,
-  open:async(id,atMs)=>{await selectVideo(id);if(atMs!=null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}},
+  open:async(id,atMs,discovered)=>{
+    if(discovered){await backend.openRender(id,probe);syncVideos();}
+    await selectVideo(id);if(atMs!=null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}},
   add:chooseVideoForBackend,
   remove:async(id,title)=>{if(!confirm(`Remove “${title}” from the library? The recording and review notes are kept in Removed videos.`))return false;await backend.removeVideo(id);await loadNotes();toast('Removed from the library.',()=>restoreLibraryVideo(id));return true;},
   restore:async id=>{await restoreLibraryVideo(id);toast('Video and review notes restored.');}});
@@ -311,12 +313,14 @@ async function openFromAgent({videoId,atMs=null,commentId=null}){
 async function reloadIfChanged(){if(!active)return;const id=active.id,media=await backend.media(active);if(active.id!==id)return;
   if(!media.url){if(media.newRender&&video.getAttribute('src')){video.pause();video.removeAttribute('src');video.load();offerMedia(active,media);}return;}if(media.url===video.getAttribute('src'))return;
   pendingSeek=currentMs();$('#loading').textContent='Loading the new render…';$('#loading').style.display='grid';announceReload=true;forceWords(active);play(media.url);}
-function play(url,{replacement=true}={}){if(active&&replacement)transcriptPanel.mediaReplaced(active);$('#gate').hidden=true;panels.need(null);video.src=url;video.load();$('#bigPlay').hidden=false;}
+function play(url,{replacement=true}={}){if(active&&replacement)transcriptPanel.mediaReplaced(active);$('#gate').hidden=true;panels.need(null);setVideoSource(video,url);video.load();$('#bigPlay').hidden=false;}
 async function attachFile(v){try{const {file,handle}=await pickVideoFile();if(v.fileName&&!v.versionOf&&file.name!==v.fileName&&!confirm(`You picked ${file.name}, but this version is ${v.fileName}. Use it anyway?`))return;const media=await backend.attach(v,file,handle);if(active?.id===v.id)play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}catch(e){if(e.name!=='AbortError')showToastError(e.message);}}
 
 // Adding a video: read its duration and estimate its frame rate from the frames the browser presents.
-function probe(file){return new Promise((resolve,reject)=>{const v=Object.assign(document.createElement('video'),{muted:true,playsInline:true,preload:'auto'}),url=URL.createObjectURL(file);v.src=url;const finish=fps=>{v.pause();URL.revokeObjectURL(url);resolve({durationMs:Math.round(v.duration*1000),fps});};
-  v.onerror=()=>{URL.revokeObjectURL(url);reject(Error('This browser cannot play that file. Try an MP4 (H.264) export, or Chrome or Edge.'));};
+function probe(file){return new Promise((resolve,reject)=>{const v=Object.assign(document.createElement('video'),{muted:true,playsInline:true,preload:'auto'}),stream=typeof file==='string',url=stream?file:URL.createObjectURL(file);setVideoSource(v,url);
+  const cleanup=()=>{v.pause();if(!stream)URL.revokeObjectURL(url);};
+  const finish=fps=>{cleanup();resolve({durationMs:Math.round(v.duration*1000),fps});};
+  v.onerror=()=>{cleanup();reject(Error('This browser cannot play that file. Try an MP4 (H.264) export, or Chrome or Edge.'));};
   v.onloadedmetadata=async()=>{if(!v.requestVideoFrameCallback||!isFinite(v.duration))return finish(null);const times=[];let done=false;const stop=setTimeout(()=>{done=true;finish(estimate(times));},1500);
     const tick=(now,meta)=>{if(done)return;times.push(meta.mediaTime);if(times.length>=24){done=true;clearTimeout(stop);finish(estimate(times));}else v.requestVideoFrameCallback(tick);};v.requestVideoFrameCallback(tick);try{await v.play();}catch{clearTimeout(stop);finish(null);}};});}
 function estimate(times){const gaps=times.slice(1).map((t,i)=>t-times[i]).filter(g=>g>0.004);if(gaps.length<4)return null;const frame=Math.min(...gaps),fps=1/frame;return FPS.reduce((best,x)=>Math.abs(x-fps)<Math.abs(best-fps)?x:best,FPS[0]);}
@@ -441,6 +445,27 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&backend)l
 setInterval(()=>{if(!document.hidden&&backend?.mode==='local')loadNotes().catch(()=>{});},4000);
 setInterval(()=>document.querySelectorAll('.comment').forEach(c=>{const n=notes.find(x=>x.id===c.dataset.id);const a=c.querySelector('.ago');if(n&&a)a.textContent=ago(n.createdAt);}),60000);
 
+function startSuite(){
+  const suite=$('techies-suite');
+  // Register listeners before the custom element upgrades and probes the helper.
+  if(!backend?.discover)suite.removeAttribute('enable-helper');
+  else{
+    let selected;
+    async function refresh(id){
+      selected=id;
+      await backend.discover(id);
+      if(!$('#libraryMenu').hidden)libraryPanel.refresh();
+      if(active&&!video.getAttribute('src'))await reloadIfChanged();
+    }
+    suite.addEventListener('techies:helperready',e=>refresh(e.detail.activeId));
+    suite.addEventListener('techies:videoselect',e=>refresh(e.detail.id));
+    suite.addEventListener('techies:helperevent',({detail})=>{
+      if(detail.type==='active-changed'||!selected||detail.videoId===selected)refresh(detail.videoId||selected);
+    });
+  }
+  import('./suite/suite-nav.js');
+}
+
 async function init(){
   try{
     document.querySelectorAll('[data-demo]').forEach(el=>el.hidden=!inDemo);$('#openDemo').hidden=inDemo;
@@ -461,4 +486,4 @@ async function init(){
     }else{showError(e.message);$('#loading').textContent='Could not open the review library.';}
   }
 }
-init();
+init().finally(startSuite);

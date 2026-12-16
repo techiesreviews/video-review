@@ -147,6 +147,7 @@ try{
     await page.keyboard.press('Escape');
     await page.locator('#libraryBtn').click();await page.locator('#librarySearch').fill('bounces twice');
     await page.locator('.library-snippet',{hasText:'bounces twice'}).waitFor();
+    assert.equal(await page.locator('.library-open small').innerText(),'Studio Helper · 01 Final');
     for(const selector of ['.library-remove','.library-footer'])assert.equal(await page.locator(selector).filter({visible:true}).count(),0,`${selector} has no use in the demo.`);
     await page.keyboard.press('Escape');
 
