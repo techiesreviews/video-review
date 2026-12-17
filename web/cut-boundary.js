@@ -14,7 +14,7 @@ const BARS_RATE=8000;
 // The decode keeps every channel at its rate. Before TOOLS-473 it was always at 8 kHz, so an hour of stereo held
 // 57.6 million samples (about 230 MB); a mono or stereo decode at the loudness rate may not hold more than that.
 const MOST_SAMPLES=3600*BARS_RATE*2;
-/** The rate Build waveform decodes at: the loudness rate when the decode supplies the loudness (needsLoudness) and the
+/** The rate the waveform decodes at: the loudness rate when the decode supplies the loudness (needsLoudness) and the
  *  recording is short enough, else 8 kHz for the bars only. Channels are not known before the decode, so two are
  *  assumed: the loudness rate covers up to half an hour, and longer recordings online cut at 8 kHz edges. */
 export function decodeRate(durationMs,needsLoudness){

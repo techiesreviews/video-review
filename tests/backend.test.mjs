@@ -3,10 +3,11 @@ import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 
 const saved={indexedDB:globalThis.indexedDB,window:globalThis.window,fetch:globalThis.fetch,BroadcastChannel:globalThis.BroadcastChannel,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout};
-let browserState,reads=0,writes=0;
+let browserState,reads=0,writes=0,opens=0;
 globalThis.window={};
 globalThis.BroadcastChannel=class {};
 globalThis.indexedDB={open(){
+  opens++;
   const request={result:{transaction(){
     const tx={objectStore:()=>({get(key){
       assert.equal(key,'state','tests never read session credentials');
@@ -22,6 +23,8 @@ globalThis.indexedDB={open(){
 }};
 const {openBackend}=await import('../web/backend.js');
 after(()=>{for(const [key,value] of Object.entries(saved))value===undefined?delete globalThis[key]:globalThis[key]=value;});
+
+test('loading the page code does not open the browser library',()=>assert.equal(opens,0,'the demo never opens the real one'));
 
 const localVideo={id:'local-only',title:'Local review',label:'Local cut',durationMs:8000,fps:30};
 const localComment={id:'local-note',videoId:localVideo.id,text:'Keep this note'};

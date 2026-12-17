@@ -6,13 +6,17 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 ## The video and the library
 
+- **Suite switcher** — the **Techies apps** button at the top left. Open it to switch apps or choose a light, dark or system theme. `code:` `techies-suite`.
 - **Preview** — the test site, shown with the first eight characters of its Git commit. *Not:* video version, preview cut. `code:` `preview-version`.
 - **video** — one recording in the library, shown under its title. *Not:* file, project, media (in screens and messages). `code:` `video`, `videoId`.
-- **version** — one exact edit of a video (a new render is a new version). The comments belong to the version they were made on. *Not:* revision, copy, build. `code:` `version`, the video's `id` and `label`. Careful: `revision` in the code is the transcript's, not the video's.
+- **version** — one exact edit of a video (a new render is a new version). Open comments move to the newest version; done comments stay with the version they were made on. *Not:* revision, copy, build. `code:` `version`, the video's `id` and `label`; an older version has `versionOf`, the id of its video. Careful: `revision` in the code is the transcript's, not the video's.
+- **Versions** — the list behind the "Version 2" button, newest first, shown once a video has two versions. The button takes the accent colour while an older version is open; the top row goes back to the newest. *Not:* history, revisions. `code:` `versionsBtn`, `versionsMenu`, `versionsOf`.
 - **library** — the list of videos under the video's title ("Choose a video"). It searches titles and transcript words. *Not:* catalog, gallery, list of projects. `code:` `library`, `library-panel.js`.
+- **Studio Helper** shows renders from **04 Edit project** and **01 Final** in the selected video folder. Open a render to review it with its matching transcript.
 - **Add video** — bring a video in from this computer. It plays here and is never uploaded. *Not:* upload, import (import is for transcripts and backups).
 - **remove from the list** — the menu item "Remove this video from the list". It only archives the entry; the recording is never deleted. Archived videos show under **Removed videos** and can be restored. *Not:* delete (in screens and messages). `code:` `archived`.
 - **backup** — "Download backup of all reviews" and "Import backup…": comments, transcripts and removed entries, never the video itself. *Not:* export (export means the comments or the cut list, below).
+- **demo** — a short example video with ready-made comments and a transcript, behind **Try the demo**. Changes stay in that browser tab. **Start the demo again** puts it back as it was; **Leave demo** returns to your own videos. *Not:* tutorial, tour, sample project, test site (that is Preview). `code:` `demo`, `?demo`.
 
 ## The transcript and the words
 
@@ -63,7 +67,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 ## The waveform and listening
 
 - **listening view** — working by ear: the Video panel hidden, so the words get its room and grow with it. The **Panels** menu brings the picture back. *Not:* audio mode, transcript mode. `code:` `panels.isOnScreen('video')` is false.
-- **waveform** — the picture of the sound, built in the browser with **Build waveform**; it replaces the seek bar while on. Heights are for reading, not a loudness meter. *Not:* audio graph, spectrogram.
+- **waveform** — the picture of the sound. The Timeline panel starts with the seek bar and comment markers. Turn on **Waveform** and the browser builds it for each video. **Retry** appears if the build fails. Heights are for reading, not a loudness meter. *Not:* audio graph, spectrogram.
 - **handles** — the purple **Cut start** and orange **Cut end** on the waveform; drag them, or use the arrow keys, to set the cut by hand. *Not:* sliders, markers (markers are comments).
 - **loudness** — how loud the sound is over time, measured once per video and used to place the cut edges on real pauses. *Not:* volume, level.
 
@@ -71,7 +75,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 
 - **comment** — a note pinned to one frame or a range, with replies. It can be resolved or reopened. *Not:* annotation, ticket, issue. "Note" is allowed only for the edit bar's text (below). `code:` `comment`, `list_comments`.
 - **note** — the words typed for the agent in the edit bar (placeholder "Tell the agent what to change…"); Enter saves it as a comment. The edit bar's note and a plain comment are both comments in the list. `code:` `editRequest`.
-- **marker** — a comment on the timeline. L means Lex and AI means the agent. `code:` `pins`.
+- **marker** — a comment on the timeline. L means Lex and AI means the agent. An … marker groups nearby comments; open it to choose one. `code:` `pins`.
 - **Labels** — Edit, Graphics, Important, Music and SFX. Choose several while writing or change them on a comment. **All labels** filters the list. `code:` `labels`, `set_comment_labels`.
 - **Send** — save the comment at the moment or range shown on the time chip. Open the chip to change the time or choose **Ask agent**.
 - **Resolved / Open** — the two filters of the comment list. A comment is resolved when it is fixed; it can be reopened. *Not:* Done, Closed, Archived. `code:` `resolve_comment`, `reopen_comment`.

@@ -36,6 +36,7 @@ export const JOINED_TEXT='Joined into a later Delete, whose note now covers thes
 export const RELOADED_TEXT='The transcript changed while this was saving. The edit was saved, and the transcript is loaded again.';
 export const TOO_SHORT_TEXT='Not brought back: a deleted word next to it is too short to stay cut on its own. Bring both back together, or use Undo.';
 export const REFUSED_TEXT='Not saved: the words changed elsewhere. Try again.';
+export const LOADING_TEXT='New words are loading. Try again in a moment.';
 export const REMOVED_TEXT='Not saved: the transcript was removed elsewhere.';
 
 function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeout(timer);}
@@ -515,6 +516,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get busy(){return busy;},
     get sending(){return sending;},
     get noteId(){return note.id;},
+    get noteBase(){return note.base;},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
     setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,

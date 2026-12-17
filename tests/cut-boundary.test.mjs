@@ -90,9 +90,9 @@ test('the pause between slices is not a timer, which a browser slows to one a se
   await pause;assert.equal(done,true);
 });
 
-test('Build waveform, for mono or stereo, never holds more decoded audio than an hour of stereo at 8 kHz did, and uses 16 kHz only for the loudness (TOOLS-475)',()=>{
+test('The waveform, for mono or stereo, never holds more decoded audio than an hour of stereo at 8 kHz did, and uses 16 kHz only for the loudness (TOOLS-475)',()=>{
   // decodeAudioData keeps every channel at the decode's rate: an hour of stereo at 8 kHz is 57.6 million samples
-  // (about 230 MB), the most Build waveform held before TOOLS-473.
+  // (about 230 MB), the most the waveform held before TOOLS-473.
   const before=3600*8000*2,minute=60000;
   assert.equal(boundary.decodeRate(60*minute,true),8000,'an hour: 8 kHz, as before, even with no loudness yet');
   assert.equal(boundary.decodeRate(30*minute,true),boundary.LOUDNESS_RATE,'half an hour with no loudness yet: the loudness rate');
