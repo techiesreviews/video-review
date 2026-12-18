@@ -37,6 +37,8 @@ export const RELOADED_TEXT='The transcript changed while this was saving. The ed
 export const TOO_SHORT_TEXT='Not brought back: a deleted word next to it is too short to stay cut on its own. Bring both back together, or use Undo.';
 export const REFUSED_TEXT='Not saved: the words changed elsewhere. Try again.';
 export const LOADING_TEXT='New words are loading. Try again in a moment.';
+// Closes the note of a try that may not have been saved: whether its words are cut now is for the newer notes to say.
+export const TRIED_TEXT='This try got no answer. If these words are cut, a later note covers them.';
 export const NOTE_OPEN_TEXT='Saved. Its comment closes with your next edit.';
 export const REMOVED_TEXT='Not saved: the transcript was removed elsewhere.';
 
@@ -336,13 +338,13 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
       Object.assign(ask,{startMs:edit.startMs,endMs:edit.endMs});
       let saved;
       try{saved=await request(ask);}
-      catch(error){if(error.unsure&&error.asked)leftOpen.push({videoId:target.id,which:error.asked});throw error;}
+      catch(error){if(error.unsure&&error.asked)leftOpen.push({videoId:target.id,which:error.asked,reason:{text:TRIED_TEXT}});throw error;}
       edit.commentId=saved?.id||null;
       let noteOpen;
       try{noteOpen=await commit(at,[...kept,edit]);}
       catch(error){
         // No open note may claim a cut that was never saved. Not known yet: the next saved edit settles it.
-        const later=()=>leftOpen.push({videoId:target.id,which:{id:saved.id}});
+        const later=()=>leftOpen.push({videoId:target.id,which:{id:saved.id},reason:{text:TRIED_TEXT}});
         if(saved?.id&&error.unsure)later();
         else if(saved?.id&&!error.saved)await cancelRequest(saved.id).catch(error=>{if(error.retry)later();else if(video?.id===target.id)onError(error);});
         if(saved?.id&&error.saved&&said)cutNotes.set(saved.id,said);

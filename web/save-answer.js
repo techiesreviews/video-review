@@ -15,7 +15,11 @@ export function commentLanded(command,comments){
   const {action,id,videoId,createdAt,text}=command;
   if(action==='add')return createdAt?comments.some(c=>c.videoId===videoId&&c.createdAt===createdAt&&c.text===String(text).trim()):null;
   const comment=comments.find(c=>c.id===id);
-  if(action==='update')return comment?.text===String(text).trim();
+  if(action==='update'&&comment){
+    if('text' in command&&comment.text!==String(text).trim()||'status' in command&&comment.status!==command.status)return false;
+    // Labels are merged with changes made elsewhere, so others than asked for say nothing.
+    return !('labels' in command)||String(comment.labels||[])===String(command.labels)||null;
+  }
   if(action==='reply'&&command.status==='done')return comment?.status==='done';
   return null;
 }
