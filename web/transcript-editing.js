@@ -37,6 +37,7 @@ export const RELOADED_TEXT='The transcript changed while this was saving. The ed
 export const TOO_SHORT_TEXT='Not brought back: a deleted word next to it is too short to stay cut on its own. Bring both back together, or use Undo.';
 export const REFUSED_TEXT='Not saved: the words changed elsewhere. Try again.';
 export const LOADING_TEXT='New words are loading. Try again in a moment.';
+export const NOTE_OPEN_TEXT='Saved. Its comment closes with your next edit.';
 export const REMOVED_TEXT='Not saved: the transcript was removed elsewhere.';
 
 function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeout(timer);}
@@ -44,7 +45,10 @@ function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeo
 /**
  * saveTranscript(video, transcript, {editsOnly:true}) saves the preview cuts and returns the saved transcript; the store
  * refuses it when its words are no longer the ones the cuts were made on; request(selection) adds a comment and
- * returns it; updateRequest(id, text) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone.
+ * returns it; updateRequest(id, text) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
+ * and takes {id} or {videoId,createdAt,text} for one that may be closed already or was never saved.
+ * An error marked retry is a save that got no readable answer; unsure when it may have landed all the same, with
+ * asked ({videoId,createdAt,text}) when it was a request (see save-answer.js).
  * onError(error) hears about a note saved in the background that failed. schedule(run, ms) returns a cancel function.
  */
 export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},onError=()=>{},onLoudnessChange=()=>{},schedule=afterTimer}){
@@ -59,6 +63,10 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   // The loudness of each video by id ({env, promise, waited, from, standsFor}, see setLoudness). The cuts a Delete took
   // into its own cut are saved on that cut (takenIn), so its Undo brings them back as they were, also after a reload.
   const loudness=new Map();
+
+  // Notes still to close: the note of a Delete that may not have been saved, or a close that got no answer. The next
+  // edit saved on that video closes them, unless a saved cut holds them (dueNotes: taken by the edit now saving).
+  let leftOpen=[],dueNotes=[];
 
   const edits=()=>transcript?.draftEdits||[];
   const indexOf=id=>transcript.words.findIndex(w=>w.id===id);
@@ -217,10 +225,21 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     catch(error){if(error?.message===RULES.messages.transcriptChanged&&!stale(at))Object.assign(error,{refused:true,videoId:target.id});throw error;}
     if(stale(at))throw Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
     transcript=saved;
+    const held=new Set(notesIn(edits()));
+    dueNotes=leftOpen.filter(n=>n.videoId===target.id&&!held.has(n.which.id));
+    leftOpen=leftOpen.filter(n=>n.videoId!==target.id);
     // Whether the note box was editing a comment when the save landed: then its text is that comment's, not a draft.
     const noteOpen=note.id!=null;
     if(!keep)clear();
     return noteOpen;
+  }
+  /** Closes the notes left open by earlier edits, after the edit that saved. One with no answer again waits on. */
+  async function closeDue(){
+    const due=dueNotes;dueNotes=[];
+    for(const n of due){
+      try{await cancelRequest(n.which,n.reason);}
+      catch(error){if(error.retry)leftOpen.push(n);else if(video?.id===n.videoId)onError(error);}
+    }
   }
   /** Saves the cut list without the cuts brought back, then closes each note none of its pieces is left in (also when
    *  the save landed as a new transcript came in, since the cut is gone from the store either way). A new transcript
@@ -230,19 +249,21 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     try{noteOpen=await commit(at,remaining,options);}
     catch(error){if(!error.saved)throw error;landed=error;}
     // A note stays open while a cut still holds it, also in a cut's saved history (its words are still cut, or come back on Undo).
-    const held=new Set(notesIn(remaining));
+    const held=new Set(notesIn(remaining));let waiting=false;
     for(const id of new Set(back.map(e=>e.commentId).filter(Boolean))){
       if(held.has(id))continue;
       // A failed close is reported; it must not hide that the save landed, which the panel shows by loading again.
       // Another video opened meanwhile: the save still landed on the old one, and nothing is said over the new one.
       try{await cancelRequest(id);}
       catch(error){
+        if(error.retry){leftOpen.push({videoId:target.id,which:{id}});waiting=true;cutNotes.delete(id);continue;}
         if(!landed&&!stale(at))throw error;
         landed??=Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
         if(video?.id===target.id)onError(error);
       }
       cutNotes.delete(id);
     }
+    if(waiting&&video?.id===target.id)onError(Error(NOTE_OPEN_TEXT));
     if(!landed&&stale(at))landed=Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
     if(landed)throw landed;
     return noteOpen;
@@ -251,7 +272,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   async function exclusive(run){
     if(busy)return null;busy=true;
     try{return await run(generation);}
-    finally{busy=false;}
+    finally{busy=false;closeDue();}
   }
 
   /** Waits for the video's loudness; a new transcript that came in meanwhile ends the edit before anything is asked. */
@@ -313,13 +334,17 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
       const ask=askFor(chosen.kind==='pause'?'pause':'remove',`Remove from cut: “${shortQuote(chosen.quote)}”`+(said?` — ${said}`:''),chosen);
       // The note covers what this Delete cut: its words and its span.
       Object.assign(ask,{startMs:edit.startMs,endMs:edit.endMs});
-      const saved=await request(ask);
+      let saved;
+      try{saved=await request(ask);}
+      catch(error){if(error.unsure&&error.asked)leftOpen.push({videoId:target.id,which:error.asked});throw error;}
       edit.commentId=saved?.id||null;
       let noteOpen;
       try{noteOpen=await commit(at,[...kept,edit]);}
       catch(error){
-        // No open note may claim a cut that was never saved.
-        if(saved?.id&&!error.saved)await cancelRequest(saved.id).catch(error=>{if(video?.id===target.id)onError(error);});
+        // No open note may claim a cut that was never saved. Not known yet: the next saved edit settles it.
+        const later=()=>leftOpen.push({videoId:target.id,which:{id:saved.id}});
+        if(saved?.id&&error.unsure)later();
+        else if(saved?.id&&!error.saved)await cancelRequest(saved.id).catch(error=>{if(error.retry)later();else if(video?.id===target.id)onError(error);});
         if(saved?.id&&error.saved&&said)cutNotes.set(saved.id,said);
         if(error.saved)await closeJoined(letGo,target);
         throw error;
@@ -339,10 +364,15 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   /** Closes the notes of cuts a Delete let go of (see joinedCut), saying their words stay cut. A failed close is
    *  reported only while the Delete's video is still open. */
   async function closeJoined(ids,target){
+    const reason={text:JOINED_TEXT};let waiting=false;
     for(const id of ids){
-      await cancelRequest(id,{text:JOINED_TEXT}).catch(error=>{if(video?.id===target.id)onError(error);});
+      await cancelRequest(id,reason).catch(error=>{
+        if(error.retry){leftOpen.push({videoId:target.id,which:{id},reason});waiting=true;}
+        else if(video?.id===target.id)onError(error);
+      });
       cutNotes.delete(id);
     }
+    if(waiting&&video?.id===target.id)onError(Error(NOTE_OPEN_TEXT));
   }
   /** The cuts these took in when they were made, still waiting for their Undo, once each by id (the pieces of a cut
    *  split before historyLeft gave each its own part can hold the same one). */
