@@ -191,8 +191,9 @@ try{
     await erase();await cutTo(4);
     await page.locator(`.comment[data-id="${kept.commentId}"]`).locator('button',{hasText:/^Reply$/}).evaluate(n=>n.click()); // the list can be behind another tab
     const typing=page.locator('.comment .reply-box textarea');await typing.evaluate(n=>{n.value='Half a reply';});
-    release();await notesOpen((await onDisk()).map(e=>e.commentId),`${name}: the lost try's note is closed.`);
-    await page.waitForTimeout(500);
+    const closed=page.waitForResponse(r=>r.url().endsWith('/api/comments')&&!!r.request().postData()?.includes('"status":"done"'));
+    release();await (await closed).finished();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))); // the page has drawn its answer
+    await notesOpen((await onDisk()).map(e=>e.commentId),`${name}: the lost try's note is closed.`);
     assert.equal(await typing.inputValue(),'Half a reply',`${name}: the reply being typed stays.`);
     assert.deepEqual(errors,[]);
     await page.close();
