@@ -222,6 +222,16 @@ test('a cut save with no answer on words that changed elsewhere is a refusal',()
   await assert.rejects(saveCut(backend),/transcript changed/);
 }));
 
+test('a comment change whose answer was lost is judged by what it changed',()=>throughTunnel(async(backend,app)=>{
+  const note=app.comments[0]={id:'N1',videoId:'v',text:'A note',status:'open',labels:['Music']};
+  const tried=async change=>backend.apply({action:'update',id:'N1',...change}).then(()=>'saved',error=>error.message);
+  assert.equal(await tried({status:'done'}),'Not saved. Try again.');
+  assert.equal(await tried({text:'Other'}),'Not saved. Try again.');
+  assert.equal(await tried({labels:['Important'],labelsWere:[]}),'No answer, so this may not be saved. Try again.','labels are merged, so it cannot tell');
+  app.answer=lose(body=>{Object.assign(note,body);});
+  for(const change of [{status:'done'},{text:'Other'},{labels:['Important'],labelsWere:['Music']}])assert.equal(await tried(change),'saved',JSON.stringify(change));
+}));
+
 test('an error the app explains keeps its own words',()=>throughTunnel(async(backend,app)=>{
   app.answer=async()=>response(500,{error:'Disk full'});
   const error=await saveCut(backend).catch(e=>e);

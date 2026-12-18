@@ -3,7 +3,7 @@
 // Saves go through the shared review rules (review-core.js, transcript-core.js), as the browser backend saves them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {NOTE_OPEN_TEXT,createTranscriptEditing,JOINED_TEXT,TOO_SHORT_TEXT} from '../web/transcript-editing.js';
+import {NOTE_OPEN_TEXT,TRIED_TEXT,createTranscriptEditing,JOINED_TEXT,TOO_SHORT_TEXT} from '../web/transcript-editing.js';
 import {applyChange} from '../web/review-core.js';
 import {normalizeTranscript,sameWords,storeTranscript} from '../web/transcript-core.js';
 import {retryError} from '../web/save-answer.js';
@@ -53,7 +53,7 @@ function setup({transcript=TRANSCRIPT,onLoudnessChange}={}){
       }
       calls.cancels.push(id);if(reason)calls.reasons.push([id,reason]);
       if(hold.cancel){const wait=hold.cancel;delete hold.cancel;await wait.promise;}
-      applyChange(state,{action:'reply',id,author:'you',text:'Undid this preview removal; keep the passage.',status:'done'});},
+      applyChange(state,{action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'});},
     onError:error=>calls.errors.push(error.message),onLoudnessChange,
     schedule(run,ms){const timer={run,ms,live:true};timers.push(timer);return ()=>{timer.live=false;};},
   });
@@ -331,6 +331,7 @@ test('a Delete that landed while its answer was lost keeps the selection, and th
   const [cut]=state.transcripts.v.draftEdits;
   assert.equal(state.transcripts.v.draftEdits.length,1);assert.deepEqual(words(cut),['W1','W2','W3']);
   assert.deepEqual(openNotes(state),[earlier.commentId,cut.commentId],'the note of the first try is closed');
+  assert.equal(state.comments[1].replies.at(-1).text,TRIED_TEXT,'and does not tell the agent to keep words that are cut');
   await editing.undo();await settled();
   assert.deepEqual(state.transcripts.v.draftEdits,[earlier]);assert.deepEqual(openNotes(state),[earlier.commentId]);
 });
@@ -351,6 +352,7 @@ test('a note that was saved while its answer was lost is closed by the retry',as
   assert.equal(openNotes(state).length,1);assert.deepEqual(editing.selectedIds(),['W1']);
   await editing.remove();await settled();
   assert.deepEqual(openNotes(state),[editing.edits()[0].commentId]);
+  assert.equal(state.comments[0].replies.at(-1).text,TRIED_TEXT);
 });
 
 test('a note whose close got no answer does not fail the Undo, and closes with the next edit',async()=>{
