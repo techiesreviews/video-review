@@ -49,7 +49,12 @@ const proxy=createServer((request,answer)=>{
 const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser,tunnel,base,found=[];
 try{
-  for(let i=0;i<80;i++){try{if((await fetch(`http://127.0.0.1:${port}/api/local`)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+  let up=false,why='no answer';
+  for(let i=0;i<80&&!up;i++){
+    try{const reply=await fetch(`http://127.0.0.1:${port}/api/local`);up=reply.ok;why=`status ${reply.status}`;}catch(error){why=error.cause?.message||error.message;}
+    if(!up)await new Promise(r=>setTimeout(r,100));
+  }
+  if(!up)throw Error(`The test server did not start: ${why}`);
   await new Promise(done=>proxy.listen(0,'127.0.0.1',done));
   base=`http://127.0.0.1:${proxy.address().port}`;
   if(process.env.SAVE_ANSWER_TUNNEL){
