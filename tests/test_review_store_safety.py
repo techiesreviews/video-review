@@ -111,6 +111,25 @@ class OneFileDoesNotWaitForAnother(DataFolder):
         self.assertEqual(store.find_video(self.data, 'cut-v1')['keepRanges'], [[0, 30]])
 
 
+class ACommentSentTwice(DataFolder):
+    def test_the_same_stamped_comment_is_saved_once(self):
+        # TOOLS-629: Chromium sends a POST again by itself when the connection drops before the answer.
+        sent = {'action': 'add', 'videoId': 'cut-v1', 'startMs': 100, 'endMs': 200, 'text': 'Here',
+                'createdAt': '2026-12-18T07:39:01.890Z'}
+        first = store.apply(self.data, sent)[1]
+        self.assertEqual(store.apply(self.data, sent)[1]['id'], first['id'])
+        self.assertEqual(len(store.comments(self.data)), 1)
+        store.apply(self.data, {**sent, 'startMs': 150})
+        store.apply(self.data, {**sent, 'createdAt': '2026-12-18T07:39:02.000Z'})
+        self.assertEqual(len(store.comments(self.data)), 3)
+
+    def test_unstamped_comments_are_never_taken_for_one_another(self):
+        sent = {'action': 'add', 'videoId': 'cut-v1', 'startMs': 100, 'text': 'Here'}
+        store.apply(self.data, sent)
+        store.apply(self.data, sent)
+        self.assertEqual(len(store.comments(self.data)), 2)
+
+
 class CommentsDuringARecut(DataFolder):
     def test_a_comment_added_while_a_recut_is_saved_follows_the_new_mapping(self):
         # Second look (GPT): with the comments re-mapped but the new keep ranges not yet saved, a new comment got its

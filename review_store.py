@@ -397,7 +397,12 @@ def apply(directory,cmd):
             comment['sourceSpans']=source_spans(video,start,end)
             if cmd.get('editRequest') is not None:comment['editRequest']=check_edit_request(cmd['editRequest'],video,start,end)
             if comment.get('editRequest',{}).get('type')=='restore':comment['sourceSpans']=comment['editRequest']['sourceSpans']
-            items.append(comment);result=comment
+            # A browser sends a request again by itself when the connection drops before the answer. The page stamps each
+            # comment, so the same stamp on the same comment is that second copy.
+            same=('videoId','createdAt','text','startMs','endMs','author')
+            sent=next((c for c in items if all(c.get(k)==comment[k] for k in same)),None) if cmd.get('createdAt') else None
+            if not sent:items.append(comment)
+            result=sent or comment
         elif action=='update':
             c=get(cmd.get('id'));stamp=now()
             if 'status' in cmd and cmd['status'] not in RULES['statuses']:raise ValueError(MESSAGES['status'])

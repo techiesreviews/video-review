@@ -243,6 +243,10 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       c.sourceSpans=sourceSpans(video,start,end);
       if(cmd.editRequest!=null)c.editRequest=checkEditRequest(cmd.editRequest,video,start,end);
       if(c.editRequest?.type==='restore')c.sourceSpans=c.editRequest.sourceSpans;
+      // A browser sends a request again by itself when the connection drops before the answer. The page stamps each
+      // comment, so the same stamp on the same comment is that second copy.
+      const same=['videoId','createdAt','text','startMs','endMs','author'],sent=cmd.createdAt&&items.find(x=>same.every(k=>x[k]===c[k]));
+      if(sent)return sent;
       items.push(c);return c;
     }
     case 'update':{
