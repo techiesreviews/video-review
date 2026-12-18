@@ -220,6 +220,8 @@ test('a cut save with no answer on words that changed elsewhere is a refusal',()
   await assert.rejects(saveCut(backend),/transcript changed/);
   app.transcript=null;
   await assert.rejects(saveCut(backend),/transcript changed/);
+  app.transcript={revision:'longer',words:[{id:'W1',text:'Past the end',startMs:cutVideo.durationMs+1000,endMs:cutVideo.durationMs+2000}]};
+  await assert.rejects(saveCut(backend),/transcript changed/,'words of a render with another length');
 }));
 
 test('a comment change whose answer was lost is judged by what it changed',()=>throughTunnel(async(backend,app)=>{

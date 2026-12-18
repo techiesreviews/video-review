@@ -7,8 +7,9 @@
 import {chromium} from 'playwright';
 import {spawn,spawnSync} from 'node:child_process';
 import {createServer,request as send} from 'node:http';
+import {request as sendSecure} from 'node:https';
 import {mkdtemp,writeFile,mkdir,readFile,rm} from 'node:fs/promises';
-import {Resolver} from 'node:dns/promises';
+import {resolve4} from 'node:dns/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
@@ -65,10 +66,19 @@ try{
       tunnel.stderr.on('data',chunk=>{log+=chunk;url??=log.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)?.[0];if(url&&/Registered tunnel connection/.test(log)){clearTimeout(timer);done(url);}});
       tunnel.once('exit',()=>{clearTimeout(timer);reject(Error('The tunnel stopped: '+log.slice(-500)));});
     });
-    // Asked of a public name server until the new name is known: this computer would remember a "no such name" for minutes.
-    const names=new Resolver({timeout:2000,tries:1}),host=new URL(base).hostname;let address;names.setServers(['1.1.1.1']);
-    for(let tries=0;!address;tries++)try{[address]=await names.resolve4(host);}
-    catch(error){if(tries>30)throw error;await new Promise(r=>setTimeout(r,1000));}
+    // A new tunnel's name can take minutes to be known, but every quick tunnel is reached at trycloudflare.com's own
+    // address, told apart by host name. Its first answers come and go, so wait for ten good ones in a row.
+    const host=new URL(base).hostname,[address]=await resolve4('trycloudflare.com');
+    const answers=()=>new Promise(done=>{
+      const ask=sendSecure({host:address,servername:host,path:'/api/local',headers:{host},timeout:5000},reply=>{reply.resume();done(reply.statusCode===200);});
+      ask.on('error',()=>done(false));ask.on('timeout',()=>ask.destroy());ask.end();
+    });
+    const until=Date.now()+120000;
+    for(let good=0;good<10;){
+      good=await answers()?good+1:0;
+      if(Date.now()>until)throw Error('The tunnel never answered steadily.');
+      await new Promise(r=>setTimeout(r,1000));
+    }
     found=[`--host-resolver-rules=MAP ${host} ${address}`];
   }
   browser=await chromium.launch({headless:true,args:found});
@@ -76,7 +86,10 @@ try{
     await writeFile(commentsFile,JSON.stringify({comments:[]}));
     await writeFile(transcriptFile,JSON.stringify({words,cuts:[],revision:'synthetic'}));
     const page=await browser.newPage({viewport,isMobile:name==='phone',hasTouch:name==='phone'}),errors=[];
+    page.setDefaultTimeout(15000);
     page.on('pageerror',error=>errors.push(error.message));
+    // A private tunnel can let only cut saves through, told by how they end.
+    page.on('request',r=>{if(savesCuts({method:r.method(),url:new URL(r.url()).pathname})&&!r.postData().endsWith(',"editsOnly":true}'))errors.push('a cut save without its ending');});
     const open=async()=>{
       // A new quick tunnel can answer with an error page for its first seconds.
       for(let tries=0;;tries++)try{await page.goto(base);await page.waitForSelector('.transcript-word',{timeout:8000});return;}
@@ -160,6 +173,27 @@ try{
     assert.deepEqual(await onDisk(),[]);
     line.down=false;line.afterLoss=null;await page.locator('#toast').evaluate(n=>n.classList.remove('show','error'));
     await erase();await cutTo(2);await oneCut(['W8','W9'],'a retry after the note was saved unheard');
+    const [kept]=await onDisk();
+
+    // The same, and then a reload instead of a retry: the note of the cut that was never saved is closed.
+    line.afterLoss=()=>{line.down=true;};line.lose=once(adds);
+    await select(12,13);await erase();await said();
+    assert.equal((await openNotes()).length,2,`${name}: the note of the lost try is open.`);
+    line.down=false;line.afterLoss=null;
+    await open();await notesOpen([kept.commentId],`${name}: after a reload no open note claims words that play.`);
+
+    // A note closed in the background leaves a reply being typed alone.
+    line.afterLoss=()=>{line.down=true;};line.lose=once(adds);
+    await select(12,13);await erase();await said();line.down=false;line.afterLoss=null;
+    let release;const held=new Promise(done=>{release=done;});
+    await page.route('**/api/comments',async route=>{if(route.request().postData()?.includes('"status":"done"'))await held;await route.continue();});
+    await page.locator('#toast').evaluate(n=>n.classList.remove('show','error'));
+    await erase();await cutTo(4);
+    await page.locator(`.comment[data-id="${kept.commentId}"]`).locator('button',{hasText:/^Reply$/}).evaluate(n=>n.click()); // the list can be behind another tab
+    const typing=page.locator('.comment .reply-box textarea');await typing.evaluate(n=>{n.value='Half a reply';});
+    release();await notesOpen((await onDisk()).map(e=>e.commentId),`${name}: the lost try's note is closed.`);
+    await page.waitForTimeout(500);
+    assert.equal(await typing.inputValue(),'Half a reply',`${name}: the reply being typed stays.`);
     assert.deepEqual(errors,[]);
     await page.close();
   }

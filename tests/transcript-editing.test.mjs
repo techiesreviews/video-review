@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {NOTE_OPEN_TEXT,TRIED_TEXT,createTranscriptEditing,JOINED_TEXT,TOO_SHORT_TEXT} from '../web/transcript-editing.js';
 import {applyChange} from '../web/review-core.js';
 import {normalizeTranscript,sameWords,storeTranscript} from '../web/transcript-core.js';
-import {retryError} from '../web/save-answer.js';
+import {retryError,waitingNotes} from '../web/save-answer.js';
 import {HOP_MS,envelope} from '../web/cut-boundary.js';
 import {removedRanges} from '../web/cut-core.js';
 
@@ -21,8 +21,8 @@ function held(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;r
 /** A review state with one video, saved through the shared rules, and an editing module that writes to it.
  *  hold.save / hold.request: the next save or request waits for the test. fail.save: the next save is refused.
  *  fail.answer / fail.ask: the next save or request lands, but its answer is lost. fail.cancel: the next close fails. */
-function setup({transcript=TRANSCRIPT,onLoudnessChange}={}){
-  const state={videos:[{...VIDEO}],comments:[],appliedOps:[]},calls={saves:[],requests:[],updates:[],cancels:[],reasons:[],errors:[]};
+function setup({transcript=TRANSCRIPT,onLoudnessChange,state={videos:[{...VIDEO}],comments:[],appliedOps:[]},store=null}={}){
+  const calls={saves:[],requests:[],updates:[],cancels:[],reasons:[],errors:[]};
   const hold={},fail={},timers=[];
   let now=0;
   const editing=createTranscriptEditing({
@@ -54,7 +54,7 @@ function setup({transcript=TRANSCRIPT,onLoudnessChange}={}){
       calls.cancels.push(id);if(reason)calls.reasons.push([id,reason]);
       if(hold.cancel){const wait=hold.cancel;delete hold.cancel;await wait.promise;}
       applyChange(state,{action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'});},
-    onError:error=>calls.errors.push(error.message),onLoudnessChange,
+    onError:error=>calls.errors.push(error.message),onLoudnessChange,waiting:waitingNotes(store),
     schedule(run,ms){const timer={run,ms,live:true};timers.push(timer);return ()=>{timer.live=false;};},
   });
   editing.load(storeTranscript(state,VIDEO.id,transcript),state.videos[0]);
@@ -381,6 +381,51 @@ test('a note left open on one video waits while another video is edited',async()
   editing.load(storeTranscript(state,'other',TRANSCRIPT),other);
   editing.selectWords(5);await editing.remove();await settled();
   assert.ok(openNotes(state).includes(id));
+});
+
+/** The browser's page storage, which a reload keeps. */
+function pageStore(){const kept=new Map();return {getItem:key=>kept.get(key)??null,setItem:(key,value)=>{kept.set(key,String(value));}};}
+
+test('after a reload, the note of a Delete whose cut was not saved is closed; one whose cut was saved stays open',async()=>{
+  const store=pageStore(),{editing,state,fail}=setup({store});
+  editing.selectWords(1);fail.answer=unsure();await assert.rejects(editing.remove(),/No answer/);
+  const landed=structuredClone(state.transcripts.v),[id]=openNotes(state);
+  const saved=setup({store,state,transcript:landed});await settled();
+  assert.deepEqual(openNotes(state),[id],'its cut holds it');assert.deepEqual(saved.calls.cancels,[]);
+  await saved.editing.undo();await settled();assert.deepEqual(openNotes(state),[]);
+
+  saved.editing.selectWords(5);saved.fail.ask=unsure();await assert.rejects(saved.editing.remove(),/No answer/);
+  assert.equal(openNotes(state).length,1);
+  const again=setup({store,state});await settled();
+  assert.deepEqual(openNotes(state),[],'no open note says to remove words that play');
+  assert.equal(state.comments.at(-1).replies.at(-1).text,TRIED_TEXT);
+  assert.equal(again.calls.cancels.length,1);
+  const last=setup({store,state});await settled();assert.deepEqual(last.calls.cancels,[],'closed once');
+});
+
+test('a note that lands after it was looked up and not found is closed by the retry',async()=>{
+  const {editing,state,fail}=setup();
+  editing.selectWords(1);fail.ask=retryError('Not saved'); // the look-up missed it; it landed just after
+  await assert.rejects(editing.remove(),/Not saved/);
+  await editing.remove();await settled();
+  assert.equal(state.comments.length,2);assert.deepEqual(openNotes(state),[editing.edits()[0].commentId]);
+});
+
+test('a leftover note whose close fails again waits for the next edit, with its own reason',async()=>{
+  const {editing,state,fail}=setup();
+  editing.selectWords(1);fail.answer=unsure();await assert.rejects(editing.remove(),/No answer/);
+  const [id]=openNotes(state);
+  fail.cancel=unsure();await editing.remove();await settled();
+  assert.ok(openNotes(state).includes(id));
+  editing.selectWords(5);await editing.remove();await settled();
+  assert.ok(!openNotes(state).includes(id));
+  assert.equal(state.comments[0].replies.at(-1).text,TRIED_TEXT);
+});
+
+test('waiting notes are kept without page storage, and unreadable ones are left out',()=>{
+  const full={getItem:()=>null,setItem(){throw Error('full');}},note={videoId:'v',which:{id:'N1'}};
+  for(const store of [null,full]){const waiting=waitingNotes(store);waiting.save([note]);assert.deepEqual(waiting.all(),[note]);}
+  for(const text of ['{','{"a":1}','[null,{"videoId":"v"}]'])assert.deepEqual(waitingNotes({getItem:()=>text,setItem(){}}).all(),[]);
 });
 
 // An agent or another tab replaces the transcript in the store, and this page never hears of it.
