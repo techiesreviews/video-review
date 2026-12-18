@@ -5,6 +5,7 @@ import {barKey,suggestion,recentNotes,afterDelete,broughtBackLine,sentLine,barSp
 import {createTranscriptEditing,LOADING_TEXT,REFUSED_TEXT,REMOVED_TEXT} from './transcript-editing.js';
 import {clock} from './time-format.js';
 import {pageStorage} from './demo.js';
+import {waitingNotes} from './save-answer.js';
 
 const $=s=>document.querySelector(s);
 const stamp=ms=>clock(ms,{places:3,hours:false});
@@ -29,8 +30,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // a build, so a cut that has not moved is left alone, and one that has keeps a zoomed view and a time being typed
   // (moveRange). A selection too short to cut has no cut (bounds gives none): one appears, or goes, with the loudness.
   const showCutAgain=()=>{const chosen=editing.selection;if(chosen&&chosen.kind!=='source')waveform.moveRange(editing.bounds());};
+  let store=null;try{store=pageStorage();}catch{} // Blocked storage: notes still to close are known until the page closes.
   // What is selected and what an edit does live in transcript-editing.js; this file draws it and passes clicks in.
-  const editing=createTranscriptEditing({saveTranscript:(v,data,options)=>backendRef.saveTranscript(v,data,options),request,updateRequest,cancelRequest,onError:error=>showError(error.message),onLoudnessChange:showCutAgain});
+  const editing=createTranscriptEditing({saveTranscript:(v,data,options)=>backendRef.saveTranscript(v,data,options),request,updateRequest,cancelRequest,onError:error=>showError(error.message),onLoudnessChange:showCutAgain,waiting:waitingNotes(store)});
   // The local app measures each video's loudness on the server (backend.loudness); online, or when the server has no
   // ffmpeg, the waveform's own decode gives it as the browser reads the audio. A decode that is in while the
   // server still measures stands in until the server's result arrives (setLoudness). Without either, cuts fall back to

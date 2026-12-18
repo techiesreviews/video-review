@@ -144,7 +144,9 @@ function localBackend(events){
       const route='/api/transcript/'+encodeURIComponent(v.id),sent=normalizeTranscript(data,v.durationMs,v.fps);
       if(!editsOnly)return api(route,sent);
       return change(route,{...sent,editsOnly:true},saved=>{
-        const now=saved&&normalizeTranscript(saved,v.durationMs,v.fps);
+        let now=null;
+        // Saved words that do not fit this video's length belong to another render.
+        try{now=saved&&normalizeTranscript(saved,v.durationMs,v.fps);}catch(cause){throw Error(RULES.messages.transcriptChanged,{cause});}
         if(!now||!sameWords(now,sent))throw Error(RULES.messages.transcriptChanged);
         return JSON.stringify(now.draftEdits||[])===JSON.stringify(sent.draftEdits||[]);
       });

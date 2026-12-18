@@ -23,3 +23,21 @@ export function commentLanded(command,comments){
   if(action==='reply'&&command.status==='done')return comment?.status==='done';
   return null;
 }
+
+const WAITING_KEY='video-review-waiting-notes',WAITING_MOST=50;
+/** Comments still to be closed ({videoId,which,reason}), kept in the page's storage so a reload does not forget them.
+ *  Without storage (blocked or full) they are kept as long as the page is open. */
+export function waitingNotes(store){
+  let list=[],kept=store;
+  const read=()=>{
+    try{const saved=JSON.parse(kept.getItem(WAITING_KEY)||'[]');return Array.isArray(saved)?saved.filter(n=>n?.videoId&&n.which):[];}
+    catch{return [];} // unreadable: as if nothing waited
+  };
+  return {
+    all:()=>kept?read():list,
+    save(notes){
+      list=notes.slice(-WAITING_MOST);
+      try{kept?.setItem(WAITING_KEY,JSON.stringify(list));}catch{kept=null;}
+    },
+  };
+}

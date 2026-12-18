@@ -39,7 +39,8 @@ tokens, footage, transcripts or private review backups.
 - Backspace or Delete in an **empty** box removes the selected words from the cut, like a video editor. With text
   in the box they only edit the text. Space in an empty box plays and pauses. Esc clears the text, then the selection.
 - When a Delete could not be saved, **Not saved. Try again.** shows next to the bar and the words stay selected.
-  Trying again never saves the cut or its comment twice.
+  When the app cannot tell, it says **No answer, so this may not be saved. Try again.** Trying again never saves the cut
+  twice, and the comment of a try that was not saved is closed after the next saved edit or a reload.
 - The bar says in one line whether an agent is attached. With none, the note is still saved and waits for it.
   The offline app knows because `mcp_server.py` refreshes `agent-seen.json` in the data folder every 15 seconds while it runs,
   so after the agent stops the bar can still say it is attached for up to 45 seconds.
