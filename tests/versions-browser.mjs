@@ -102,7 +102,7 @@ async function browserApp(size,{change={},words=transcript,empty=false,inputOnly
   return {context,page,sent,errors,
     put:(name,bytes)=>page.evaluate(([name,bytes])=>putFile(name,bytes),[name,[...bytes]]),
     async locked(){await page.evaluate(()=>localStorage.setItem('test-locked','1'));await page.reload();await page.waitForFunction(()=>document.body.dataset.mode==='browser');},
-    async op(cmd){const id=`op-${++ops}`,answer=await page.evaluate(async({id,cmd})=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})});return relay.sent.find(m=>m.type==='op-result'&&m.id===id);},{id,cmd});assert.ok(answer.ok,answer.error);return answer.result;},
+    async op(cmd){await page.waitForFunction(()=>window.relay);const id=`op-${++ops}`,answer=await page.evaluate(async({id,cmd})=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})});return relay.sent.find(m=>m.type==='op-result'&&m.id===id);},{id,cmd});assert.ok(answer.ok,answer.error);return answer.result;},
     state:()=>page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const get=open.result.transaction('kv').objectStore('kv').get('state');get.onsuccess=()=>{open.result.close();done(get.result);};};}))};
 }
 let ops=0;
