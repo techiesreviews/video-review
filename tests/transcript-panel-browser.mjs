@@ -294,9 +294,19 @@ try{
 
     // A refused Delete on a join that is gone from the newer words: nothing is selected instead, the line shows on the
     // panel, and the typed note waits for the next selection.
+    // The panel also reads the words again on its own. Until the next edit is sent, such a read gets the words as they were:
+    // a panel that already has the newer words would not be refused.
+    let held=null,reread=null;
+    await page.route('**/api/transcript/words',async route=>{
+      if(route.request().method()!=='GET'){held=null;return route.continue();}
+      if(held!==null)return route.fulfill({status:200,contentType:'application/json',body:held});
+      reread=route.fetch().then(response=>route.fulfill({response}));return reread;
+    });
+    const hold=async()=>{held=await (await page.request.get(new URL('/api/transcript/words',page.url()).href)).text();await reread;};
     await page.locator('.transcript-join',{hasText:'J1'}).click();
     await page.locator('#transcriptNote').fill('rough join');
     const kept=stored.draftEdits;
+    await hold();
     await writeFile(join(temp,'transcripts/words.json'),JSON.stringify({words,cuts:[],draftEdits:kept,revision:'no-join'}));
     await page.locator('.bar-delete').click();
     await page.waitForFunction(()=>document.querySelector('#transcriptNotice').textContent);
@@ -306,6 +316,7 @@ try{
     // A second refused edit with nothing selected (an Undo) keeps the waiting note. The newer words now come with the
     // original recording, so a word Resolve removed shows under "Removed in Resolve".
     const original={durationMs:9000,words:[...words,{id:'R1',text:'resolvegone',startMs:8100,endMs:8400}]};
+    await hold();
     await writeFile(join(temp,'transcripts/words.json'),JSON.stringify({words:words.map(w=>w.id==='W13'?{...w,text:'thirteen-new'}:w),cuts:[],draftEdits:kept,original,revision:'no-join-again'}));
     await page.locator('#undoTranscriptCut').click();
     await page.waitForSelector('.source-word');
@@ -322,11 +333,21 @@ try{
     assert.equal(await page.locator('#transcriptNote').inputValue(),'cut note rough join',`${name}: the typed note is kept for the next selection.`);
 
     // A refused Delete whose transcript was removed elsewhere meanwhile says so on the panel, not "try again".
-    await word(1).click();await page.locator('.bar-delete').click();
+    // The panel also reads the words again on its own after a Delete. Until the next Delete is refused, such a read gets the
+    // words as they were (never the replaced file); from then on they are gone.
+    let asWere=null,refused=false,reading=null;
+    await page.route('**/api/transcript/words',async route=>{
+      if(route.request().method()!=='GET'){refused=asWere!==null;return route.continue();}
+      if(asWere!==null)return route.fulfill({status:200,contentType:'application/json',body:refused?'null':asWere});
+      reading=route.fetch().then(response=>route.fulfill({response}));return reading;
+    });
+    await word(1).click();
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/transcript/words')&&r.request().method()==='POST'),page.locator('.bar-delete').click()]);
     // Waits for the word to be struck through: the cut bar already shows, for the cut kept on the newer words above.
-    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[1].classList.contains('removed-word'));
+    // The Undo button is off until that Delete has finished; a Delete pressed before then does nothing.
+    await page.waitForFunction(()=>document.querySelectorAll('.transcript-word')[1].classList.contains('removed-word')&&!document.querySelector('#undoTranscriptCut').disabled);
+    asWere=await (await page.request.get(new URL('/api/transcript/words',page.url()).href)).text();await reading;
     await replace('W15','fifteen-new');
-    await page.route('**/api/transcript/words',route=>route.request().method()==='GET'?route.fulfill({status:200,contentType:'application/json',body:'null'}):route.continue());
     await word(9).click();await page.locator('#transcriptNote').fill('keep me');await page.locator('.bar-delete').click();
     await page.waitForFunction(()=>document.querySelector('#transcriptNotice').textContent);
     assert.equal(await page.locator('#transcriptNotice').innerText(),'Not saved: the transcript was removed elsewhere.');
