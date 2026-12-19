@@ -8,6 +8,7 @@
     "test:cut": "node --test tests/transcript.test.mjs tests/cut-preview.test.mjs && node tests/cut-preview-browser.mjs"
   },
   "overrides": {
+    "ws": "8.23.0",
     "zod": "4.6.7"
   },
   "dependencies": {
