@@ -236,7 +236,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 /* Shared dropdowns (suite/suite-dropdown.js). The version list looks like the header's other buttons. */
 techies-select{--font-ui:'DM Sans','Segoe UI',sans-serif;--font-mono:var(--mono);color:var(--muted)}
 #versionPicker{--dropdown-height:28px;--dropdown-radius:999px;--dropdown-font:600 12px/1 var(--font-ui);flex:none}
-#versionPicker[data-older]::part(trigger){color:var(--accent-ink);background:var(--accent-soft)}
+#versionPicker[data-older]{--dropdown-color:var(--accent-ink);--dropdown-background:var(--accent-soft)}
 .menu-label{display:block;margin:8px 11px 3px;font-size:11px;font-weight:600;color:var(--muted)}.menu-label:first-child{margin-top:4px}
 .menu-line{display:block;height:1px;margin:6px 4px;background:var(--line)}
 .internal-video-select{display:none!important}.library-wrap{min-width:0;max-width:340px}#libraryBtn{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:4px 2px;border-radius:6px;font-size:13px;font-weight:600;text-align:left}#videoTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#libraryBtn svg{width:13px;height:13px;stroke:currentColor;stroke-width:1.8;fill:none}header button:active:not(:disabled){scale:.97}
