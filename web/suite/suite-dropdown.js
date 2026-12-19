@@ -936,14 +936,12 @@ export class TechiesSelectElement extends BaseElement {
         if (key === 'ArrowUp') {
           if (isOpen) this.close({ restoreFocus: true });
         } else if (!isOpen) {
-          this._openEdge = 'first';
           this.open({ source: 'keyboard' });
         }
         return;
       }
       if (!isOpen) {
-        this._openEdge = key === 'ArrowUp' ? 'last' : 'first';
-        this.open({ source: 'keyboard' });
+        this.open({ source: 'keyboard', edge: key === 'ArrowUp' ? 'last' : 'first' });
       } else {
         this._moveActive(key === 'ArrowDown' ? 1 : -1);
       }
@@ -952,7 +950,6 @@ export class TechiesSelectElement extends BaseElement {
     if (key === 'Enter' || key === ' ') {
       event.preventDefault();
       if (!isOpen) {
-        this._openEdge = 'first';
         this.open({ source: 'keyboard' });
       } else if (this._activeIndex >= 0) {
         this._selectIndex(this._activeIndex);
@@ -962,13 +959,10 @@ export class TechiesSelectElement extends BaseElement {
     if (key === 'Home' || key === 'End') {
       event.preventDefault();
       const edge = key === 'Home' ? 'first' : 'last';
-      if (!isOpen) {
-        this._openEdge = edge;
-        this.open({ source: 'keyboard' });
-      } else {
-        const index = edgeEnabledIndex(this._options, edge);
-        if (index >= 0) this._setActive(index, { scroll: true, keyboard: true });
-      }
+      if (!isOpen && !this.open({ source: 'keyboard', edge })) return;
+      // Also on a list these keys just opened, which starts on the picked option.
+      const index = edgeEnabledIndex(this._options, edge);
+      if (index >= 0) this._setActive(index, { scroll: true, keyboard: true });
       return;
     }
     if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
