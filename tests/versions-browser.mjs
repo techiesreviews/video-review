@@ -70,6 +70,8 @@ async function checkVersions(page,{width,name,reload}){
   await button.focus();await page.keyboard.press('Enter');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/);
   await page.keyboard.press('Escape');assert.equal(await menu.isVisible(),false);assert.equal(await page.evaluate(()=>document.activeElement.id),'versionPicker');
   await page.keyboard.press('Enter');await page.keyboard.press('Home');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 2/);
+  await page.keyboard.press('Escape');await page.keyboard.press('Home');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 2/,'Home opens the list on its first row');
+  await page.keyboard.press('Escape');await page.keyboard.press('End');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/,'End opens the list on its last row');await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/);await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');await seconds(6);assert.equal(await button.locator('[part=value]').textContent(),'Version 2');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'versionPicker','the picker keeps the focus after a choice');
