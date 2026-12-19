@@ -72,8 +72,8 @@ try{
    assert.equal(await p.locator('#waveformCanvas').getAttribute('data-end-ms'),String(length));
   };
   await choose('#gateBtn',media);await opened(durationMs,1);
-  await p.locator('#waveformZoom').selectOption('4');
-  await p.locator('#waveformZoom').selectOption('fit');
+  await p.locator('#waveformZoom').selectOption('4',{force:true});
+  await p.locator('#waveformZoom').selectOption('fit',{force:true});
   const shorter=join(temp,'shorter.mp4');
   const render=spawnSync('ffmpeg',['-v','error','-i',media,'-t','4','-c','copy',shorter],{encoding:'utf8'});
   assert.equal(render.status,0,render.stderr);

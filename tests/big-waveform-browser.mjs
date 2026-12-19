@@ -404,7 +404,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false',null,{timeout:120000});
   assert.deepEqual(await shown(),[23900,endBySound],'and stays to the end of the build');
   // Out of the box, so Escape lets go of the selection for the look at the bars, on the whole video again.
-  await page.locator('#waveformIn').blur();await page.locator('#waveformZoom').selectOption('fit');
+  await page.locator('#waveformIn').blur();await page.locator('#waveformZoom').selectOption('fit',{force:true});
   assert.equal(await barAt(45400),true,'the chosen file\'s bars, all the way in');
   const blobReads=await page.evaluate(()=>window.blobReads);
   assert.ok(blobReads.length>3&&blobReads.every(read=>read.range&&read.status===206),`the chosen file is read in ranges: ${JSON.stringify(blobReads.slice(0,3))}`);

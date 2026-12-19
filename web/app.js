@@ -10,6 +10,7 @@ import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from '.
 import { createPanels } from './panels.js';
 import { spreadPins } from './pin-layout.js';
 import { demoBackend, inDemo, pageStorage } from './demo.js';
+import './suite/suite-dropdown.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
 let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false;
@@ -291,10 +292,9 @@ async function refreshWords(){if(refreshingWords||!active)return;clearTimeout(wo
 // The open video's versions, newest first. A video with one version has no list.
 let versionsShown='';
 function renderVersions(){const list=active?versionsOf(videos,active.id):[],rows=list.map(v=>({id:v.id,name:`Version ${versionNumber(videos,v)}`,length:short(v.durationMs)})),shown=JSON.stringify([active?.id,rows]);if(shown===versionsShown)return;versionsShown=shown;
-  const button=$('#versionsBtn'),menu=$('#versionsMenu'),focused=menu.contains(document.activeElement);if(list.length<2&&!menu.hidden)toggleMenu(null,false);button.parentElement.hidden=list.length<2;if(list.length<2)return;
-  const name=rows.find(r=>r.id===active.id).name;button.firstElementChild.textContent=name;button.children[1].textContent=name.replace('Version ','v');button.classList.toggle('older',!!active.versionOf);
-  menu.replaceChildren(...rows.map(r=>{const row=el('button',null,r.name);row.type='button';row.setAttribute('aria-pressed',String(r.id===active.id));row.append(el('span','version-length',r.length));row.onclick=()=>{toggleMenu(null,false);button.focus();if(r.id!==active.id)selectVideo(r.id);};return row;}));
-  if(focused)menu.querySelector('[aria-pressed=true]').focus();}
+  const picker=$('#versionPicker'),select=$('#versionSelect');if(list.length<2)picker.close?.();picker.hidden=list.length<2;if(list.length<2)return;
+  select.replaceChildren(...rows.map(r=>{const option=new Option(r.name,r.id);option.dataset.detail=r.length;return option;}));select.value=active.id;
+  picker.style.setProperty('--short-name',`"v${versionNumber(videos,active)}"`);picker.toggleAttribute('data-older',!!active.versionOf);}
 function gate(title,text,button,action,{demo=false}={}){$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#gateDemo').hidden=!demo;$('#loading').style.display='none';$('#bigPlay').hidden=true;panels.need('video',{choices:demo?2:1});}
 function showEmpty(){editing=null;active=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend,{demo:true});}
@@ -409,7 +409,7 @@ function placeMenu(menu){const floor=menu===markerMenu?Math.max(8,$('#dock').get
 const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);};
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
-$('#versionsBtn').onclick=e=>{const menu=$('#versionsMenu');openPlayerMenu(e,menu);if(!menu.hidden&&e.detail===0)menu.querySelector('[aria-pressed=true]').focus();};
+$('#versionSelect').onchange=e=>selectVideo(e.target.value);
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
 // Escape closes an open player menu from anywhere (Safari does not focus a clicked button). It is caught first and
 // goes no further, so that one Escape never also leaves the transcript's edit bar or reaches the player shortcuts.
@@ -444,7 +444,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}"${versionsOf(videos,active.id).length>1?', all its versions':''} and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT','TECHIES-SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});

@@ -53,7 +53,7 @@ try{
  await page.mouse.wheel(0,-120);await page.waitForTimeout(80);assert.deepEqual(await windowState(),closer,'Ordinary scrolling does not zoom the waveform.');
  await page.keyboard.down('Control');await page.mouse.wheel(0,120);await page.keyboard.up('Control');
  await page.waitForFunction(s=>Number(document.querySelector('#waveformCanvas').dataset.endMs)-Number(document.querySelector('#waveformCanvas').dataset.startMs)>s,closer.end-closer.start);
- await page.locator('#waveformZoom').selectOption('fit');assert.equal((await windowState()).end,24000);
+ await page.locator('#waveformZoom').selectOption('fit',{force:true});assert.equal((await windowState()).end,24000);
  await centred(21);await page.waitForSelector('#waveformStart:not([hidden])');
  const boundaries=[await page.locator('#waveformIn').inputValue(),await page.locator('#waveformOut').inputValue()];
  await page.locator('#waveformCanvas').dispatchEvent('wheel',{ctrlKey:true,deltaY:-120});
@@ -67,8 +67,8 @@ try{
  let saved=JSON.parse(await readFile(join(temp,'transcripts/listening.json'),'utf8')).draftEdits;
  assert.equal(saved.length,1);assert.equal(saved[0].startMs,Math.round(expectedStart*1000));assert.equal(saved[0].endMs,Math.round(expectedEnd*1000));
  await page.locator('#undoTranscriptCut').click();await page.waitForFunction(()=>document.querySelector('#cutPreviewBar').hidden);
- await page.locator('#pauseThreshold').selectOption('1000');assert.equal(await page.locator('.transcript-pause').count(),0);
- await page.locator('#pauseThreshold').selectOption('450');assert.ok(await page.locator('.transcript-pause').count()>0);
+ await page.locator('#pauseThreshold').selectOption('1000',{force:true});assert.equal(await page.locator('.transcript-pause').count(),0);
+ await page.locator('#pauseThreshold').selectOption('450',{force:true});assert.ok(await page.locator('.transcript-pause').count()>0);
  await page.locator('.transcript-pause').first().click();assert.equal(await page.locator('video').evaluate(v=>v.paused),true);
  // Selecting the pause scrolls the transcript to it; the bar follows on the next frame, before it is drawn.
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -92,7 +92,7 @@ try{
  edits=JSON.parse(await readFile(join(temp,'transcripts/listening.json'),'utf8')).draftEdits;assert.equal(edits.length,1);assert.equal(edits[0].id,lastEdit);
  assert.equal(await page.locator('.transcript-word').nth(12).evaluate(n=>n.classList.contains('removed-word')),false);
  // The waveform is greyed where the cut is, and left clear elsewhere.
- await page.keyboard.press('Escape');await page.locator('#waveformZoom').selectOption('fit');
+ await page.keyboard.press('Escape');await page.locator('#waveformZoom').selectOption('fit',{force:true});
  {const shade=ms=>page.locator('#waveformCanvas').evaluate((n,ms)=>{const a=Number(n.dataset.startMs),b=Number(n.dataset.endMs),r=n.width/n.clientWidth,x=Math.round((ms-a)/(b-a)*n.clientWidth*r),y=Math.round(18.5*r);return [...n.getContext('2d').getImageData(x,y,1,1).data];},ms);
   const cut=await shade((edits[0].startMs+edits[0].endMs)/2),clear=await shade(edits[0].startMs-400);
   assert.deepEqual(cut,[18,17,24,255],'A cut stretch is greyed on the waveform.');assert.equal(clear[3],0,'Kept audio is not greyed.');}
