@@ -69,6 +69,11 @@ async function checkVersions(page,{width,name,reload}){
   // The keyboard opens the list on the version in view, and Escape goes back to the button.
   await button.focus();await page.keyboard.press('Enter');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/);
   await page.keyboard.press('Escape');assert.equal(await menu.isVisible(),false);assert.equal(await page.evaluate(()=>document.activeElement.id),'versionPicker');
+  await page.keyboard.press('Enter');await page.keyboard.press('Home');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 2/);
+  await page.keyboard.press('ArrowDown');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/);await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');await seconds(6);assert.equal(await button.locator('[part=value]').textContent(),'Version 2');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'versionPicker','the picker keeps the focus after a choice');
+  await button.click();await menu.getByRole('option',{name:/Version 1/}).click();await seconds(8);
   await button.click();await menu.getByRole('option',{name:/Version 2/}).click();await seconds(6);assert.equal(await button.locator('[part=value]').textContent(),'Version 2');
   await page.locator('#libraryBtn').click();await page.locator('.library-open').first().waitFor();assert.equal(await page.locator('.library-open').count(),1,'the library lists the video once');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'nothing runs off the screen');
