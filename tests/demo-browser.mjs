@@ -102,7 +102,7 @@ try{
     const pick=async(select,name)=>{
       const host=page.locator('techies-select',{has:page.locator(select)}),row=host.getByRole('option',{name,exact:true});
       if(phone)await host.locator('.trigger').tap();else await host.locator('.trigger').click();
-      if(phone)await row.tap();else{await row.hover();await page.mouse.down();await page.waitForTimeout(150);await page.mouse.up();}
+      if(phone)await row.tap();else await row.click({delay:150});
       assert.equal(await host.locator('.popup').isVisible(),false,`${select} closes after a choice`);
     };
     const windowMs=()=>page.locator('#waveformCanvas').evaluate(canvas=>Math.round(canvas.dataset.endMs-canvas.dataset.startMs));
