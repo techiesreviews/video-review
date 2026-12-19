@@ -66,6 +66,12 @@ export function edgeEnabledIndex(options, edge = 'first') {
   return -1;
 }
 
+/** Whether a drawn row still shows this option. */
+function sameOption(a, b) {
+  return a.native === b.native && a.label === b.label && a.detail === b.detail
+    && a.group === b.group && a.disabled === b.disabled;
+}
+
 /** Active option when opening: the selected option when enabled, else the requested edge. */
 export function initialActiveIndex(options, selectedIndex = -1, edge = 'first') {
   if (!Array.isArray(options) || !options.length) return -1;
@@ -166,8 +172,8 @@ const DROPDOWN_CSS = `
   padding-inline: 9px 8px;
   border: 0;
   border-radius: var(--_dropdown-radius);
-  background: var(--raised, color-mix(in oklch, currentColor 7%, transparent));
-  color: inherit;
+  background: var(--dropdown-background, var(--raised, color-mix(in oklch, currentColor 7%, transparent)));
+  color: var(--dropdown-color, inherit);
   font: var(--_dropdown-font);
   text-align: start;
   cursor: pointer;
@@ -811,9 +817,11 @@ export class TechiesSelectElement extends BaseElement {
       const highlighted = this._options[this._activeIndex]?.native;
       const options = this._readOptions(disabled);
       if (this._nativeOriginal) this._watchOptions(options);
+      const selectedIndex = options.findIndex((option) => option.nativeIndex === select.selectedIndex);
+      const sameRows = selectedIndex === this._selectedIndex && this._rows.length === options.length
+        && options.every((option, index) => sameOption(option, this._options[index]));
       this._options = options;
-      const selectedNativeIndex = select.selectedIndex;
-      this._selectedIndex = options.findIndex((option) => option.nativeIndex === selectedNativeIndex);
+      this._selectedIndex = selectedIndex;
       const label = this._resolveLabel();
       if (this._labelEl && this._labelEl.textContent !== label) this._labelEl.textContent = label;
       const selectedOption = this._selectedIndex >= 0 ? options[this._selectedIndex] : null;
@@ -826,11 +834,12 @@ export class TechiesSelectElement extends BaseElement {
         if (select.required) this._trigger.setAttribute('aria-required', 'true');
         else this._trigger.removeAttribute('aria-required');
       }
-      this._renderOptions();
+      // An app may write the same value many times a second. Replacing the rows then would drop a click halfway.
+      if (!sameRows) this._renderOptions();
       if (this._isOpen) {
         if (disabled) {
           this.close();
-        } else {
+        } else if (!sameRows) {
           let active = options.findIndex(option => option.native === highlighted && !option.disabled);
           if (active < 0) {
             active = initialActiveIndex(options, this._selectedIndex, this._openEdge);

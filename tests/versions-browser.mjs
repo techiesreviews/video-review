@@ -56,7 +56,11 @@ async function checkVersions(page,{width,name,reload}){
   const box=await menu.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width,'the list stays on the screen');
   await shot('list');
 
-  await menu.getByRole('option',{name:/Version 1/}).click();await seconds(8);
+  const combo=page.getByRole('combobox',{name:/^Versions/});
+  assert.equal(await combo.getAttribute('aria-expanded'),'true');
+  assert.equal(await combo.getAttribute('aria-activedescendant'),await menu.getByRole('option',{name:/Version 2/}).getAttribute('id'),'a screen reader hears the version in view');
+  if(phone)await menu.getByRole('option',{name:/Version 1/}).tap();else await menu.getByRole('option',{name:/Version 1/}).click();
+  await seconds(8);assert.equal(await combo.getAttribute('aria-expanded'),'false');
   assert.equal(await button.locator('[part=value]').textContent(),'Version 1');assert.equal(await menu.isVisible(),false);
   await show('open');assert.doesNotMatch(await text(),/Bring the logo in here/);await show('done');assert.match(await text(),/Lower the music/);
   await shot('older');

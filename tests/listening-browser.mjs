@@ -67,7 +67,7 @@ try{
  let saved=JSON.parse(await readFile(join(temp,'transcripts/listening.json'),'utf8')).draftEdits;
  assert.equal(saved.length,1);assert.equal(saved[0].startMs,Math.round(expectedStart*1000));assert.equal(saved[0].endMs,Math.round(expectedEnd*1000));
  await page.locator('#undoTranscriptCut').click();await page.waitForFunction(()=>document.querySelector('#cutPreviewBar').hidden);
- await page.locator('#pauseThreshold').selectOption('1000',{force:true});assert.equal(await page.locator('.transcript-pause').count(),0);
+ const pauses=page.locator('techies-select',{has:page.locator('#pauseThreshold')});await pauses.locator('.trigger').click();await pauses.getByRole('option',{name:'1 s',exact:true}).click();assert.equal(await page.locator('#pauseThreshold').inputValue(),'1000');assert.equal(await page.locator('.transcript-pause').count(),0);
  await page.locator('#pauseThreshold').selectOption('450',{force:true});assert.ok(await page.locator('.transcript-pause').count()>0);
  await page.locator('.transcript-pause').first().click();assert.equal(await page.locator('video').evaluate(v=>v.paused),true);
  // Selecting the pause scrolls the transcript to it; the bar follows on the next frame, before it is drawn.

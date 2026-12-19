@@ -98,6 +98,20 @@ try{
     assert.equal(await page.locator('#buildWaveform').isVisible(),false);
     assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'20000');
 
+    // The shared lists, opened and picked from as a person would. The zoom list keeps its rows while the video plays.
+    const pick=async(select,name)=>{
+      const host=page.locator('techies-select',{has:page.locator(select)}),row=host.getByRole('option',{name,exact:true});
+      if(phone)await host.locator('.trigger').tap();else await host.locator('.trigger').click();
+      if(phone)await row.tap();else{await row.hover();await page.mouse.down();await page.waitForTimeout(150);await page.mouse.up();}
+      assert.equal(await host.locator('.popup').isVisible(),false,`${select} closes after a choice`);
+    };
+    const windowMs=()=>page.locator('#waveformCanvas').evaluate(canvas=>Math.round(canvas.dataset.endMs-canvas.dataset.startMs));
+    await page.evaluate(async()=>{const video=document.querySelector('video');video.muted=true;await video.play();});
+    await pick('#waveformZoom','8 s');assert.equal(await page.evaluate(()=>document.querySelector('video').paused),false);
+    await page.waitForFunction(()=>{const {startMs,endMs}=document.querySelector('#waveformCanvas').dataset;return Math.round(endMs-startMs)===8000;});
+    await page.evaluate(()=>document.querySelector('video').pause());
+    await pick('#waveformZoom','Fit video');assert.equal(await windowMs(),20000);
+
     // Versions come with their own real sample files, words and comments.
     await page.locator('#versionPicker .trigger').click();
     assert.deepEqual((await page.locator('#versionPicker [role=option]').allInnerTexts()).map(text=>text.replace(/\s+/g,' ').trim()),['Version 2 0:20','Version 1 0:18']);
@@ -114,6 +128,7 @@ try{
     await page.locator('#markerMenu button',{hasText:'Try the dots on this crowded bit.'}).click();
     assert.equal(await page.locator('#markerMenu').isVisible(),false);
     const filter=page.locator('#labelFilter');
+    await pick('#labelFilter','Music');assert.equal(await page.locator('.comment').count(),open.filter(c=>c.labels.includes('Music')).length);
     for(const label of ['Edit','Graphics','Important','Music','SFX']){
       await filter.selectOption(label,{force:true});
       assert.equal(await page.locator('.comment').count(),open.filter(c=>c.labels.includes(label)).length,label);
