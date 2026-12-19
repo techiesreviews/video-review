@@ -70,7 +70,7 @@ main{position:relative;flex:1;min-height:0;isolation:isolate;overflow:clip;backg
    gives up its close button for that, the Panels menu hides the panel too. */
 @media(pointer:coarse){
  .seam[data-dir=row]::after{inset-inline:-22px}.seam[data-dir=col]::after{inset-block:-4px -44px}
- .panel-tab,.panel-close,.big-play,.gate-actions>*,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,#labelFilter,.comment-actions,.comment-main :is(button,textarea){z-index:3}
+ .panel-tab,.panel-close,.big-play,.gate-actions>*,:is(.control-row,.waveform-toolbar,.waveform-range,.transcript-tools,.cut-preview-bar)>*,.track,.waveform-overview,.waveform-wrap,.composer,.filters,.list-head techies-select,.comment-actions,.comment-main :is(button,textarea){z-index:3}
  .comment-actions,.comment-main :is(button,textarea){position:relative}
  .control-row>:has(.menu:not([hidden])){z-index:20}
  .sliding .panel[data-on]{z-index:0}.sliding .seam{pointer-events:none}
@@ -153,16 +153,16 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 #saveNote{block-size:32px;padding-inline:14px;margin-inline-start:auto;font-size:13px}
 .composer:not(.open) .label-options{display:none}
 .label-options{gap:4px}
-.label-options button,#labelFilter{font-size:12px;font-weight:500;min-block-size:28px;padding-inline:6px;border-radius:6px;background:var(--canvas);color:var(--muted)}
+.label-options button{font-size:12px;font-weight:500;min-block-size:28px;padding-inline:6px;border-radius:6px;background:var(--canvas);color:var(--muted)}
 .label-options button[aria-pressed=true]{color:var(--on-accent);background:var(--accent-hover);text-decoration:underline;text-underline-offset:3px}
 .comment-labels{font-size:12px;font-weight:500;color:var(--accent-ink);margin-block-start:4px;overflow-wrap:anywhere}
-#labelFilter{border:0;cursor:pointer;margin-inline-end:auto;max-inline-size:100%}
+.list-head techies-select{margin-inline-end:auto}
 @media(hover:hover) and (pointer:fine){
- .stamp:hover,.label-options button[aria-pressed=false]:hover,#labelFilter:hover{background:var(--accent-soft);color:var(--accent-ink)}
+ .stamp:hover,.label-options button[aria-pressed=false]:hover{background:var(--accent-soft);color:var(--accent-ink)}
 }
-:is(.label-options button,#labelFilter,.stamp,#saveNote,.pin-author):active{opacity:.75}
+:is(.label-options button,.stamp,#saveNote,.pin-author):active{opacity:.75}
 @media(pointer:coarse){
- .label-options button,.label-options+.edit-row button,.stamp,#labelFilter,#saveNote,.comment-actions button{min-block-size:44px;min-inline-size:44px}
+ .label-options button,.label-options+.edit-row button,.stamp,#saveNote,.comment-actions button{min-block-size:44px;min-inline-size:44px}
  .label-options+.edit-row{flex-wrap:wrap}
  .sidebar .comment-actions{opacity:1}
 }
@@ -233,7 +233,10 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .player-menu button[aria-pressed=true]::after{content:'✓' / '';font-weight:600}
 #speedMenu{min-width:96px}.menu.panels-menu{min-width:168px}.panels-menu button{padding-block:6px}
 @media(pointer:coarse){.panels-menu button{min-height:44px}}
-#versionsBtn.older{color:var(--accent-ink);background:var(--accent-soft)}.version-short{display:none}.version-length{margin-inline-start:auto;font:11px var(--mono);color:var(--muted)}
+/* Shared dropdowns (suite/suite-dropdown.js). The version list looks like the header's other buttons. */
+techies-select{--font-ui:'DM Sans','Segoe UI',sans-serif;--font-mono:var(--mono);color:var(--muted)}
+#versionPicker{--dropdown-height:28px;--dropdown-radius:999px;--dropdown-font:600 12px/1 var(--font-ui);flex:none}
+#versionPicker[data-older]::part(trigger){color:var(--accent-ink);background:var(--accent-soft)}
 .menu-label{display:block;margin:8px 11px 3px;font-size:11px;font-weight:600;color:var(--muted)}.menu-label:first-child{margin-top:4px}
 .menu-line{display:block;height:1px;margin:6px 4px;background:var(--line)}
 .internal-video-select{display:none!important}.library-wrap{min-width:0;max-width:340px}#libraryBtn{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:4px 2px;border-radius:6px;font-size:13px;font-weight:600;text-align:left}#videoTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#libraryBtn svg{width:13px;height:13px;stroke:currentColor;stroke-width:1.8;fill:none}header button:active:not(:disabled){scale:.97}
@@ -244,14 +247,14 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .library-open[aria-current] small::before{content:'✓ ' / '';color:var(--accent-ink);font-weight:600}
 @media(max-width:380px){.version{display:none}}
 /* With a Versions list in the bar, the buttons give their room to the video's name as the window gets narrower. */
-@media(max-width:900px){header:has(.menu-wrap:not([hidden])>#versionsBtn){.version,#saveState,#resetLayout span{display:none}#resetLayout{width:32px;padding:0;justify-content:center}#resetLayout svg{display:block}}}
-@media(max-width:780px){header:has(.menu-wrap:not([hidden])>#versionsBtn) #addVideo{display:none}}
-@media(max-width:650px){.version-name{position:absolute;width:1px;height:1px;overflow:clip;clip-path:inset(50%)}.version-short{display:inline}#versionsBtn{position:relative}header:has(.menu-wrap:not([hidden])>#versionsBtn) #resetLayout:disabled{display:none}}
+@media(max-width:900px){header:has(#versionPicker:not([hidden])){.version,#saveState,#resetLayout span{display:none}#resetLayout{width:32px;padding:0;justify-content:center}#resetLayout svg{display:block}}}
+@media(max-width:780px){header:has(#versionPicker:not([hidden])) #addVideo{display:none}}
+@media(max-width:650px){#versionPicker::part(value){font-size:0}#versionPicker::part(value)::before{content:var(--short-name) / '';font-size:12px}header:has(#versionPicker:not([hidden])) #resetLayout:disabled{display:none}}
 @media(max-width:440px){
  header{padding-inline:4px;gap:6px}
  header #resetLayout,header #agentBtn{width:28px}
- :is(#panelsBtn,#versionsBtn){padding-inline:6px}
- :is(#panelsBtn,#versionsBtn) svg{display:none}
+ #panelsBtn,#versionPicker::part(trigger){padding-inline:6px}
+ #panelsBtn svg,#versionPicker::part(chevron){display:none}
 }
 @media(max-width:650px){[data-mode=demo] .version{display:none}}
 @media(max-width:780px){header:has(.preview-version) .version{display:none}}
@@ -290,7 +293,8 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .dialog-note{margin:4px 0 14px;color:var(--muted);font-size:13px}
 .file-chip{margin:0 0 14px;padding:8px 11px;border-radius:8px;background:var(--canvas);font:12px var(--mono);overflow-wrap:anywhere}
 .dialog label{display:block;margin-bottom:12px;font-size:12px;font-weight:600;color:var(--muted)}
-.dialog input,.dialog select{display:block;width:100%;margin-top:5px;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:9px;font-size:14px;color:var(--text);background:var(--surface)}
+.dialog input{display:block;width:100%;margin-top:5px;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:9px;font-size:14px;color:var(--text);background:var(--surface)}
+.dialog techies-select{margin-top:5px;color:var(--text);--dropdown-height:38px;--dropdown-radius:9px;--dropdown-font:400 14px/1 var(--font-ui)}
 .dialog small{display:block;margin-top:5px;font-weight:400;color:var(--faint)}
 .dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:18px}
 .drop-hint{position:fixed;inset:12px;display:grid;place-items:center;border:3px dashed var(--accent);border-radius:20px;background:var(--accent-faint);color:var(--accent-ink);font-size:22px;font-weight:600;pointer-events:none;z-index:30}
@@ -317,7 +321,6 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 
 /* Reading and listening */
 .control-row{flex-wrap:wrap}.pause-threshold{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;color:var(--muted)}
-.pause-threshold select{border:1px solid var(--line);border-radius:6px;background:var(--canvas);padding:5px 3px;font-size:12px}
 .transcript-text.follow-centred{padding-top:var(--reading-pad,18px);padding-bottom:var(--reading-pad,18px);overflow-anchor:none}
 .transcript-pause.playing{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .transcript-word{border-radius:5px;padding:2px 3px}.transcript-word.selected,.transcript-word.removed-word{border-radius:0}
@@ -328,7 +331,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 @media(hover:hover) and (pointer:fine){#waveformToggle[aria-pressed=true]:hover{background:color-mix(in oklch,currentColor 22%,transparent)}}
 #waveformCanvas:focus-visible{outline-offset:-3px}
 .waveform-toolbar button,.waveform-range button{font-size:12px;font-weight:600;color:var(--accent-ink);white-space:nowrap;padding:3px 0}
-.waveform-toolbar label{display:flex;align-items:center;gap:4px;white-space:nowrap}.waveform-toolbar select{border:1px solid var(--line);border-radius:5px;background:var(--surface);font-size:11px}
+.waveform-toolbar label{display:flex;align-items:center;gap:4px;white-space:nowrap}.waveform-toolbar techies-select{--dropdown-height:24px}
 .waveform-wrap{position:relative;flex:1 0 82px;margin-top:5px;touch-action:none;overflow:hidden;border-radius:7px;background:var(--raised)}
 #waveformCanvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
 .waveform-handle{position:absolute;top:18px;bottom:18px;width:14px;border-radius:4px;background:var(--accent);border:2px solid #fff;box-shadow:0 1px 3px #0002;transform:translateX(-50%);cursor:ew-resize;touch-action:none}
@@ -345,7 +348,8 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .controls .waveform-panel{display:flex;flex-direction:column;flex:1 0 auto;border:0;background:transparent;padding:4px 0 0;color:#c9c3d8}
 .controls .waveform-toolbar,.controls .waveform-range{color:#bfb8d0}
 .controls .waveform-toolbar button,.controls .waveform-range button{color:#c6beff}
-.controls .waveform-toolbar select,.controls .waveform-range input{background:#25222f;border-color:#4a425a;color:#ece8f5}
+.controls .waveform-toolbar techies-select{color-scheme:dark}
+.controls .waveform-range input{background:#25222f;border-color:#4a425a;color:#ece8f5}
 .controls .waveform-wrap{background:#1b1923}
 .waveform-overview{position:relative;height:24px;margin-top:5px;background:#1b1923;border-radius:4px;overflow:hidden}
 .waveform-overview[hidden]{display:none}.waveform-overview canvas{display:block;width:100%;height:24px;cursor:crosshair;touch-action:none}

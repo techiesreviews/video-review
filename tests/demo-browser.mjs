@@ -99,11 +99,11 @@ try{
     assert.equal(await page.locator('#waveformCanvas').getAttribute('data-end-ms'),'20000');
 
     // Versions come with their own real sample files, words and comments.
-    await page.locator('#versionsBtn').click();
-    assert.deepEqual((await page.locator('#versionsMenu button').allInnerTexts()).map(text=>text.replace(/\s+/g,' ').trim()),['Version 2 0:20','Version 1 0:18']);
-    await page.locator('#versionsMenu button').nth(1).click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-18)<.1);
+    await page.locator('#versionPicker .trigger').click();
+    assert.deepEqual((await page.locator('#versionPicker [role=option]').allInnerTexts()).map(text=>text.replace(/\s+/g,' ').trim()),['Version 2 0:20','Version 1 0:18']);
+    await page.locator('#versionPicker [role=option]').nth(1).click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-18)<.1);
     await show('comments');await page.locator('[data-filter=done]').click();await page.locator('.comment',{hasText:'The ending is cut off.'}).waitFor();
-    await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').first().click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-20)<.1);
+    await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').first().click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-20)<.1);
     await page.locator('[data-filter=open]').click();
 
     // Comments: both writers, all five labels, the label filter, an answer and a resolved comment.
@@ -113,13 +113,13 @@ try{
     await page.getByRole('button',{name:'Choose comment at this time'}).first().click();
     await page.locator('#markerMenu button',{hasText:'Try the dots on this crowded bit.'}).click();
     assert.equal(await page.locator('#markerMenu').isVisible(),false);
-    const filter=page.getByLabel('Filter by label');
+    const filter=page.locator('#labelFilter');
     for(const label of ['Edit','Graphics','Important','Music','SFX']){
-      await filter.selectOption(label);
+      await filter.selectOption(label,{force:true});
       assert.equal(await page.locator('.comment').count(),open.filter(c=>c.labels.includes(label)).length,label);
       assert.ok(await page.locator('.comment').count()>0,`${label} has a comment.`);
     }
-    await filter.selectOption('');await shot('comments');
+    await filter.selectOption('',{force:true});await shot('comments');
     await page.locator('[data-filter=done]').click();assert.equal(await page.locator('.comment').count(),done);
     await page.locator('[data-filter=open]').click();
 

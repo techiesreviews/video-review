@@ -52,7 +52,7 @@ const card=(page,id)=>page.locator(`.comment[data-id="${id}"]`);
 const button=(box,name)=>box.getByRole('button',{name,exact:true});
 const openLabels=async box=>{await box.hover();await button(box,'Labels').click();await box.locator('.edit-row').waitFor();};
 const press=async(page,box,name)=>{await button(box,name).focus();await page.keyboard.press('Enter');};
-const focused=page=>page.evaluate(()=>{const n=document.activeElement;return n.id||[n.closest('.comment')?.dataset.id,n.textContent].join(' ');});
+const focused=page=>page.evaluate(()=>{const n=document.activeElement;return n.id||n.querySelector(':scope>select')?.id||[n.closest('.comment')?.dataset.id,n.textContent].join(' ');});
 
 async function check(name,comments,run,extra={}){
   if(process.env.COMMENT_FIXES_FILTER&&!name.includes(process.env.COMMENT_FIXES_FILTER))return;
@@ -116,7 +116,7 @@ await check('dense markers keep their time and every comment can be chosen',[...
     await page.locator(`.comment.flash[data-id="dense${i}"]`).waitFor();
     assert.equal(await group.evaluate(n=>n===document.activeElement),true,'Choosing a comment keeps focus on its marker');
   }
-  await page.locator('#labelFilter').selectOption('Music');await group.click();await page.locator('#markerMenu button').first().click();
+  await page.locator('#labelFilter').selectOption('Music',{force:true});await group.click();await page.locator('#markerMenu button').first().click();
   assert.equal(await group.evaluate(n=>n===document.activeElement),true,'Choosing a comment outside the label filter keeps its current marker focused');
   if(width===1440){await page.locator('#fullscreen').click();await page.waitForFunction(()=>!!document.fullscreenElement);await group.click();await page.locator('#markerMenu button').first().click();await page.evaluate(()=>document.exitFullscreen());}
   await group.click();await page.keyboard.press('Escape');
@@ -539,7 +539,7 @@ await check('a malformed backup changes nothing',[{...mine,labels:['Music']}],as
   await load(page,{videos:[],comments:[{...mine,id:'older',text:'Older'},{...mine,id:'empty',text:'Empty',labels:null}]});
   await card(page,'older').waitFor();await card(page,'empty').waitFor();
   // Their markers work while another label is the filter.
-  await page.locator('#labelFilter').selectOption('Music');await card(page,'empty').waitFor({state:'detached'});
+  await page.locator('#labelFilter').selectOption('Music',{force:true});await card(page,'empty').waitFor({state:'detached'});
   await page.locator('.pin').evaluateAll(pins=>pins.at(-1).click());
   await page.locator('.comment.flash[data-id="empty"]').waitFor();
   assert.equal(await page.locator('#labelFilter').inputValue(),'');
@@ -581,7 +581,7 @@ await check('the keyboard keeps its place when the label editor closes',[{...min
   await start();await press(page,box,'SFX');await press(page,box,'Save');
   await box.locator('.comment-labels').waitFor();
   assert.equal(await focused(page),'mine Labels','After Save');
-  await page.locator('#labelFilter').selectOption('Music');
+  await page.locator('#labelFilter').selectOption('Music',{force:true});
   await start();await press(page,box,'Music');await press(page,box,'Save');
   await box.waitFor({state:'detached'});
   assert.equal(await focused(page),'labelFilter','The comment left the list');
