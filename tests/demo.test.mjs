@@ -70,7 +70,7 @@ test('the demo has a removed original passage ready for a restore request',async
 });
 
 test('the demo has two playable versions and searches the video only once',async()=>{
-  const {versionsOf}=await import('../web/review-core.js');
+  const {versionsOf}=await import('../web/versions.js');
   const backend=demoBackend(tab()),versions=versionsOf(backend.videos(),DEMO.video.id);
   assert.deepEqual(versions.map(v=>v.durationMs),[20000,18000]);
   assert.equal((await backend.searchVideos('Moving shapes')).length,1);

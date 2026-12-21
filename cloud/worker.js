@@ -5,7 +5,8 @@
 // Durable Object, so the agent can read them; the agent's changes are queued here and applied by the tab.
 import { DurableObject } from 'cloudflare:workers';
 import {demoMedia} from './demo-media.js';
-import { describe, reviewerStamp, parseTime, timecode, checkVideo, checkRender, checkLabels, newestVideos, versionsOf, versionNumber, RULES } from '../web/review-core.js';
+import { describe, reviewerStamp, parseTime, timecode, checkVideo, checkRender, checkLabels, RULES } from '../web/review-core.js';
+import { newestVideos, versionsOf, versionNumber } from '../web/versions.js';
 
 const HEX64=/^[0-9a-f]{64}$/;
 const TOKEN=/^Bearer vr_([0-9a-f]{64})_([A-Za-z0-9_-]{32,64})$/;

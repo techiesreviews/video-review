@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {announceRender} from '../web/review-core.js';
+import {announceRender} from '../web/versions.js';
 import {storeTranscript} from '../web/transcript-core.js';
 test('same-length waiting renders preserve each distinct payload and repeats are idempotent',()=>{
  const words=text=>({fps:30,words:[{id:'W',text,startMs:100,endMs:700}],cuts:[],keepRanges:[[0,240]]});

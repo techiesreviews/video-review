@@ -1,5 +1,6 @@
 import { openBackend, pickVideoFile, setVideoSource } from './backend.js';
-import { RULES, newestVideos, sourceSpans, thread, versionNumber, versionsOf } from './review-core.js';
+import { RULES, sourceSpans, thread } from './review-core.js';
+import { newestVideos, versionNumber, versionsOf } from './versions.js';
 import { createTranscriptPanel } from './transcript-panel.js';
 import { createLibraryPanel } from './library-panel.js';
 import { cutToFile, cutLength } from './cut-core.js';
