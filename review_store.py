@@ -536,7 +536,7 @@ def previous_file(item,media,given=None):
 def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_path=None,correction=False):
     """Records a render under a video's id: its new duration and keepRanges, after moving the comments to their places
     in the new cut. A render in a new file is a new version, and the outgoing one is kept as an older version, as
-    applyRender in web/review-core.js does. The file's fingerprint says whether it is a new file; without one, a new
+    applyRender in web/versions.js does. The file's fingerprint says whether it is a new file; without one, a new
     duration or mapping counts as a new file, except in a correction (a transcript, with or without a better mapping)."""
     changes=check_render(duration_ms,keep_ranges);video=find_video(directory,video_id)
     if not changes and not correction:return video

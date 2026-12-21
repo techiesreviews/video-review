@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {applyChange,applyRender,checkEditRequest,checkRender,describe,parseTime,reviewMsAt,sourceSpans,timecode} from '../web/review-core.js';
+import {applyChange,checkEditRequest,checkRender,describe,parseTime,reviewMsAt,sourceSpans,timecode} from '../web/review-core.js';
+import {applyRender} from '../web/versions.js';
 import {storeTranscript} from '../web/transcript-core.js';
 
 const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));

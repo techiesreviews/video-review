@@ -25,7 +25,7 @@ UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 # Every file that applies the comment rules, and the two that define them (only there are the limits searched for
 # by value: elsewhere a number such as 10000 is just as likely a timeout).
 RULE_FILES = ['review_store.py', 'server.py', 'mcp_server.py', 'export_saved_comments.py',
-              'web/review-core.js', 'web/transcript-core.js', 'web/backend.js', 'cloud/worker.js']
+              'web/review-core.js', 'web/versions.js', 'web/transcript-core.js', 'web/backend.js', 'cloud/worker.js']
 RULE_HOMES = ['review_store.py', 'web/review-core.js']
 
 

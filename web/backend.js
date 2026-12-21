@@ -2,7 +2,8 @@
 //  - local:   the Python app (server.py) on this computer stores videos and comments in its data folder.
 //  - browser: the hosted app keeps comments in this browser (IndexedDB) and plays videos straight from disk.
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
-import { applyChange, announceRender,applyRender, checkVideo, checkLabels, describe, lengthMargin, newestVideos, parseTime, timecode, versionNumber, versionsOf, RULES } from './review-core.js';
+import { applyChange, checkVideo, checkLabels, describe, parseTime, timecode, RULES } from './review-core.js';
+import { announceRender, applyRender, lengthMargin, newestVideos, versionNumber, versionsOf } from './versions.js';
 import { normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
 import { commentLanded, NOT_LOADED_TEXT, NOT_SAVED_TEXT, retryError, UNSURE_TEXT } from './save-answer.js';
 import { envelopeFromBytes } from './cut-boundary.js';

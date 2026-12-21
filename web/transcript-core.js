@@ -1,5 +1,6 @@
 import {normalizeDraftEdits} from './cut-core.js';
-import {applyRender,announceRender,reviewMsAt,RULES} from './review-core.js';
+import {reviewMsAt,RULES} from './review-core.js';
+import {applyRender,announceRender} from './versions.js';
 // Word timings are navigation/review anchors, never a claim that a cut sounds right.
 export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
   let input=Array.isArray(data)?data:(data?.words??data?.transcript??data?.paragraphs);
