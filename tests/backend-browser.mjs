@@ -110,6 +110,11 @@ try{
       assert.equal(url.searchParams.get('rel'),item.relPath);
       return route.fulfill({headers,path:join(root,'web/demo/shapes.mp4')});
     }
+    // Like the real helper: a short question gets the newest event number, and the long wait for news stays open.
+    if(url.pathname==='/api/events/poll'){
+      if(route.request().postDataJSON().timeoutMs>1000)return;
+      return route.fulfill({headers,json:{seq:0,events:[]}});
+    }
     const json=responses[url.pathname];
     return route.fulfill({headers,status:json?200:404,json:json||{}});
   });
