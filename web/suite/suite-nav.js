@@ -185,6 +185,23 @@ export const SUITE_APPS = [
 ];
 
 export const DEFAULT_SUITE_HELPER_URL = 'http://127.0.0.1:47830';
+const HELPER_HELLO_MS = 2000;
+const HELPER_PAUSE_MS = 1000;
+const HELPER_MAX_PAUSE_MS = 30000;
+
+/** Wait until `start`'s callback runs or the signal stops it. `start` gives back its own cleanup. */
+function waitFor(signal, start) {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      signal.removeEventListener('abort', done);
+      cleanUp();
+      resolve();
+    };
+    const cleanUp = start(done);
+    signal.addEventListener('abort', done);
+  });
+}
 
 /** Rewrite suite app URLs to preview-*.techies.tools when opened on a preview host. */
 export function resolveSuiteHref(
@@ -439,8 +456,8 @@ export class TechiesSuiteElement extends BaseElement {
     this._videos = [];
     this._activeId = '';
     this._helperConnected = false;
-    this._pollSeq = 0;
-    this._pollAbort = null;
+    this._helperAbort = null;
+    this._helperActiveId = ''; // the active video as the helper last told it, not a pick made here
     this._mounted = false;
     this._onDocPointerDown = (e) => {
       if (!this._open) return;
@@ -565,85 +582,132 @@ export class TechiesSuiteElement extends BaseElement {
     }
   }
 
+  // Follows the helper for as long as the page is open, also after it restarts.
   async _connectHelper() {
     if (typeof fetch !== 'function') return;
-    const base = this._helperBaseUrl();
+    this._stopHelper();
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 450);
-    try {
-      const res = await fetch(`${base}/api/health`, { signal: ac.signal });
-      if (!res.ok) return;
-      const health = await res.json();
-      if (!health?.ok) return;
-      this._setHelperState(true);
-      await this._refreshHelperLibrary();
-      this._pollHelper();
-    } catch {
+    this._helperAbort = ac;
+    const { signal } = ac;
+    let met = false;
+    let pause = HELPER_PAUSE_MS;
+    while (!signal.aborted) {
+      const since = await this._helperEventNumber(signal);
+      if (signal.aborted) return;
+      if (since !== null) {
+        this._setHelperState(true);
+        if (await this._refreshHelperLibrary({ signal, reconnected: met })) {
+          met = true;
+          if (await this._pollHelper(since, signal)) pause = HELPER_PAUSE_MS;
+        }
+        if (signal.aborted) return;
+      }
       this._setHelperState(false);
-    } finally {
-      clearTimeout(timer);
+      if (met) {
+        await waitFor(signal, (done) => {
+          const timer = setTimeout(done, pause);
+          return () => clearTimeout(timer);
+        });
+        pause = Math.min(pause * 2, HELPER_MAX_PAUSE_MS);
+      } else {
+        // Most visitors have no helper. Look again only when they come back to this tab.
+        await waitFor(signal, (done) => {
+          const look = () => { if (document.visibilityState === 'visible') done(); };
+          document.addEventListener('visibilitychange', look);
+          return () => document.removeEventListener('visibilitychange', look);
+        });
+      }
     }
   }
 
-  async _refreshHelperLibrary() {
+  // The number of the newest event, or null without a helper. Starting there keeps a fresh page from
+  // taking an old "active video changed" for a new one.
+  async _helperEventNumber(signal) {
+    const base = this._helperBaseUrl();
+    try {
+      const limit = AbortSignal.any([signal, AbortSignal.timeout(HELPER_HELLO_MS)]);
+      const res = await fetch(`${base}/api/health`, { signal: limit });
+      if (!res.ok || !(await res.json())?.ok) return null;
+      const events = await this._fetchEvents(0, 50, limit);
+      return typeof events?.seq === 'number' ? events.seq : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async _fetchEvents(since, timeoutMs, signal) {
+    const base = this._helperBaseUrl();
+    const res = await fetch(`${base}/api/events/poll`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ since, timeoutMs }),
+      signal,
+    });
+    return res.ok ? res.json() : null;
+  }
+
+  // Tells whether the list came in.
+  async _refreshHelperLibrary({ signal, reconnected = false }) {
     const base = this._helperBaseUrl();
     try {
       const [listRes, activeRes] = await Promise.all([
-        fetch(`${base}/api/videos`),
-        fetch(`${base}/api/active`),
+        fetch(`${base}/api/videos`, { signal }),
+        fetch(`${base}/api/active`, { signal }),
       ]);
       if (listRes.ok) {
         const data = await listRes.json();
         const videos = Array.isArray(data?.videos) ? data.videos : [];
         const active = activeRes.ok ? await activeRes.json() : null;
-        this.setVideos(videos, active?.id || data?.activeId || '');
+        if (signal.aborted) return false;
+        const before = this._helperActiveId;
+        this._helperActiveId = active?.id || data?.activeId || '';
+        this.setVideos(videos, this._helperActiveId);
         this.dispatchEvent(new CustomEvent('techies:helperready', {
           bubbles: true,
           composed: true,
-          detail: { videos, activeId: this._activeId },
+          detail: { videos, activeId: this._activeId, reconnected },
         }));
+        // The event for a video picked while this page was cut off never came.
+        if (reconnected && this._helperActiveId !== before) {
+          this._sendHelperEvent({ type: 'active-changed', videoId: this._helperActiveId });
+        }
+        return true;
       }
     } catch {
       // Silent fallback when helper drops.
     }
+    return false;
   }
 
-  async _pollHelper() {
-    const base = this._helperBaseUrl();
-    while (this.isConnected && this.hasAttribute('enable-helper') && this._helperConnected) {
-      this._pollAbort = new AbortController();
-      try {
-        const res = await fetch(`${base}/api/events/poll`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ since: this._pollSeq, timeoutMs: 25000 }),
-          signal: this._pollAbort.signal,
-        });
-        if (!res.ok) break;
-        const data = await res.json();
-        if (typeof data?.seq === 'number') this._pollSeq = data.seq;
-        const events = Array.isArray(data?.events) ? data.events : [];
+  _sendHelperEvent(detail) {
+    this.dispatchEvent(new CustomEvent('techies:helperevent', { bubbles: true, composed: true, detail }));
+  }
+
+  // Passes events on until the helper stops answering. Tells whether it answered at all.
+  async _pollHelper(since, signal) {
+    let answered = false;
+    try {
+      while (!signal.aborted) {
+        const data = await this._fetchEvents(since, 25000, signal);
+        if (!data) break;
+        answered = true;
+        if (typeof data.seq === 'number') since = data.seq;
+        const events = Array.isArray(data.events) ? data.events : [];
         if (events.some((ev) => ev.type === 'active-changed' || ev.type === 'file-changed')) {
-          await this._refreshHelperLibrary();
+          await this._refreshHelperLibrary({ signal });
         }
-        for (const ev of events) {
-          this.dispatchEvent(new CustomEvent('techies:helperevent', {
-            bubbles: true,
-            composed: true,
-            detail: ev,
-          }));
-        }
-      } catch {
-        if (this._pollAbort?.signal?.aborted) return;
-        this._setHelperState(false);
-        return;
+        if (signal.aborted) break;
+        for (const ev of events) this._sendHelperEvent(ev);
       }
+    } catch {
+      // The helper stopped, or this page did.
     }
+    return answered;
   }
 
   _stopHelper() {
-    this._pollAbort?.abort();
-    this._pollAbort = null;
+    this._helperAbort?.abort();
+    this._helperAbort = null;
   }
 
   _render() {
