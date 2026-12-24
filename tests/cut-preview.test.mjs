@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {keptRanges,cutLength,fileToCut,cutToFile,jumpPlan,JOIN_FADE_MS,removedRanges,playbackRemovals,skipRemoved} from '../web/cut-core.js';
 import {wordsInSpan,normalizeTranscript} from '../web/transcript-core.js';
-import {applyChange,applyRender,checkVideo,describe} from '../web/review-core.js';
+import {applyChange,checkVideo,describe} from '../web/review-core.js';
+import {applyRender} from '../web/versions.js';
 import {createCutPlayback} from '../web/cut-playback.js';
 
 const edits=[{startMs:2000,endMs:3000},{startMs:5000,endMs:6000}],duration=8000;

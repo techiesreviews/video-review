@@ -1,5 +1,6 @@
 import { openBackend, pickVideoFile, setVideoSource } from './backend.js';
-import { RULES, newestVideos, sourceSpans, thread, versionNumber, versionsOf } from './review-core.js';
+import { RULES, sourceSpans, thread } from './review-core.js';
+import { newestVideos, versionNumber, versionsOf } from './versions.js';
 import { createTranscriptPanel } from './transcript-panel.js';
 import { createLibraryPanel } from './library-panel.js';
 import { cutToFile, cutLength } from './cut-core.js';
@@ -10,6 +11,7 @@ import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from '.
 import { createPanels } from './panels.js';
 import { spreadPins } from './pin-layout.js';
 import { demoBackend, inDemo, pageStorage } from './demo.js';
+import './suite/suite-dropdown.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
 let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false;
@@ -27,9 +29,18 @@ function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{
 
 let previewStop=null;
 const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.readyState>=1)seek(ms);else pendingSeek=ms;},pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,notify:text=>toast(text),togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
-  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');throw error;}},
+  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');if(error.retry)error.asked={videoId,createdAt,text:selection.text};throw error;}},
   updateRequest:async(id,text)=>{const list=await backend.apply({action:'update',id,text});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);},
-  cancelRequest:async(id,reason)=>{setNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));}});
+  // which: a comment's id, or a description of one that may never have been saved or may be closed already ({id}, or
+  // {videoId,createdAt,text}), which is looked up first.
+  cancelRequest:async(which,reason)=>{
+    let id=which;
+    if(typeof which==='object'){
+      const list=await backend.refresh(),found=list.find(n=>which.id?n.id===which.id:n.videoId===which.videoId&&n.createdAt===which.createdAt&&n.text===which.text);
+      showNotes(list);if(!found||found.status==='done')return;id=found.id;
+    }
+    showNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));
+  }});
 const libraryPanel=createLibraryPanel({getBackend:()=>backend,showError:showToastError,
   open:async(id,atMs,discovered)=>{
     if(discovered){await backend.openRender(id,probe);syncVideos();}
@@ -140,6 +151,8 @@ function showError(text){$('#error').textContent=text;}
 function setSaveState(text){$('#saveState').textContent=text;}
 const SAVED={local:'Saved on this computer',browser:'Saved in this browser',demo:'Saved in this tab'},savedLabel=()=>SAVED[backend.mode];
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
+/** The same for a change the reader did not ask for here: an edit or a reply being typed stays, and closeEditor shows it after. */
+function showNotes(list){if(!editing)setNotes(list);}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
 const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;$('#dock').append(markerMenu);
 function openMarkerMenu(event,pin){
@@ -280,10 +293,9 @@ async function refreshWords(){if(refreshingWords||!active)return;clearTimeout(wo
 // The open video's versions, newest first. A video with one version has no list.
 let versionsShown='';
 function renderVersions(){const list=active?versionsOf(videos,active.id):[],rows=list.map(v=>({id:v.id,name:`Version ${versionNumber(videos,v)}`,length:short(v.durationMs)})),shown=JSON.stringify([active?.id,rows]);if(shown===versionsShown)return;versionsShown=shown;
-  const button=$('#versionsBtn'),menu=$('#versionsMenu'),focused=menu.contains(document.activeElement);if(list.length<2&&!menu.hidden)toggleMenu(null,false);button.parentElement.hidden=list.length<2;if(list.length<2)return;
-  const name=rows.find(r=>r.id===active.id).name;button.firstElementChild.textContent=name;button.children[1].textContent=name.replace('Version ','v');button.classList.toggle('older',!!active.versionOf);
-  menu.replaceChildren(...rows.map(r=>{const row=el('button',null,r.name);row.type='button';row.setAttribute('aria-pressed',String(r.id===active.id));row.append(el('span','version-length',r.length));row.onclick=()=>{toggleMenu(null,false);button.focus();if(r.id!==active.id)selectVideo(r.id);};return row;}));
-  if(focused)menu.querySelector('[aria-pressed=true]').focus();}
+  const picker=$('#versionPicker'),select=$('#versionSelect');if(list.length<2)picker.close?.();picker.hidden=list.length<2;if(list.length<2)return;
+  select.replaceChildren(...rows.map(r=>{const option=new Option(r.name,r.id);option.dataset.detail=r.length;return option;}));select.value=active.id;
+  picker.style.setProperty('--short-name',`"v${versionNumber(videos,active)}"`);picker.toggleAttribute('data-older',!!active.versionOf);}
 function gate(title,text,button,action,{demo=false}={}){$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#gateDemo').hidden=!demo;$('#loading').style.display='none';$('#bigPlay').hidden=true;panels.need('video',{choices:demo?2:1});}
 function showEmpty(){editing=null;active=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend,{demo:true});}
@@ -398,7 +410,7 @@ function placeMenu(menu){const floor=menu===markerMenu?Math.max(8,$('#dock').get
 const placeOpenMenus=()=>{for(const menu of document.querySelectorAll('.player-menu:not([hidden])'))placeMenu(menu);};
 function openPlayerMenu(e,menu){e.stopPropagation();toggleMenu(menu);if(!menu.hidden)placeMenu(menu);}
 $('#speed').onclick=e=>openPlayerMenu(e,$('#speedMenu'));
-$('#versionsBtn').onclick=e=>{const menu=$('#versionsMenu');openPlayerMenu(e,menu);if(!menu.hidden&&e.detail===0)menu.querySelector('[aria-pressed=true]').focus();};
+$('#versionSelect').onchange=e=>selectVideo(e.target.value);
 $('#settingsBtn').onclick=e=>openPlayerMenu(e,$('#settingsMenu'));
 // Escape closes an open player menu from anywhere (Safari does not focus a clicked button). It is caught first and
 // goes no further, so that one Escape never also leaves the transcript's edit bar or reaches the player shortcuts.
@@ -433,7 +445,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}"${versionsOf(videos,active.id).length>1?', all its versions':''} and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT','TECHIES-SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});

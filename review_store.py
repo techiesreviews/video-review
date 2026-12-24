@@ -397,7 +397,12 @@ def apply(directory,cmd):
             comment['sourceSpans']=source_spans(video,start,end)
             if cmd.get('editRequest') is not None:comment['editRequest']=check_edit_request(cmd['editRequest'],video,start,end)
             if comment.get('editRequest',{}).get('type')=='restore':comment['sourceSpans']=comment['editRequest']['sourceSpans']
-            items.append(comment);result=comment
+            # A browser sends a request again by itself when the connection drops before the answer. The page stamps each
+            # comment, so the same stamp on the same comment is that second copy.
+            same=('videoId','createdAt','text','startMs','endMs','author')
+            sent=next((c for c in items if all(c.get(k)==comment[k] for k in same)),None) if cmd.get('createdAt') else None
+            if not sent:items.append(comment)
+            result=sent or comment
         elif action=='update':
             c=get(cmd.get('id'));stamp=now()
             if 'status' in cmd and cmd['status'] not in RULES['statuses']:raise ValueError(MESSAGES['status'])
@@ -531,7 +536,7 @@ def previous_file(item,media,given=None):
 def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_path=None,correction=False):
     """Records a render under a video's id: its new duration and keepRanges, after moving the comments to their places
     in the new cut. A render in a new file is a new version, and the outgoing one is kept as an older version, as
-    applyRender in web/review-core.js does. The file's fingerprint says whether it is a new file; without one, a new
+    applyRender in web/versions.js does. The file's fingerprint says whether it is a new file; without one, a new
     duration or mapping counts as a new file, except in a correction (a transcript, with or without a better mapping)."""
     changes=check_render(duration_ms,keep_ranges);video=find_video(directory,video_id)
     if not changes and not correction:return video

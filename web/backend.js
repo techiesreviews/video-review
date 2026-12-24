@@ -2,8 +2,10 @@
 //  - local:   the Python app (server.py) on this computer stores videos and comments in its data folder.
 //  - browser: the hosted app keeps comments in this browser (IndexedDB) and plays videos straight from disk.
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
-import { applyChange, announceRender,applyRender, checkVideo, checkLabels, describe, lengthMargin, newestVideos, parseTime, timecode, versionNumber, versionsOf, RULES } from './review-core.js';
-import { normalizeTranscript, searchLibrary, storeTranscript } from './transcript-core.js';
+import { applyChange, checkVideo, checkLabels, describe, parseTime, timecode, RULES } from './review-core.js';
+import { announceRender, applyRender, lengthMargin, newestVideos, versionNumber, versionsOf } from './versions.js';
+import { normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
+import { commentLanded, NOT_LOADED_TEXT, NOT_SAVED_TEXT, retryError, UNSURE_TEXT } from './save-answer.js';
 import { envelopeFromBytes } from './cut-boundary.js';
 import { fileSha256 } from './sha256.js';
 import {createFileIdentityCache} from './file-identity.js';
@@ -49,7 +51,32 @@ export function saveRender(saved,render,{durationMs,fps},transcript){
   }
 }
 
-async function api(route,body,signal){const r=await fetch(route,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'}),...(signal?{signal}:{})});const result=await r.json();if(!r.ok)throw Error(result.error||'Could not save.');return result;}
+async function api(route,body,signal){
+  let r,result;
+  try{
+    r=await fetch(route,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'}),...(signal?{signal}:{})});
+    result=await r.json();
+  }catch(error){
+    if(signal?.aborted)throw error;
+    // No answer, or one the app did not write. A change may have been saved all the same.
+    throw body?retryError(UNSURE_TEXT,{unsure:true,cause:error}):retryError(NOT_LOADED_TEXT,{cause:error});
+  }
+  if(!r.ok)throw Error(result?.error||'Could not save.');
+  return result;
+}
+/** Sends a change. When its answer is lost, the same route is read again: landed(now) says whether the change is there
+ *  (then that stands in for the answer), null when it cannot tell. When reading fails too, the error stays unsure. */
+async function change(route,body,landed){
+  try{return await api(route,body);}
+  catch(error){
+    if(!error.unsure)throw error;
+    let now;
+    try{now=await api(route);}catch{throw error;}
+    const there=landed(now);
+    if(there)return now;
+    throw there===null?error:retryError(NOT_SAVED_TEXT,{cause:error});
+  }
+}
 // The agent-status and open-video polls give up after three seconds, so a stalled server cannot hold them open. Comment refresh has no such deadline.
 async function poll(route){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);try{return await api(route,undefined,controller.signal);}finally{clearTimeout(timer);}}
 const sameView=(a,b)=>!!a&&!!b&&a.videoId===b.videoId&&a.playheadMs===b.playheadMs;
@@ -84,7 +111,10 @@ function localBackend(events){
     async agentConnected(){try{const {connected}=await poll('/api/agent');return typeof connected==='boolean'?connected:null;}catch{return null;}},
     async load(){videos=await api('/api/videos');comments=(await api('/api/comments')).comments;},
     videos:()=>videos, comments:()=>comments,
-    async apply(cmd){comments=(await api('/api/comments',cmd)).comments;return comments;},
+    async apply(cmd){
+      ({comments}=await change('/api/comments',cmd,now=>commentLanded(cmd,now.comments)));
+      return comments;
+    },
     async refresh(){[videos,{comments}]=await Promise.all([api('/api/videos'),api('/api/comments')]);return comments;},
     // fileVersion changes when the file is replaced; while it is missing (mid-render) keep the last URL.
     async media(v){const current=videos.find(x=>x.id===v.id)||v;if(current.fileVersion||!urls.has(v.id))urls.set(v.id,`/media/${encodeURIComponent(v.id)}?v=${current.fileVersion||''}`);return {url:urls.get(v.id)};},
@@ -110,7 +140,18 @@ function localBackend(events){
       catch{return null;}
     },
     // editsOnly: only the preview cuts changed; the server refuses it when the saved words are no longer these.
-    async saveTranscript(v,data,{editsOnly=false}={}){return api('/api/transcript/'+encodeURIComponent(v.id),{...normalizeTranscript(data,v.durationMs,v.fps),...(editsOnly?{editsOnly:true}:{})});},
+    // It stays the last key: a private tunnel can let only such saves through by how the body ends (TOOLS-629).
+    async saveTranscript(v,data,{editsOnly=false}={}){
+      const route='/api/transcript/'+encodeURIComponent(v.id),sent=normalizeTranscript(data,v.durationMs,v.fps);
+      if(!editsOnly)return api(route,sent);
+      return change(route,{...sent,editsOnly:true},saved=>{
+        let now=null;
+        // Saved words that do not fit this video's length belong to another render.
+        try{now=saved&&normalizeTranscript(saved,v.durationMs,v.fps);}catch(cause){throw Error(RULES.messages.transcriptChanged,{cause});}
+        if(!now||!sameWords(now,sent))throw Error(RULES.messages.transcriptChanged);
+        return JSON.stringify(now.draftEdits||[])===JSON.stringify(sent.draftEdits||[]);
+      });
+    },
   };
 }
 

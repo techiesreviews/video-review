@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyRender} from '../web/review-core.js';
+import {applyRender} from '../web/versions.js';
 import {normalizeTranscript,storeTranscript} from '../web/transcript-core.js';
 
 test('same words after a new render announcement leave opened-version cuts on the older version',()=>{

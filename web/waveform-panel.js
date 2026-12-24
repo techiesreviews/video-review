@@ -49,8 +49,10 @@ export function createWaveform({media,seek,pause,onRange,onAudition,onLoudness=(
     canvas.dataset.startMs=String(view.startMs);canvas.dataset.endMs=String(view.endMs);
     const size=view.endMs-view.startMs,zoom=$('#waveformZoom'),custom=zoom.querySelector('[value="custom"]');
     const preset=[4,8,16,32].find(n=>Math.abs(size-n*1000)<1);
-    custom.textContent=size<1000?(size/1000).toFixed(2)+' s':(size/1000).toFixed(1)+' s';
-    zoom.value=!zoomed()?'fit':preset?String(preset):'custom';
+    // This runs all the time while the video plays, so the list is only touched when something changed.
+    const customText=size<1000?(size/1000).toFixed(2)+' s':(size/1000).toFixed(1)+' s',zoomValue=!zoomed()?'fit':preset?String(preset):'custom';
+    if(custom.textContent!==customText)custom.textContent=customText;
+    if(zoom.value!==zoomValue)zoom.value=zoomValue;
     ctx.fillStyle='#353340';ctx.fillRect(0,middle,w,1);
     // Cut stretches sit on a darker band with dimmed bars; the selection is one band with bright edges and bright bars.
     for(const [a,b] of removed){ctx.fillStyle='#121118';ctx.fillRect(x(a,w),17,x(b,w)-x(a,w),band);}

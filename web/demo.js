@@ -1,5 +1,6 @@
 import {DEMO} from './demo-data.js';
-import {RULES,applyChange,checkVideo,newestVideos} from './review-core.js';
+import {RULES,applyChange,checkVideo} from './review-core.js';
+import {newestVideos} from './versions.js';
 import {searchLibrary,storeTranscript} from './transcript-core.js';
 
 // The address decides: with ?demo the page never opens the real library or the link to agents (docs/adr/0010-the-demo.md).

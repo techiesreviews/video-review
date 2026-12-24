@@ -54,9 +54,9 @@ try{
     await note.waitFor();
     assert.equal(await note.locator('.comment-labels').innerText(),'Graphics · Music');
     assert.equal(await draft.locator('[aria-pressed=true]').count(),0);
-    const filter=page.getByLabel('Filter by label');
-    await filter.selectOption('Edit');assert.equal(await page.locator('.comment').count(),0);
-    await filter.selectOption('Music');assert.equal(await page.locator('.comment').count(),2);
+    const filter=page.locator('#labelFilter');
+    await filter.selectOption('Edit',{force:true});assert.equal(await page.locator('.comment').count(),0);
+    await filter.selectOption('Music',{force:true});assert.equal(await page.locator('.comment').count(),2);
     await note.hover();await press(note,'Labels');await page.keyboard.press('Escape');
     assert.equal(await note.locator('.label-options').count(),0);
     await note.hover();await press(note,'Labels');await press(note,'Music');await press(note,'SFX');await press(note,'Save');

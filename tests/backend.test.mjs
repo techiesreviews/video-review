@@ -179,3 +179,75 @@ test('view debounce reports failure and acknowledges only the newest view after 
     assert.deepEqual(writes.at(-1),{videoId:'newest',playheadMs:3000});assert.deepEqual(states,[false,true]);
   }finally{globalThis.setTimeout=saved.setTimeout;globalThis.clearTimeout=saved.clearTimeout;}
 });
+
+// What is between the page and the app in these tests: each POST gets `answer`, and the app's own state is in `app`.
+const cutVideo={id:'cut-video',durationMs:8000,fps:30};
+const cut={id:'C1',startMs:0,endMs:500,wordIds:['W1'],kind:'words',quote:'Local words',commentId:null};
+const refused=async()=>({ok:false,status:403,json:async()=>{throw SyntaxError('Unexpected end of JSON input');}});
+async function throughTunnel(run){
+  const app={transcript:structuredClone(localTranscript),comments:[],reads:true,posts:[],answer:refused};
+  globalThis.fetch=async(route,options)=>{
+    if(route==='/api/local')return response(200,{local:true});
+    if(options?.method==='POST'){const body=JSON.parse(options.body);app.posts.push([route,options.body]);return app.answer(body);}
+    if(!app.reads)throw TypeError('Failed to fetch');
+    return response(200,route==='/api/comments'?{comments:app.comments}:app.transcript);
+  };
+  try{await run(await openBackend({}),app);}finally{globalThis.fetch=saved.fetch;}
+}
+const saveCut=backend=>backend.saveTranscript(cutVideo,{...localTranscript,draftEdits:[cut]},{editsOnly:true});
+const lose=change=>async body=>{change(body);throw TypeError('Failed to fetch');};
+
+test('a cut save refused with an empty answer is looked up, and says it is not saved',()=>throughTunnel(async(backend,app)=>{
+  const error=await saveCut(backend).catch(e=>e);
+  assert.equal(error.message,'Not saved. Try again.');assert.equal(error.retry,true);assert.equal(error.unsure,undefined);
+  assert.ok(app.posts[0][1].endsWith(',"editsOnly":true}'),'a private tunnel lets cut saves through by this end');
+}));
+
+test('a cut save that landed while its answer was lost counts as saved',()=>throughTunnel(async(backend,app)=>{
+  app.answer=lose(body=>{app.transcript=body;});
+  assert.deepEqual((await saveCut(backend)).draftEdits.map(e=>e.id),['C1']);
+  assert.equal(app.posts.length,1,'nothing is sent twice');
+}));
+
+test('a cut save with no answer that cannot be looked up either stays unsure',()=>throughTunnel(async(backend,app)=>{
+  app.reads=false;
+  const error=await saveCut(backend).catch(e=>e);
+  assert.equal(error.message,'No answer, so this may not be saved. Try again.');assert.equal(error.unsure,true);
+}));
+
+test('a cut save with no answer on words that changed elsewhere is a refusal',()=>throughTunnel(async(backend,app)=>{
+  app.transcript={revision:'newer',words:[{id:'W1',text:'Other words',startMs:0,endMs:500}]};
+  await assert.rejects(saveCut(backend),/transcript changed/);
+  app.transcript=null;
+  await assert.rejects(saveCut(backend),/transcript changed/);
+  app.transcript={revision:'longer',words:[{id:'W1',text:'Past the end',startMs:cutVideo.durationMs+1000,endMs:cutVideo.durationMs+2000}]};
+  await assert.rejects(saveCut(backend),/transcript changed/,'words of a render with another length');
+}));
+
+test('a comment change whose answer was lost is judged by what it changed',()=>throughTunnel(async(backend,app)=>{
+  const note=app.comments[0]={id:'N1',videoId:'v',text:'A note',status:'open',labels:['Music']};
+  const tried=async change=>backend.apply({action:'update',id:'N1',...change}).then(()=>'saved',error=>error.message);
+  assert.equal(await tried({status:'done'}),'Not saved. Try again.');
+  assert.equal(await tried({text:'Other'}),'Not saved. Try again.');
+  assert.equal(await tried({labels:['Important'],labelsWere:[]}),'No answer, so this may not be saved. Try again.','labels are merged, so it cannot tell');
+  app.answer=lose(body=>{Object.assign(note,body);});
+  for(const change of [{status:'done'},{text:'Other'},{labels:['Important'],labelsWere:['Music']}])assert.equal(await tried(change),'saved',JSON.stringify(change));
+}));
+
+test('an error the app explains keeps its own words',()=>throughTunnel(async(backend,app)=>{
+  app.answer=async()=>response(500,{error:'Disk full'});
+  const error=await saveCut(backend).catch(e=>e);
+  assert.equal(error.message,'Disk full');assert.equal(error.retry,undefined);
+}));
+
+test('a comment added or closed while its answer was lost is not sent again; one that did not land says so',()=>throughTunnel(async(backend,app)=>{
+  const add={action:'add',videoId:'v',text:'A note',createdAt:'2026-12-18T10:00:00.000Z'},close={action:'reply',id:'N1',text:'Closed',status:'done'};
+  await assert.rejects(backend.apply(add),/^Error: Not saved\. Try again\.$/);
+  app.answer=lose(body=>{app.comments=[{...body,id:'N1',status:'open'}];});
+  assert.deepEqual((await backend.apply(add)).map(c=>c.id),['N1']);
+  app.answer=refused;await assert.rejects(backend.apply(close),/Not saved/);
+  app.answer=lose(()=>{app.comments[0].status='done';});
+  assert.equal((await backend.apply(close))[0].status,'done');
+  app.answer=refused;
+  assert.equal((await backend.apply({action:'delete',id:'N1'}).catch(e=>e)).unsure,true,'a command it cannot look up stays unsure');
+}));

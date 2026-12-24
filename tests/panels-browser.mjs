@@ -427,7 +427,12 @@ try{
       {dir:'col',sizes:[1,1,1],children:['video','timeline','text'].map(key=>({tabs:[key],active:key}))},{tabs:['comments'],active:'comments'}]},hidden:[]};
     const low=await open({viewport:{width:568,height:320},hasTouch:true,isMobile:true});
     await low.evaluate(side=>localStorage.setItem('techies-review-panels',JSON.stringify({wide:side,narrow:side})),side);
-    await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
+    // A file of another length asks with one button; an empty library has two, and those get the whole dock from the start.
+    await low.route('**/api/videos',async route=>{
+      const list=await (await route.fetch()).json();
+      await route.fulfill({json:list.map(video=>({...video,durationMs:video.durationMs*2}))});
+    });
+    await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
     assert.equal((await box(low,'video')).width,398);await reachable(low,['#gateBtn'],'is whole beside Comments.');
     const seam=low.locator('.seam[data-dir=row]');
     if(by==='keyboard'){await seam.focus();await low.keyboard.press('Shift+ArrowLeft');}

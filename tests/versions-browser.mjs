@@ -40,32 +40,43 @@ function agentFor(data){
 
 /** What both apps must show once version 2 is in. */
 async function checkVersions(page,{width,name,reload}){
-  const button=page.locator('#versionsBtn'),menu=page.locator('#versionsMenu'),phone=width<700;
+  const button=page.locator('#versionPicker .trigger'),menu=page.locator('#versionPicker .popup'),phone=width<700;
   const see=async key=>{if(phone)await page.locator(`.panel[data-on] [data-tab=${key}]`).click();};
   const shot=async label=>{if(shots)await page.screenshot({path:join(shots,`${name}-${width}-${label}.png`)});};
   const text=async()=>(await page.locator('.comment').allInnerTexts()).join('\n');
   const seconds=n=>page.waitForFunction(n=>Math.round(document.querySelector('#video').duration)===n,n);
   const show=async status=>{await see('comments');await page.locator(`[data-filter=${status}]`).click();};
 
-  await page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent==='Version 2');await seconds(6);
+  await page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text==='Version 2');await seconds(6);
   await show('open');assert.match(await text(),/Bring the logo in here/);assert.match(await text(),/0:03/,'moved to its place in the new cut');
   await show('done');assert.doesNotMatch(await text(),/Lower the music/);await show('open');
   await button.click();
-  assert.deepEqual((await menu.locator('button').allInnerTexts()).map(t=>t.replace(/\s+/g,' ').trim()),['Version 2 0:06','Version 1 0:08'],'newest first');
-  assert.equal(await menu.locator('[aria-pressed=true]').innerText().then(t=>t.includes('Version 2')),true);
+  assert.deepEqual((await menu.getByRole('option').allInnerTexts()).map(t=>t.replace(/\s+/g,' ').trim()),['Version 2 0:06','Version 1 0:08'],'newest first');
+  assert.equal(await menu.locator('[aria-selected=true]').innerText().then(t=>t.includes('Version 2')),true);
   const box=await menu.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width,'the list stays on the screen');
   await shot('list');
 
-  await menu.getByRole('button',{name:/Version 1/}).click();await seconds(8);
-  assert.equal(await button.locator('.version-name').textContent(),'Version 1');assert.equal(await menu.isVisible(),false);
+  const combo=page.getByRole('combobox',{name:/^Versions/});
+  assert.equal(await combo.getAttribute('aria-expanded'),'true');
+  assert.equal(await combo.getAttribute('aria-activedescendant'),await menu.getByRole('option',{name:/Version 2/}).getAttribute('id'),'a screen reader hears the version in view');
+  if(phone)await menu.getByRole('option',{name:/Version 1/}).tap();else await menu.getByRole('option',{name:/Version 1/}).click();
+  await seconds(8);assert.equal(await combo.getAttribute('aria-expanded'),'false');
+  assert.equal(await button.locator('[part=value]').textContent(),'Version 1');assert.equal(await menu.isVisible(),false);
   await show('open');assert.doesNotMatch(await text(),/Bring the logo in here/);await show('done');assert.match(await text(),/Lower the music/);
   await shot('older');
-  await page.reload();await page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent==='Version 1');await seconds(8);
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text==='Version 1');await seconds(8);
 
   // The keyboard opens the list on the version in view, and Escape goes back to the button.
-  await button.focus();await page.keyboard.press('Enter');assert.match(await page.evaluate(()=>document.activeElement.innerText),/Version 1/);
-  await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'versionsBtn');
-  await button.click();await menu.getByRole('button',{name:/Version 2/}).click();await seconds(6);assert.equal(await button.locator('.version-name').textContent(),'Version 2');
+  await button.focus();await page.keyboard.press('Enter');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/);
+  await page.keyboard.press('Escape');assert.equal(await menu.isVisible(),false);assert.equal(await page.evaluate(()=>document.activeElement.id),'versionPicker');
+  await page.keyboard.press('Enter');await page.keyboard.press('Home');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 2/);
+  await page.keyboard.press('Escape');await page.keyboard.press('Home');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 2/,'Home opens the list on its first row');
+  await page.keyboard.press('Escape');await page.keyboard.press('End');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/,'End opens the list on its last row');await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');assert.match(await menu.locator('[data-active=true]').innerText(),/Version 1/);await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');await seconds(6);assert.equal(await button.locator('[part=value]').textContent(),'Version 2');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'versionPicker','the picker keeps the focus after a choice');
+  await button.click();await menu.getByRole('option',{name:/Version 1/}).click();await seconds(8);
+  await button.click();await menu.getByRole('option',{name:/Version 2/}).click();await seconds(6);assert.equal(await button.locator('[part=value]').textContent(),'Version 2');
   await page.locator('#libraryBtn').click();await page.locator('.library-open').first().waitFor();assert.equal(await page.locator('.library-open').count(),1,'the library lists the video once');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'nothing runs off the screen');
   await page.keyboard.press('Escape');
@@ -91,7 +102,7 @@ async function browserApp(size,{change={},words=transcript,empty=false,inputOnly
   return {context,page,sent,errors,
     put:(name,bytes)=>page.evaluate(([name,bytes])=>putFile(name,bytes),[name,[...bytes]]),
     async locked(){await page.evaluate(()=>localStorage.setItem('test-locked','1'));await page.reload();await page.waitForFunction(()=>document.body.dataset.mode==='browser');},
-    async op(cmd){const id=`op-${++ops}`,answer=await page.evaluate(async({id,cmd})=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})});return relay.sent.find(m=>m.type==='op-result'&&m.id===id);},{id,cmd});assert.ok(answer.ok,answer.error);return answer.result;},
+    async op(cmd){await page.waitForFunction(()=>window.relay);const id=`op-${++ops}`,answer=await page.evaluate(async({id,cmd})=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})});return relay.sent.find(m=>m.type==='op-result'&&m.id===id);},{id,cmd});assert.ok(answer.ok,answer.error);return answer.result;},
     state:()=>page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const get=open.result.transaction('kv').objectStore('kv').get('state');get.onsuccess=()=>{open.result.close();done(get.result);};};}))};
 }
 let ops=0;
@@ -105,13 +116,13 @@ try{
       const app=await browserApp({viewport:{width,height:900},hasTouch:width===390},{inputOnly:!withHandle}),{page}=app;
       await app.put('edit.wav',first);
       await page.evaluate(({entry,transcript,comments})=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').put({videos:[{...entry,fileName:'edit.wav'},{...entry,id:'demo.v1',versionOf:'demo',version:1}],comments,transcripts:{demo:transcript,'demo.v1':transcript}},'state');tx.oncomplete=()=>{open.result.close();done();};};}),{entry,transcript,comments});
-      await page.reload();await page.locator('#versionsBtn').waitFor();
+      await page.reload();await page.locator('#versionPicker .trigger').waitFor();
       const pick=async()=>{if(withHandle)await page.locator('#gateBtn').click();else{const chosen=page.waitForEvent('filechooser');await page.locator('#gateBtn').click();await (await chosen).setFiles({name:'edit.wav',mimeType:'audio/wav',buffer:first});}await page.waitForFunction(()=>document.querySelector('#gate').hidden&&!!document.querySelector('#video').getAttribute('src')&&document.querySelector('#video').readyState>=2&&Math.round(document.querySelector('#video').duration)===8);};
-      const select=async older=>{await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(older?1:0).click();};
+      const select=async older=>{await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(older?1:0).click();};
       await select(true);await page.locator('#gate').waitFor();await pick();assert.equal((await app.state()).videos.find(v=>v.versionOf).fileUnsure,true);
       await select(false);await page.locator('#gate').waitFor();await pick();
       await select(true);await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'a corrected association must ask for the older file, not play cached newer bytes'); // Give wrongly cached playback time to start before checking it is refused.
-      await page.reload();await page.locator('#versionsBtn').waitFor();if(await page.locator('#versionsBtn .version-name').innerText()!=='Version 1')await select(true);
+      await page.reload();await page.locator('#versionPicker .trigger').waitFor();if(await page.locator('#versionSelect').evaluate(select=>select.selectedOptions[0].text)!=='Version 1')await select(true);
       await page.waitForTimeout(300);assert.equal(await page.locator('#gate').isVisible(),true,'the older version must still ask after refresh');assert.deepEqual(app.errors,[]); // Give wrongly cached playback time to start after refresh before checking it is refused.
       await app.context.close();console.log(`PASS corrected provisional association forgets newer media before and after refresh at ${width}, handle=${withHandle}`);
     }
@@ -126,7 +137,7 @@ try{
       await writeFile(join(data,'transcripts/demo.json'),JSON.stringify(transcript));
       const server=await serve(data),context=await browser.newContext(size),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
       await page.goto(base);await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
-      assert.equal(await page.locator('#versionsBtn').isVisible(),false,'a stored video with one version looks as it did');
+      assert.equal(await page.locator('#versionPicker .trigger').isVisible(),false,'a stored video with one version looks as it did');
       const agent=agentFor(data);await agent.start();
       if(width>=700){await page.locator('#waveformToggle').click();await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');assert.equal(await page.locator('#waveformStatus').textContent(),'');}
       await rename(media,join(data,'edit-v1.wav'));await writeFile(media,second);
@@ -164,13 +175,13 @@ try{
       const server=await serve(data),{context,page,sent,errors}=await browserApp(size);
       await page.evaluate(bytes=>putFile('edit.wav',bytes),[...first]);await page.evaluate(bytes=>putFile('edit-v1.wav',bytes),[...first]);
       await page.locator('#gateBtn').click();await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
-      assert.equal(await page.locator('#versionsBtn').isVisible(),false,'a stored video with one version looks as it did');
+      assert.equal(await page.locator('#versionPicker .trigger').isVisible(),false,'a stored video with one version looks as it did');
       await page.evaluate(bytes=>putFile('edit.wav',bytes),[...second]);
       const answer=await page.evaluate(async render=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id:'op-1',cmd:{action:'open-video',videoId:'demo',render}}})});return relay.sent.find(m=>m.type==='op-result');},render);
       assert.ok(answer.ok,answer.error);
-      await page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent==='Version 2');
+      await page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text==='Version 2');
       // The older version asks once for the file the agent renamed, and refuses the new one in its place.
-      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();
+      await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(1).click();
       await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1'||Math.round(document.querySelector('#video').duration)===8);
       const asked=await page.locator('#gate').isVisible();
       if(asked){
@@ -178,7 +189,7 @@ try{
         await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/version 2/);
         await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
       }
-      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').first().click();
+      await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').first().click();
       await checkVersions(page,{width,name:'browser'});
       assert.deepEqual(sent,[],'nothing is uploaded');assert.deepEqual(errors,[]);console.log(`PASS ${width} browser app: list, older version${asked?' (asked for its file once)':''}, comments and way back`);
       await context.close();await stop(server);
@@ -188,7 +199,7 @@ try{
     const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);const server=await serve(data),size={viewport:{width:1440,height:900}};
     const other=silence(8,1),third=silence(6,2),unrelated=silence(8,3);
     const length=(page,n)=>page.waitForFunction(n=>Math.round(document.querySelector('#video').duration)===n,n);
-    const version=(page,n)=>page.waitForFunction(n=>document.querySelector('#versionsBtn .version-name').textContent==='Version '+n,n);
+    const version=(page,n)=>page.waitForFunction(n=>document.querySelector('#versionSelect').selectedOptions[0]?.text==='Version '+n,n);
     const begin=async options=>{const app=await browserApp(size,options);await app.put('edit.wav',first);await app.page.locator('#gateBtn').click();await length(app.page,8);return app;};
     const on=(state,id)=>state.comments.filter(c=>c.videoId===id).map(c=>c.id).sort();
 
@@ -226,7 +237,7 @@ try{
     if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='legacy-older'){
       const sha256=createHash('sha256').update(first).digest('hex'),sample='sample-sha256:'+createHash('sha256').update(`${other.length}:`).update(other).digest('hex'),app=await browserApp(size,{change:{sha256,fingerprint:sample},words:{...transcript,draftEdits:[{id:'legacy-cut',startMs:0,endMs:900,wordIds:['W1'],quote:'Welcome',kind:'words'}]}}),{page}=app;page.on('dialog',dialog=>dialog.accept());
       await app.put('edit-v1.wav',other);await app.put('edit.wav',third);await page.evaluate(async()=>{const handle=await(await navigator.storage.getDirectory()).getFileHandle('edit.wav');await new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').put(handle,'handle:demo');tx.oncomplete=()=>{open.result.close();done();};};});});
-      await app.op({action:'open-video',videoId:'demo',render});await length(page,6);await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();
+      await app.op({action:'open-video',videoId:'demo',render});await length(page,6);await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(1).click();await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();
       await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8||document.querySelector('#toast').classList.contains('error'));assert.equal(await page.locator('#video').evaluate(v=>Math.round(v.duration)),8,'an older legacy version can confirm and open its own file');
       const state=await app.state(),older=state.videos.find(v=>v.versionOf);assert.equal(state.videos.length,2);assert.equal(older.sha256,sha256);assert.ok(older.identityCorrections.length);assert.deepEqual(state.transcripts[older.id].draftEdits.map(c=>c.id),['legacy-cut']);
       await app.context.close();console.log('PASS an older legacy version opens its confirmed file without a false additional version or lost cuts');
@@ -322,7 +333,7 @@ try{
       // An older version takes its own file only, not another video that is just as long.
       await app.put('unrelated.wav',unrelated);await app.put('edit-v1.wav',first);
       await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of ['media:demo.v1','handle:demo.v1'])tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}));
-      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
+      await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
       await page.evaluate(()=>{window.pick='unrelated.wav';});await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/another video/);
       await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await length(page,8);
       assert.equal((await app.state()).videos.length,3);assert.deepEqual([app.sent,app.errors],[[],[]]);await app.context.close();
@@ -372,7 +383,7 @@ try{
     const words=(text,endMs=700)=>({revision:text,fps:entry.fps,words:[{id:'N1',text,startMs:0,endMs}]});
     const render8={durationMs:8000,keepRanges:entry.keepRanges};
     const backup=async(page,name)=>{await page.locator('#moreBtn').click();const download=page.waitForEvent('download');await page.locator('#backupBtn').click();const path=join(data,name);await (await download).saveAs(path);return path;};
-    const opened=async path=>{const fresh=await browserApp(size,{empty:true});await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await fresh.page.waitForFunction(()=>document.querySelector('#versionsBtn .version-name').textContent.startsWith('Version'));return fresh;};
+    const opened=async path=>{const fresh=await browserApp(size,{empty:true});await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await fresh.page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text.startsWith('Version'));return fresh;};
     const forget=(page,...keys)=>page.evaluate(keys=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of keys)tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}),keys);
     const change=(page,id,keys)=>page.evaluate(({id,keys})=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite'),store=tx.objectStore('kv'),get=store.get('state');get.onsuccess=()=>{const state=get.result,v=state.videos.find(x=>x.id===id);for(const key of keys)delete v[key];store.put(state,'state');};tx.oncomplete=()=>{open.result.close();done();};};}),{id,keys});
     const choose=async(page,name)=>{await page.evaluate(name=>{window.pick=name;},name);await page.locator('#moreBtn').click();await page.locator('#otherFile').click();};
@@ -458,7 +469,7 @@ try{
       for(let i=0;i<50&&(await app.state()).videos.length<3;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
       const hashes=Object.fromEntries((await app.state()).videos.map(v=>[v.id,v.sha256]));assert.deepEqual(hashes,{demo:sha256,'demo.v1':sha256,'demo.v2':undefined});
       await change(page,'demo.v1',['fingerprint','fileSize']);await forget(page,'handle:demo.v1','media:demo.v1');await page.reload();await length(page,6);
-      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
+      await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
       await page.evaluate(()=>{window.pick='wrong.wav';});await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/another video/);
       await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await length(page,8);
       assert.ok(!(await app.state()).videos.find(v=>v.id==='demo.v1').fileUnsure,'the hash settles it');
@@ -505,7 +516,7 @@ try{
       const app=await begin(),{page}=app;await app.put('edit-v1.wav',first);await app.put('wrong.wav',unrelated);await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);await length(page,6);
       const print=async()=>(await app.state()).videos.find(v=>v.id==='demo.v1').fingerprint,right=await print();assert.ok(right);
       await change(page,'demo.v1',['fingerprint','fileSize','sha256']);await forget(page,'handle:demo.v1','media:demo.v1');await page.reload();await length(page,6);
-      await page.locator('#versionsBtn').click();await page.locator('#versionsMenu button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
+      await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(1).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
       await page.evaluate(()=>{window.pick='wrong.wav';});await page.locator('#gateBtn').click();await length(page,8);assert.notEqual(await print(),right);
       await choose(page,'edit-v1.wav');for(let i=0;i<50&&await print()!==right;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
       assert.equal(await print(),right);await length(page,8);assert.equal((await app.state()).videos.length,2);
