@@ -13,6 +13,7 @@
   },
   "commands": "scripts/agents/project.d",
   "maps": "docs/wayfinder",
+  "sweepPaths": ["web", "cloud", "scripts", "export_saved_comments.py", "file_store.py", "loudness.py", "mcp_server.py", "media_tools.py", "review_store.py", "server.py", "time_format.py"],
   "rulebookExtras": "docs/agents/kitchen-extras.md",
   "paths": {
     "docs": [
