@@ -373,10 +373,15 @@ export function createHelperClient({
       return res.json();
     },
 
-    writeRole(id, role, content) {
+    /**
+     * `base`: the `version` a readRole gave, or 'none' when the file was missing. When the file changed since, the
+     * save is refused with an error whose status is 409. It travels in the address: an older helper ignores it there.
+     */
+    writeRole(id, role, content, { base = '' } = {}) {
       const isObj = typeof content !== 'string';
+      const query = base ? `?base=${encodeURIComponent(base)}` : '';
       return reqJson(
-        `/api/videos/${encodeURIComponent(id)}/role/${encodeURIComponent(role)}`,
+        `/api/videos/${encodeURIComponent(id)}/role/${encodeURIComponent(role)}${query}`,
         {
           method: 'PUT',
           headers: { 'Content-Type': isObj ? 'application/json' : 'text/plain; charset=utf-8' },
