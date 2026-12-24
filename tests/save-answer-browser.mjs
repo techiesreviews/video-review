@@ -3,11 +3,13 @@
 // (TOOLS-629). The page reaches the app through a small stand-in for a private tunnel. It never opens a real review.
 // Run: node tests/save-answer-browser.mjs (needs Playwright and ffmpeg).
 // SAVE_ANSWER_TUNNEL=<path to cloudflared> runs the same steps through a real quick tunnel, closed at the end.
+// Its address is public, so there the stand-in answers only requests with this run's own random key.
 // SAVE_ANSWER_SHOTS=<folder> also saves a screenshot of the failed-save message at desktop and phone width.
 import {chromium} from 'playwright';
 import {spawn,spawnSync} from 'node:child_process';
 import {createServer,request as send} from 'node:http';
 import {request as sendSecure} from 'node:https';
+import {randomUUID} from 'node:crypto';
 import {mkdtemp,writeFile,mkdir,readFile,rm} from 'node:fs/promises';
 import {resolve4} from 'node:dns/promises';
 import {tmpdir} from 'node:os';
@@ -33,10 +35,13 @@ async function notesOpen(ids,message){
 
 // The stand-in. refuse(request): answered 403 with no body, before the app hears of it, as the tunnel of TOOLS-629 did.
 // lose(request): the app handles it, but its answer never comes back. down: nothing gets through at all.
+const keyed=process.env.SAVE_ANSWER_TUNNEL?{'x-save-answer-key':randomUUID()}:{};
+const strange=request=>Object.entries(keyed).some(([name,key])=>request.headers[name]!==key);
 const line={refuse:()=>false,lose:()=>false,down:false};
 const savesCuts=request=>request.method==='POST'&&request.url.startsWith('/api/transcript/');
 const adds=request=>request.method==='POST'&&request.url==='/api/comments';
 const proxy=createServer((request,answer)=>{
+  if(strange(request)){request.resume();answer.writeHead(403).end();return;}
   if(line.down&&request.url.startsWith('/api/'))return request.socket.destroy();
   if(line.refuse(request)){request.resume();answer.writeHead(403).end();return;}
   const lost=line.lose(request),headers={...request.headers,host:`127.0.0.1:${port}`};
@@ -70,7 +75,7 @@ try{
     // address, told apart by host name. Its first answers come and go, so wait for ten good ones in a row.
     const host=new URL(base).hostname,[address]=await resolve4('trycloudflare.com');
     const answers=()=>new Promise(done=>{
-      const ask=sendSecure({host:address,servername:host,path:'/api/local',headers:{host},timeout:5000},reply=>{reply.resume();done(reply.statusCode===200);});
+      const ask=sendSecure({host:address,servername:host,path:'/api/local',headers:{host,...keyed},timeout:5000},reply=>{reply.resume();done(reply.statusCode===200);});
       ask.on('error',()=>done(false));ask.on('timeout',()=>ask.destroy());ask.end();
     });
     const until=Date.now()+120000;
@@ -79,13 +84,14 @@ try{
       if(Date.now()>until)throw Error('The tunnel never answered steadily.');
       await new Promise(r=>setTimeout(r,1000));
     }
+    assert.equal((await fetch(`http://127.0.0.1:${proxy.address().port}/api/local`)).status,403,'a request without the key is refused');
     found=[`--host-resolver-rules=MAP ${host} ${address}`];
   }
   browser=await chromium.launch({headless:true,args:found});
   for(const [name,viewport] of [['desktop',{width:1440,height:960}],['phone',{width:390,height:844}]]){
     await writeFile(commentsFile,JSON.stringify({comments:[]}));
     await writeFile(transcriptFile,JSON.stringify({words,cuts:[],revision:'synthetic'}));
-    const page=await browser.newPage({viewport,isMobile:name==='phone',hasTouch:name==='phone'}),errors=[];
+    const page=await browser.newPage({viewport,isMobile:name==='phone',hasTouch:name==='phone',extraHTTPHeaders:keyed}),errors=[];
     page.setDefaultTimeout(15000);
     page.on('pageerror',error=>errors.push(error.message));
     // A private tunnel can let only cut saves through, told by how they end.
