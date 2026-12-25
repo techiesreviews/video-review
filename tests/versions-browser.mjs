@@ -256,6 +256,37 @@ try{
       assert.deepEqual(late,{down:false,early:false,sent:[true]});
       assert.deepEqual(app.errors,[]);await app.context.close();console.log('PASS changes on one video run in order, and every one gets its own answer');
     }
+    if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='late-answer')for(const end of ['granted','denied','dropped']){
+      // The browser asks whether it may read a file, or still opens a dropped one, while the person goes on to another video of the same length.
+      const app=await browserApp(size),{page}=app;await app.put('edit.wav',first);await app.put('other.wav',other);
+      await page.evaluate(entry=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const store=open.result.transaction('kv','readwrite').objectStore('kv'),read=store.get('state');read.onsuccess=()=>{read.result.videos.push({...entry,id:'other',title:'Other video',fileName:'other.wav'});store.put(read.result,'state').onsuccess=()=>{open.result.close();done();};};};}),entry);
+      await page.reload();await page.waitForFunction(()=>document.querySelector('#videoSelect').options.length===2);
+      const select=async id=>{await page.locator('#videoSelect').evaluate((n,id)=>{n.value=id;n.onchange({target:n});},id);await page.waitForFunction(title=>document.querySelector('#videoTitle').textContent===title,id==='demo'?'Synthetic demo':'Other video');};
+      const src=()=>page.locator('#video').getAttribute('src'),plays=()=>page.waitForFunction(()=>{const v=document.querySelector('#video');return !!v.getAttribute('src')&&Math.round(v.duration)===8;});
+      await select('other');await page.evaluate(()=>{window.pick='other.wav';});await page.locator('#gateBtn').click();await plays();
+      if(end!=='dropped'){
+        await select('demo');await page.evaluate(()=>{window.pick='edit.wav';});await page.locator('#gateBtn').click();await plays();
+        // Too large for a private copy, so its file has to be read from the computer again.
+        await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').delete('media:demo');tx.oncomplete=()=>{open.result.close();done();};};}));
+        await app.locked();
+      }
+      await select('demo');await page.locator('#gate').waitFor();
+      await page.evaluate(()=>{window.answer=null;FileSystemFileHandle.prototype.requestPermission=()=>new Promise(done=>{window.answer=done;});});
+      if(end==='dropped')await page.evaluate(async()=>{
+        const handle=await (await navigator.storage.getDirectory()).getFileHandle('edit.wav'),file=await handle.getFile(),drop=new Event('drop',{cancelable:true});
+        drop.dataTransfer={items:[{kind:'file',getAsFileSystemHandle:()=>new Promise(done=>{window.answer=()=>done(handle);}),getAsFile:()=>file}]};document.dispatchEvent(drop);});
+      else await page.locator('#gateBtn').click();
+      await page.waitForFunction(()=>!!window.answer);
+      await select('other');await plays();const playing=await src();await page.waitForFunction(()=>!document.querySelector('#toast.show'));
+      await page.evaluate(end=>window.answer(end),end);
+      await page.waitForTimeout(700); // Give a wrongly accepted answer time to reach the screen.
+      assert.equal(await src(),playing,`the other video plays on (${end})`);assert.equal(await page.locator('#gate').isVisible(),false);assert.equal(await page.locator('#toast.show').count(),0);
+      assert.equal(await page.locator('dialog[open]').count(),0);
+      await select('demo');
+      if(end==='denied'){await page.locator('#gate').waitFor();assert.match(await page.locator('#gateTitle').innerText(),/Open the video again/);}
+      else{await plays();assert.notEqual(await src(),playing);} // The answer still counts for the video it was for.
+      assert.deepEqual(app.errors,[]);await app.context.close();console.log(`PASS a late answer about a file (${end}) leaves the video on screen alone`);
+    }
     if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='permission'){
       const app=await begin(),{page}=app;await app.locked();await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
       await page.locator('#gateBtn').click();await length(page,8);let state=await app.state();assert.equal(state.videos[0].announced,undefined,'granting permission does not choose another file');assert.equal(state.videos[0].fileUnsure,undefined);
