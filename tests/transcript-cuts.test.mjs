@@ -1,0 +1,68 @@
+// Preview cuts are never lost or silently replaced: a save is applied to the newest cuts, and words sent again leave
+// them. The cases are shared with tests/test_transcript_cuts.py, which holds the local app to the same answers.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {storeTranscript} from '../web/transcript-core.js';
+import {applyRender} from '../web/versions.js';
+import {RULES} from '../web/review-core.js';
+
+const cases=JSON.parse(await readFile(new URL('fixtures/cut-merge-cases.json',import.meta.url),'utf8'));
+const words=[0,1,2,3].map(i=>({id:'W'+i,text:'word'+i,startMs:i*1000+50,endMs:i*1000+850}));
+const cut=([id,startMs,endMs,wordIds,takenIn])=>({id,startMs,endMs,wordIds,quote:id,kind:'words',commentId:null,...(takenIn?{takenIn:takenIn.map(cut)}:{})});
+const cuts=list=>list?.map(cut),ids=t=>t.draftEdits.map(e=>e.id);
+/** A review whose video holds these cuts. */
+function review(now){
+  const state={videos:[{id:'v',fps:25,durationMs:4000,keepRanges:[[0,100]]}],comments:[],transcripts:{}};
+  storeTranscript(state,'v',{words,revision:'r1',draftEdits:cuts(now)});return state;
+}
+
+for(const {name,was,mine,now,saved} of cases.merge)test('two places save cuts: '+name,()=>{
+  const state=review(now),save=()=>storeTranscript(state,'v',{words,draftEdits:cuts(mine),...(was?{draftEditsWas:cuts(was)}:{})},{editsOnly:true});
+  if(saved)assert.deepEqual(ids(save()),saved);
+  else{const before=structuredClone(state);assert.throws(save,{message:RULES.messages.cutsChanged});assert.deepEqual(state,before,'the saved cuts stay');}
+  if(saved)assert.deepEqual(ids(state.transcripts.v),saved);
+});
+
+const sent=({draftEdits,draftEditsWas,text,ids='W',...rest})=>({words:words.map((w,i)=>({...w,id:ids+i,text:text??w.text})),revision:'r2',...rest,
+  ...(draftEdits?{draftEdits:cuts(draftEdits)}:{}),...(draftEditsWas?{draftEditsWas:cuts(draftEditsWas)}:{})});
+for(const {name,send,saved,refused,words:held} of cases.resend)test('an agent sends words again: '+name,()=>{
+  const state=review([['a',0,900,['W0']]]),save=()=>storeTranscript(state,'v',sent(send));
+  if(refused){assert.throws(save,{message:RULES.messages[refused]});assert.deepEqual(ids(state.transcripts.v),['a']);return;}
+  assert.deepEqual(ids(save()),saved);assert.equal(state.transcripts.v.revision,'r2');
+  if(held)assert.deepEqual(state.transcripts.v.draftEdits[0].wordIds,held);
+});
+
+test('words sent while nobody can tell whether the file changed keep the cuts on screen, and a new render starts without them',()=>{
+  for(const send of [{},{text:'Corrected'}]){
+    const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
+    storeTranscript(state,'v',sent(send),{newFile:null});
+    assert.deepEqual(ids(state.transcripts.v),['a']);
+    applyRender(state,'v',{},{newFile:true});
+    assert.deepEqual(ids(state.transcripts['v.v1']),['a'],'the reviewed version has its cuts');
+    assert.deepEqual(ids(state.transcripts.v),[],'the words sent for the new render come without cuts');
+  }
+});
+test('a cut made after such words is never lost when a render that does not fit them comes in',()=>{
+  const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
+  storeTranscript(state,'v',sent({text:'Corrected'}),{newFile:null});
+  const now=state.transcripts.v;
+  storeTranscript(state,'v',{...now,draftEdits:[...now.draftEdits,cut(['c',3000,3900,['W3']])],draftEditsWas:now.draftEdits},{editsOnly:true});
+  applyRender(state,'v',{durationMs:2000,keepRanges:[[0,50]]},{newFile:true});
+  assert.deepEqual(ids(state.transcripts['v.v1']),['a','c']);
+});
+test('the first words of a render that kept the length leave the old cuts with the version before it, and keep newer ones',()=>{
+  const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
+  applyRender(state,'v',{},{newFile:true});assert.deepEqual(ids(state.transcripts.v),['a'],'the same cut keeps its words and cuts');
+  const now=state.transcripts.v;
+  storeTranscript(state,'v',{...now,draftEdits:[...now.draftEdits,cut(['c',3000,3900,['W3']])],draftEditsWas:now.draftEdits},{editsOnly:true});
+  storeTranscript(state,'v',sent({text:'Its own'}));
+  assert.deepEqual([ids(state.transcripts.v),ids(state.transcripts['v.v1'])],[['c'],['a']]);
+  storeTranscript(state,'v',sent({text:'Corrected'}));assert.deepEqual(ids(state.transcripts.v),['c']);
+});
+test('a corrected word later keeps the cuts that came along with the same words',()=>{
+  const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
+  applyRender(state,'v',{},{newFile:true});
+  storeTranscript(state,'v',sent({}));storeTranscript(state,'v',sent({text:'Corrected'}));
+  assert.deepEqual(ids(state.transcripts.v),['a']);
+});

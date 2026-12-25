@@ -142,6 +142,11 @@ IDs and frames from when it was asked. Other request types are unchanged and hav
 `pause`. A cut's optional `takenIn` lists earlier cuts it replaced, kept only for Undo; they remove nothing. Each keeps its old place in the list as `at`, so Undo puts it back there. The removals
 are not in the rendered file until an agent applies them. The hosted app reads them from the open tab.
 
+Send the words of the same render again without `draftEdits` and the reviewer's cuts stay, also when a word is corrected.
+To change or clear cuts, send the new `draftEdits` with `draftEditsWas`: the list `get_transcript` gave you. What the
+reviewer changed since is kept, and a change to the same stretch is refused. A list without `draftEditsWas` may add cuts,
+and is refused when a saved cut would go or change.
+
 ## See the original words and restore a passage
 
 The transcript always shows every original word. Words deleted in this review stay in place, struck through and dimmed,

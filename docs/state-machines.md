@@ -123,19 +123,28 @@ Tests: in `tests/typed-words-browser.mjs` "a comment being typed stays when an a
 
 ## Preview cuts and saved words
 
-Kept in `storeTranscript` (`web/transcript-core.js`) and `save_transcript` (`review_store.py`); the page knows which words it shows by `wordsShown` (`web/app.js`).
+Kept in `storeTranscript` (`web/transcript-core.js`) and `save_transcript` (`review_store.py`), with one rule for cuts saved from two places: `mergeCuts` (`web/cut-core.js`) and `merge_cuts` (`review_store.py`). The page knows which words and cuts it shows by `wordsShown` (`web/app.js`).
 
-States: **no words**; **words, no cuts**; **words with cuts**; **this tab is behind** (`wordsVersion` differs from `wordsShown`).
+States: **no words**; **words, no cuts**; **words with cuts**; **this tab is behind** (`wordsVersion`, which follows the words and the cuts, differs from `wordsShown`).
 
-Must always hold: cuts are only saved onto the words they were made on.
+Must always hold:
+
+- Cuts are only saved onto the words they were made on.
+- A save is applied to the newest cuts. It names the list it started from (`draftEditsWas`), so what another tab or an agent changed since stays. A page from before that field replaces the list.
+- Two changes to the same stretch are never mixed: the later one is refused (`cutsChanged`) and the page shows the cuts saved now.
+- Words sent again never take cuts away. Only a list with `draftEditsWas` changes or clears them.
+- Words for the same render that differ keep the cuts at their times, on the words spoken there.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| words | save the cuts | words with cuts | refused when the saved words are no longer the same |
-| any | the agent sends words | words | the version rules decide which version keeps the earlier words and cuts |
-| behind | refresh | words | waits while a drag or a save is going on |
+| words | save the cuts | words with cuts | refused when the saved words are no longer the same, or when the same stretch changed elsewhere |
+| words with cuts | words come in for the same render and mapping, without cuts | words with cuts | — |
+| words with cuts | words come in with a cut list | words, or words with cuts | refused (`cutsKept`) when a saved cut would go or change and the list does not say what it replaces |
+| any | words come in for a new render | words | the version rules decide which version keeps the earlier words and cuts. A render that kept its length shows the earlier words and cuts until its own words come in (`carried`); then the earlier cuts stay with the earlier version, and cuts made since stay here |
+| words with cuts | words come in while nobody can tell whether the file changed | words with cuts | `keptCuts`: a new render that turns up later starts without them |
+| behind | refresh | words | waits while a drag or a save is going on; what this tab saved itself is not drawn again |
 
-Tests: `tests/transcript.test.mjs`, `tests/test_transcript_review.py`, `tests/save-answer-browser.mjs`.
+Tests: `tests/fixtures/cut-merge-cases.json`, run by `tests/transcript-cuts.test.mjs` and `tests/test_transcript_cuts.py`; `tests/transcript.test.mjs`, `tests/test_transcript_review.py`, `tests/save-answer-browser.mjs`, `tests/cuts-stay-browser.mjs`.
 
 ## Versions and new renders
 

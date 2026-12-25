@@ -188,13 +188,12 @@ def library_transcript(directory,video_id):
     return saved if readable else {}
 
 def words_version(directory,video_id):
-    """Changes when the transcript is replaced, so the page loads the new words; a save of its preview cuts alone leaves
-    it as it is. None while there is no transcript."""
+    """Changes when the transcript or its preview cuts change, so an open page loads what another tab or an agent saved.
+    None while there is no transcript."""
     path=directory/'transcripts'/(video_id+'.json');stamp=file_version(path)
     if stamp is None:return None
     if WORDS_SEEN.get(path,('',''))[0]!=stamp:
-        saved={k:v for k,v in library_transcript(directory,video_id).items() if k!='draftEdits'}
-        WORDS_SEEN[path]=(stamp,hashlib.sha256(json.dumps(saved,sort_keys=True).encode('utf-8')).hexdigest()[:16])
+        WORDS_SEEN[path]=(stamp,hashlib.sha256(json.dumps(library_transcript(directory,video_id),sort_keys=True).encode('utf-8')).hexdigest()[:16])
     return WORDS_SEEN[path][1]
 WORDS_SEEN={}
 
@@ -261,9 +260,10 @@ def same_file(manifest,media):
 
 def save_transcript(directory,video_id,data,edits_only=False):
     """Saves a word-timed transcript for a video. edits_only: a save of its preview cuts only, as the page sends after a
-    Delete, Undo or Restore. Only its cut list is written, onto the saved transcript, and it is refused when the saved
+    Delete, Undo or Restore. Only its cut list is written, applied to the newest cuts, and it is refused when the saved
     words are no longer the ones those cuts were made on (a new render or an import came in meanwhile), so the page never
-    writes its old copy over newer words, joins or labels."""
+    writes its old copy over newer words, joins or labels. Without edits_only the reviewer's cuts stay too, as long as
+    the render and its mapping are the same (_keep_cuts)."""
     video=find_video(directory,video_id)
     path=transcript_path(directory,video_id);path.parent.mkdir(parents=True,exist_ok=True)
     with locked(path):
@@ -274,15 +274,82 @@ def save_transcript(directory,video_id,data,edits_only=False):
                 raise ValueError('A word-timed transcript is required')
             saved=read(path,None)
             if not same_words(saved,data):raise ValueError(MESSAGES['transcriptChanged'])
-            result={**saved,'draftEdits':_clean_transcript(video,data)['draftEdits']}
+            result={**saved,'draftEdits':_on_newest_cuts(data,_clean_transcript(video,data)['draftEdits'],_cut_list(saved.get('draftEdits')),video)}
             write(path,result)
             # An edits-only save changes no render, as storeTranscript in web/transcript-core.js returns before applyRender.
             return result
         result=_clean_transcript(video,data)
+    count=len(versions_of(videos(directory),video_id))
     # The render first: when the file turns out to be a new one, the older version keeps the transcript saved so far.
     update_render(directory,video_id,None,result.get('keepRanges'),correction=True)
-    with locked(path):write(path,result)
+    same_render=count==len(versions_of(videos(directory),video_id))
+    # For the same render and mapping nothing has changed yet, so a refusal here leaves everything as it was.
+    with locked(path):
+        if same_render:_keep_cuts(directory,read(path,None),result,data,video)
+        write(path,result)
     return result
+
+def merge_cuts(was,mine,saved,duration,fps):
+    """Applies one save to the newest cuts, as web/cut-core.js mergeCuts does: was is the list the save started from,
+    mine the list it sends, saved the list there now. What changed elsewhere since stays. None when both changed the
+    same stretch, or when together nothing would be left to play."""
+    before,here,there=({e['id']:e for e in cuts} for cuts in (was,mine,saved))
+    def changed(cuts):return [i for i in {**before,**cuts} if before.get(i)!=cuts.get(i)]
+    def agreed(i):return here.get(i)==there.get(i)
+    ours,theirs=changed(here),changed(there)
+    def spans(cuts,i):return [e for e in (before.get(i),cuts.get(i)) if e]
+    def touch(a,b):return any(x['startMs']<y['endMs'] and y['startMs']<x['endMs'] for x in spans(here,a) for y in spans(there,b))
+    if any(not (agreed(a) and agreed(b)) and touch(a,b) for a in ours for b in theirs):return None
+    merged=[here[e['id']] if e['id'] in ours else e for e in saved if e['id'] not in ours or e['id'] in here]
+    for i,cut in enumerate(mine):
+        if cut['id'] not in ours or cut['id'] in there:continue
+        # A new cut comes last, so Undo takes it back first. One put back, or split off, stands behind the one before it.
+        previous=mine[i-1]['id'] if i else None
+        if previous not in ours and not any(e['id'] in before for e in mine[i+1:]):merged.append(cut)
+        else:merged.insert(next((n for n,e in enumerate(merged) if e['id']==previous),-1)+1,cut)
+    def empty(cuts):
+        left=duration;end=0
+        for e in sorted(cuts,key=lambda e:e['startMs']):
+            left-=max(0,e['endMs']-max(end,e['startMs']));end=max(end,e['endMs'])
+        return left<1000/fps
+    return None if empty(merged) and not empty(mine) else merged
+
+def _on_newest_cuts(data,sent,saved,video,was=None):
+    """The cut list of a save, applied to the newest cuts. draftEditsWas is the list the save started from; a page from
+    before that field sends none, and replaces the list."""
+    if was is None:
+        if data.get('draftEditsWas') is None:return sent
+        was=_cut_list(data['draftEditsWas'])
+    merged=merge_cuts(was,sent,saved,video['durationMs'],video['fps'])
+    if merged is None:raise ValueError(MESSAGES['cutsChanged'])
+    return _cut_list(merged)
+
+def _keep_cuts(directory,saved,result,data,video):
+    """Words sent again for the same render and mapping keep the reviewer's cuts, as keepCuts in web/transcript-core.js
+    does. draftEdits next to them may add cuts, and may only change or clear saved ones when draftEditsWas says which
+    cuts it replaces. The first words of a new render that had the earlier ones until now (carried) leave the cuts of
+    that version there."""
+    def mapping(t):return first(t.get('keepRanges'),video.get('keepRanges'))
+    if not isinstance(saved,dict) or not saved.get('draftEdits') or mapping(saved)!=mapping(result):return
+    def fit(cuts):return _cuts_on_words(_cut_list(cuts),saved.get('words') or [],result['words'])
+    own=saved['draftEdits']
+    if saved.get('carried') and not same_words(saved,{**result,'keepRanges':saved.get('keepRanges')}):
+        family=versions_of(videos(directory),video['id']);place=next(i for i,v in enumerate(family) if v['id']==video['id'])+1
+        older=read(directory/'transcripts'/(family[place]['id']+'.json'),None) if place<len(family) else None
+        own=[e for e in own if e not in ((older or {}).get('draftEdits') or [])]
+    kept=fit(own)
+    if data.get('draftEdits') is None:result['draftEdits']=kept
+    elif data.get('draftEditsWas') is not None:result['draftEdits']=_on_newest_cuts(data,_cut_list(data['draftEdits'],video['durationMs']),kept,video,fit(data['draftEditsWas']))
+    elif any(e not in result['draftEdits'] for e in kept):raise ValueError(MESSAGES['cutsKept'])
+
+def _cuts_on_words(cuts,before,words):
+    """The same cuts on corrected words of the same render: a cut keeps its times, and holds the words spoken in them."""
+    was,new=({w['id']:(w['startMs'],w['endMs']) for w in words_} for words_ in (before,words))
+    def fit(e):
+        same=all(i in new and new[i]==was.get(i) for i in e['wordIds'])
+        held=e['wordIds'] if same else [w['id'] for w in words if e['startMs']<=(w['startMs']+w['endMs'])/2<e['endMs']]
+        return {**e,'wordIds':held,**({'takenIn':[fit(x) for x in e['takenIn']]} if 'takenIn' in e else {})}
+    return [fit(e) for e in cuts]
 
 def same_words(saved,transcript):
     """True when the saved transcript has the words (ids, text and times) and the source mapping transcript was made on,
@@ -331,7 +398,18 @@ def _clean_transcript(video,data):
             raw.append({'id':wid,'text':text.strip(),'startMs':round(a),'endMs':round(b)});raw_ids.add(wid);previous=a
         if any(w['id'] not in raw_ids for w in words):raise ValueError('Original and review word IDs do not match')
         result['original']={'durationMs':round(o['durationMs']),'label':str(o.get('label','Original recording'))[:120],'sourceId':str(o.get('sourceId',''))[:120],'words':raw}
-    edits=data.get('draftEdits',[])
+    result['draftEdits']=_cut_list(data.get('draftEdits'),video['durationMs'])
+    if data.get('keepRanges') is not None:
+        ranges=data['keepRanges'];fps=data.get('fps')
+        if isinstance(fps,bool) or not isinstance(fps,(int,float)) or not math.isfinite(fps) or fps<=0 or abs(fps-video['fps'])>.001:raise ValueError('The transcript frame rate does not match this video')
+        if not isinstance(ranges,list) or not ranges or not all(isinstance(r,list) and len(r)==2 and all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) for x in r) and 0<=r[0]<r[1] for r in ranges):raise ValueError('Invalid transcript source mapping')
+        if abs(sum(b-a for a,b in ranges)/fps*1000-video['durationMs'])>1000/fps:raise ValueError('The source mapping belongs to a different cut')
+        result['keepRanges']=ranges;result['fps']=fps
+    return result
+
+def _cut_list(edits,duration=math.inf):
+    """A list of preview cuts as it is saved, checked against the video's length when that is given."""
+    edits=[] if edits is None else edits
     if not isinstance(edits,list) or len(edits)>5000:raise ValueError('Invalid preview cuts')
     held=[0]
 
@@ -342,7 +420,7 @@ def _clean_transcript(video,data):
             if not isinstance(edit,dict):raise ValueError('Invalid preview cut')
             eid=edit.get('id');start=edit.get('startMs');end=edit.get('endMs');word_ids=edit.get('wordIds')
             if not isinstance(eid,str) or not eid or len(eid)>120 or eid in edit_ids:raise ValueError('Invalid preview cut id')
-            if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) for t in [start,end]) or not 0<=start<end<=video['durationMs'] or round(end)<=round(start):raise ValueError('Preview cut lies outside video')
+            if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) for t in [start,end]) or not 0<=start<end<=duration or round(end)<=round(start):raise ValueError('Preview cut lies outside video')
             if not isinstance(word_ids,list) or any(not isinstance(w,str) or len(w)>120 for w in word_ids):raise ValueError('Invalid removed word IDs')
             edit_ids.add(eid)
             item={'id':eid,'startMs':round(start),'endMs':round(end),'wordIds':word_ids,
@@ -358,14 +436,7 @@ def _clean_transcript(video,data):
                 if taken:item['takenIn']=edit_list(taken,depth+1)
             clean.append(item)
         return clean
-    result['draftEdits']=edit_list(edits,0)
-    if data.get('keepRanges') is not None:
-        ranges=data['keepRanges'];fps=data.get('fps')
-        if isinstance(fps,bool) or not isinstance(fps,(int,float)) or not math.isfinite(fps) or fps<=0 or abs(fps-video['fps'])>.001:raise ValueError('The transcript frame rate does not match this video')
-        if not isinstance(ranges,list) or not ranges or not all(isinstance(r,list) and len(r)==2 and all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) for x in r) and 0<=r[0]<r[1] for r in ranges):raise ValueError('Invalid transcript source mapping')
-        if abs(sum(b-a for a,b in ranges)/fps*1000-video['durationMs'])>1000/fps:raise ValueError('The source mapping belongs to a different cut')
-        result['keepRanges']=ranges;result['fps']=fps
-    return result
+    return edit_list(edits,0)
 
 def check_labels(labels):
     if not isinstance(labels,list) or any(label not in RULES['labels'] for label in labels):
@@ -592,7 +663,10 @@ def update_render(directory,video_id,duration_ms=None,keep_ranges=None,previous_
         # The manifest first: the comments that stay behind need their version to be in it.
         file_store.write_json_together([(path,manifest),(directory/'comments.json',data)])
         # The words and preview cuts of another cut do not fit the new one; the agent sends its own.
-        if new_version and recut:(directory/'transcripts'/(video_id+'.json')).unlink(missing_ok=True)
+        words=directory/'transcripts'/(video_id+'.json')
+        if new_version and recut:words.unlink(missing_ok=True)
+        # Until the render's own words come in, these are the ones of the version before it.
+        elif new_version and words.exists():write(words,{**read(words,{}),'carried':True})
     return item
 
 def _keep_version(directory,manifest,item,saved,old_file,digest):

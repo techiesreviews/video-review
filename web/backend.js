@@ -4,7 +4,7 @@
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
 import { applyChange, checkVideo, checkLabels, describe, parseTime, timecode, RULES } from './review-core.js';
 import { announceRender, applyRender, lengthMargin, newestVideos, versionNumber, versionsOf } from './versions.js';
-import { normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
+import { landedCuts, normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
 import { commentLanded, NOT_LOADED_TEXT, NOT_SAVED_TEXT, retryError, UNSURE_TEXT } from './save-answer.js';
 import { envelopeFromBytes } from './cut-boundary.js';
 import { fileSha256 } from './sha256.js';
@@ -129,7 +129,7 @@ function localBackend(events){
     async removeVideo(id){return api('/api/library',{action:'remove',videoId:id});},
     async restoreVideo(id){return api('/api/library',{action:'restore',videoId:id});},
     async addPath(path,title){const video=await api('/api/library',{action:'add',path,title});videos=await api('/api/videos');return video;},
-    /** Changes when a video's transcript is replaced, not when only its preview cuts are saved. */
+    /** Changes when a video's words or preview cuts change, also from another tab or an agent. */
     wordsVersion:v=>videos.find(x=>x.id===v.id)?.wordsVersion??null,
     async transcript(v){return api('/api/transcript/'+encodeURIComponent(v.id));},
     // How loud the video is every 5 ms, measured once on this computer (loudness.py), for cutting words at real pauses.
@@ -139,17 +139,20 @@ function localBackend(events){
       try{const r=await fetch(`/api/loudness/${encodeURIComponent(v.id)}?v=${encodeURIComponent(current.fileVersion||'')}`,{cache:'no-store'});return r.ok?envelopeFromBytes(new Uint8Array(await r.arrayBuffer())):null;}
       catch{return null;}
     },
-    // editsOnly: only the preview cuts changed; the server refuses it when the saved words are no longer these.
+    // editsOnly: only the preview cuts changed; the server refuses it when the saved words are no longer these, and
+    // applies it to the newest cuts (draftEditsWas is the list the save started from).
     // It stays the last key: a private tunnel can let only such saves through by how the body ends (TOOLS-629).
     async saveTranscript(v,data,{editsOnly=false}={}){
-      const route='/api/transcript/'+encodeURIComponent(v.id),sent=normalizeTranscript(data,v.durationMs,v.fps);
+      const route='/api/transcript/'+encodeURIComponent(v.id),{draftEdits,...words}=normalizeTranscript(data,v.durationMs,v.fps);
+      // Words that come without cuts leave the saved ones alone.
+      const sent={...words,...(data.draftEdits==null?{}:{draftEdits}),...(data.draftEditsWas==null?{}:{draftEditsWas:data.draftEditsWas})};
       if(!editsOnly)return api(route,sent);
       return change(route,{...sent,editsOnly:true},saved=>{
         let now=null;
         // Saved words that do not fit this video's length belong to another render.
         try{now=saved&&normalizeTranscript(saved,v.durationMs,v.fps);}catch(cause){throw Error(RULES.messages.transcriptChanged,{cause});}
         if(!now||!sameWords(now,sent))throw Error(RULES.messages.transcriptChanged);
-        return JSON.stringify(now.draftEdits||[])===JSON.stringify(sent.draftEdits||[]);
+        return landedCuts(data,now,v);
       });
     },
   };
@@ -426,7 +429,7 @@ async function browserBackend(events){
     async apply(cmd){await change(saved=>applyChange(saved,{...cmd,author:RULES.pageAuthor}));return state.comments;},
     async refresh(){return state.comments;},
     async transcript(v){return state.transcripts?.[v.id]??null;},
-    wordsVersion(v){const {draftEdits,...words}=state.transcripts?.[v.id]??{};return words.words?JSON.stringify(words):null;},
+    wordsVersion(v){const saved=state.transcripts?.[v.id];return saved?.words?JSON.stringify(saved):null;},
     async saveTranscript(v,data,{editsOnly=false}={}){return change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));},
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */

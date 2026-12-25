@@ -37,6 +37,7 @@ export const JOINED_TEXT='Joined into a later Delete, whose note now covers thes
 export const RELOADED_TEXT='The transcript changed while this was saving. The edit was saved, and the transcript is loaded again.';
 export const TOO_SHORT_TEXT='Not brought back: a deleted word next to it is too short to stay cut on its own. Bring both back together, or use Undo.';
 export const REFUSED_TEXT='Not saved: the words changed elsewhere. Try again.';
+export const CUTS_REFUSED_TEXT='Not saved: the cuts changed elsewhere. They show here now.';
 export const LOADING_TEXT='New words are loading. Try again in a moment.';
 // Closes the note of a try that may not have been saved: whether its words are cut now is for the newer notes to say.
 export const TRIED_TEXT='This try got no answer. If these words are cut, a later note covers them.';
@@ -62,6 +63,8 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   // A new transcript (another video, a new render, an agent's import) starts a new generation; a save begun in an
   // older one must not land on the new words.
   let generation=0,busy=false;
+  // The cut list of a save that got no answer, so it may be there now: the next save may replace it.
+  let lostCuts=null;
   // sending: the note Enter is saving, or null. tried: the last new request, kept for a retry: a try whose answer was lost
   // has the stamp of the first (createdAt), so the store saves it once. lost says how to find it (error.asked).
   let sending=null,tried=null;
@@ -254,16 +257,23 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
    *  A new transcript that came in before the save: nothing is saved. One that came in during it, on the same words (so
    *  the store took the save): the error says saved, and the panel loads the transcript again to show it. Words that
    *  changed in the store without this page hearing of it (an agent, another tab): the store refuses the save, and the
-   *  error is marked refused, so the panel loads that video's newer words and the edit can be made again on them. */
+   *  error is marked refused, so the panel loads that video's newer words and the edit can be made again on them. Cuts
+   *  that changed there are kept next to these (draftEditsWas); on the same words the save is refused in the same way. */
   async function commit(at,draftEdits,{keep=false}={}){
     if(stale(at))throw Error(RULES.messages.transcriptChanged);
     const target=video;let saved;
     // Both stores refuse with this rules message (the local server passes it through as the error text).
-    try{saved=await saveTranscript(target,{...transcript,draftEdits},{editsOnly:true});}
+    const save=was=>saveTranscript(target,{...transcript,draftEdits,draftEditsWas:was},{editsOnly:true}),changed=error=>error?.message===RULES.messages.cutsChanged;
+    try{saved=await save(edits()).catch(error=>{if(!changed(error)||!lostCuts)throw error;return save(lostCuts);});}
     // A new transcript that came in meanwhile is loaded already, so only a refusal on the words still open asks for a reload.
-    catch(error){if(error?.message===RULES.messages.transcriptChanged&&!stale(at))Object.assign(error,{refused:true,videoId:target.id});throw error;}
+    catch(error){
+      const cuts=changed(error);
+      if(error?.retry&&!stale(at))lostCuts=draftEdits;
+      if((cuts||error?.message===RULES.messages.transcriptChanged)&&!stale(at))Object.assign(error,{refused:true,cuts,videoId:target.id});
+      throw error;
+    }
     if(stale(at))throw Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
-    transcript=saved;
+    transcript=saved;lostCuts=null;
     dueNotes=notesDue();
     // Whether the note box was editing a comment when the save landed: then its text is that comment's, not a draft.
     const noteOpen=note.id!=null;
@@ -296,7 +306,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     try{noteOpen=await commit(at,remaining,options);}
     catch(error){if(!error.saved)throw error;landed=error;}
     // A note stays open while a cut still holds it, also in a cut's saved history (its words are still cut, or come back on Undo).
-    const held=new Set(notesIn(remaining));let stillOpen=false;
+    const held=new Set(notesIn([...remaining,...(landed?[]:edits())]));let stillOpen=false;
     for(const id of new Set(back.map(e=>e.commentId).filter(Boolean))){
       if(held.has(id))continue;
       // A failed close is reported; it must not hide that the save landed, which the panel shows by loading again.
@@ -595,7 +605,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
 
   return {
     /** A new transcript (or none) for a video: the selection goes, and saves still running from before are dropped. */
-    load(next,nextVideo){generation++;transcript=next;video=nextVideo;clear();if(next&&video)closeDue(notesDue());},
+    load(next,nextVideo){generation++;lostCuts=null;transcript=next;video=nextVideo;clear();if(next&&video)closeDue(notesDue());},
     get transcript(){return transcript;},
     get video(){return video;},
     get selection(){return selection;},

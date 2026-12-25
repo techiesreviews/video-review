@@ -89,8 +89,8 @@ test('the demo has two playable versions and searches the video only once',async
   assert.equal(readFileSync(new URL('../web'+media.url,import.meta.url)).subarray(4,8).toString(),'ftyp');
   assert.ok(backend.comments().some(c=>c.videoId===old.id&&c.status==='done'));
 });
-test('demo transcript refresh identity ignores preview cuts',async()=>{
+test('the demo page hears of a cut that was saved elsewhere, as the real one does',async()=>{
   const backend=demoBackend(tab()),video=backend.videos()[0],transcript=await backend.transcript(video),before=backend.wordsVersion(video),word=transcript.words[0];
   await backend.saveTranscript(video,{...transcript,draftEdits:[{id:'demo-cut',kind:'words',startMs:word.startMs,endMs:word.endMs,wordIds:[word.id],quote:word.text}]},{editsOnly:true});
-  assert.equal(backend.wordsVersion(video),before);
+  assert.notEqual(backend.wordsVersion(video),before);
 });

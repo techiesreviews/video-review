@@ -22,6 +22,9 @@ export const lengthMargin=video=>Math.max(60,1000/video.fps);
 const sameMapping=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /** The words, joins and mapping of a transcript as text to compare, without the reviewer's own preview cuts. */
 const spoken=t=>JSON.stringify([(t?.words||[]).map(w=>[w.id,w.text,w.startMs,w.endMs]),t?.cuts||[],t?.keepRanges??null]);
+/** The words now on a video, as a new render gets them: without cuts that belong to the version before it (keptCuts,
+ * see storeTranscript). */
+const forRender=(video,transcript)=>transcript&&video.outgoing?.keptCuts?{...transcript,draftEdits:[]}:transcript;
 /** Whether everything timed in a transcript lies inside a cut of this length. */
 function fits(transcript,durationMs,fps){
   const {words,cuts,draftEdits,keepRanges}=transcript??{},inside=edit=>edit.endMs<=durationMs&&(edit.takenIn||[]).every(inside);
@@ -57,7 +60,8 @@ function bringOpenComments(state,video,keepRanges,durationMs){
  * transcript is the new render's own, or nothing when it has none yet. */
 function nextVersion(state,video,{keepRanges,durationMs},{reviewed,transcript,stamp}){
   keepVersion(state,video,reviewed);
-  if(transcript)(state.transcripts||(state.transcripts={}))[video.id]=transcript;else if(state.transcripts)delete state.transcripts[video.id];
+  // carried: these are still the words of the version before it, until the render's own come in.
+  if(transcript)(state.transcripts||(state.transcripts={}))[video.id]=transcript===reviewed.transcript?{...transcript,carried:true}:transcript;else if(state.transcripts)delete state.transcripts[video.id];
   rebaseComments(video,[...state.comments,...state.deleted??[]],keepRanges,durationMs);bringOpenComments(state,video,keepRanges,durationMs);
   return Object.assign(video,{keepRanges,durationMs},stamp?{arrivedAt:stamp}:{});
 }
@@ -67,7 +71,7 @@ function nextVersion(state,video,{keepRanges,durationMs},{reviewed,transcript,st
  * the announcement is the render's, so it waits too (incoming), and the reviewed version gets its own back, with the
  * preview cuts made on it. */
 export function announceRender(state,video,stamp){
-  const {outgoing}=video,sent=state.transcripts?.[video.id];delete video.outgoing;
+  const {outgoing}=video,sent=forRender(video,state.transcripts?.[video.id]);delete video.outgoing;
   if(outgoing?.transcript){
     video.incoming={transcript:sent,keepRanges:video.keepRanges};
     rebaseComments(video,[...state.comments,...state.deleted??[]],outgoing.keepRanges,video.durationMs);
@@ -101,8 +105,8 @@ export function applyRender(state,videoId,render,{newFile,stamp,transcript}={}){
   const {keepRanges,durationMs}={...video,...changes},{outgoing}=video,recut=durationMs!==video.durationMs||!sameMapping(keepRanges,video.keepRanges);
   // Words that came in before the render are the render's own only when they are new, have its mapping and fit in it.
   // The same words sent again still took the reviewed version's preview cuts with them, so it gets those back.
-  const same=!!outgoing&&spoken(outgoing.transcript)===spoken(live.transcript),ahead=!!outgoing&&!same&&sameMapping(keepRanges,video.keepRanges)&&durationMs<=video.durationMs+lengthMargin(video)&&fits(live.transcript,durationMs,video.fps);
+  const words=forRender(video,live.transcript),same=!!outgoing&&spoken(outgoing.transcript)===spoken(live.transcript),ahead=!!outgoing&&!same&&sameMapping(keepRanges,video.keepRanges)&&durationMs<=video.durationMs+lengthMargin(video)&&fits(words,durationMs,video.fps);
   if(newFile??(recut||!!outgoing&&!sameMapping(keepRanges,outgoing.keepRanges)))
-    return nextVersion(state,video,{keepRanges,durationMs},{reviewed:(ahead||same||transcript)&&outgoing||live,transcript:transcript??(ahead||!recut?live.transcript:undefined),stamp});
+    return nextVersion(state,video,{keepRanges,durationMs},{reviewed:(ahead||same||transcript)&&outgoing||live,transcript:transcript??(ahead||!recut?words:undefined),stamp});
   rebaseComments(video,[...state.comments,...state.deleted??[]],keepRanges,durationMs);return Object.assign(video,changes);
 }
