@@ -130,6 +130,10 @@ _Avoid_: Export, proof, preview
 A remark pinned to one frame or a range of a version, with replies, open until it is resolved; comments live in the Comments panel.
 _Avoid_: Feedback, annotation, ticket, issue
 
+**Draft**:
+Words typed in a comment, a reply or an edit that are not saved yet; they stay with their video version until the person saves or cancels them.
+_Avoid_: Unsent message, autosave
+
 **Resolved**:
 A comment whose change is made; until it is resolved it is open, and it can be reopened.
 _Avoid_: Done, closed, archived

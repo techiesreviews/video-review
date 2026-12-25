@@ -150,6 +150,8 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     return own.saving=own.saving&&own.was!==undefined?own.saving.catch(()=>{}).then(save):save(); // The save before this one reported its own error.
   }
   function editNote(id=null,base='',was=undefined){flushNote();if(id&&id===note.id&&base===note.base)note.was=was;else note={id,base,was};}
+  /** Opens the same note again, with what is known of its saves, after new words closed it. */
+  function resumeNote(own){flushNote();note=own;}
   function noteTyped(text){
     cancelNoteTimer?.();cancelNoteTimer=null;
     const typed=String(text).trim();
@@ -569,10 +571,9 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get busy(){return busy;},
     get sending(){return sending;},
     get noteId(){return note.id;},
-    get noteBase(){return note.base;},
-    get noteWas(){return note.was;},
+    get openNote(){return note;},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
-    setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,
+    setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,resumeNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,
   };
 }

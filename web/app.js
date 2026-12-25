@@ -308,7 +308,7 @@ async function saveEditor(d,keyboard=false){
   d.sent=sending(d.box?.value??'');d.save.disabled=true;d.error.textContent='';setSaveState('Saving…');
   let list;
   try{list=await backend.apply(cmd);}
-  catch(error){editorRefused(d,error,text);if(held&&document.activeElement===document.body)d.save.focus();return;}
+  catch(error){editorRefused(d,error,text);if(held&&document.activeElement===document.body)d.save.focus({preventScroll:true});return;}
   editorSaved(d,text,labels);
   setNotes(list);setSaveState(savedLabel());
   if(keyboard&&labels)focusLabels(d.id);
@@ -340,7 +340,8 @@ function showClash(d,now){
   d.clash.replaceChildren(said,el('b',null,'Saved now'),el('p','saved-now',now),el('b',null,'Your words'));
   if(d.nodes[0]!==d.clash)d.nodes.unshift(d.clash);
   d.save.textContent='Save your words';d.cancel.textContent='Keep the saved text';d.error.textContent='';
-  drawNotes();loadNotes().catch(()=>{}); // The next refresh shows its own failure.
+  drawNotes();d.clash.scrollIntoView({block:'nearest'}); // On a phone the list is low, and the saved text sits above the box.
+  loadNotes().catch(()=>{}); // The next refresh shows its own failure.
 }
 function endClash(d){if(d.nodes[0]!==d.clash)return;d.nodes.shift();d.save.textContent='Save';d.cancel.textContent='Cancel';}
 /** The transcript's note box edits a comment too. Its words go to that comment's editor, next to the text saved now. */
