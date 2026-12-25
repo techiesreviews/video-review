@@ -452,7 +452,7 @@ async function browserBackend(events){
     async saveTranscript(v,data,{editsOnly=false}={}){
       try{return await change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));}
       // Another tab may have saved what this one has not heard of, and the panel shows the newest after a refusal.
-      catch(error){take(await idbGet('state').catch(()=>null)||state);throw error;}
+      catch(error){take(await idbGet('state').catch(()=>null)||state);throw error;} // A second read that fails is safe to drop: what this tab has stays, and the save's own error is shown.
     },
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
