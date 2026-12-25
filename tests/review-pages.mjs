@@ -71,7 +71,7 @@ export async function local(width,colorScheme){
   const base=await new Promise((done,fail)=>{let said='';server.stdout.on('data',text=>{said+=text;const url=said.match(/http:\S+/)?.[0];if(url)done(url);});server.once('error',fail);});
   const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390,colorScheme});
   const tab=async({deaf=false}={})=>{const page=await context.newPage();page.setDefaultTimeout(6000);if(deaf)await page.addInitScript(()=>{window.setInterval=()=>0;});page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent!=='Video Review'&&document.querySelector('#video').readyState>=1);return page;};
-  const page=await tab();
+  const page=await tab().catch(error=>{server.kill();throw error;}); // A page that never opens must not leave its server behind.
   if(await page.locator('#videoTitle').textContent()!=='Review'){await page.locator('#videoSelect').evaluate(n=>{n.value='v';n.onchange({target:n});});await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');}
   return {page,errors,mode:'local',other:async options=>{const p=await tab(options);if(await p.locator('#videoTitle').textContent()!=='Review')throw Error('wrong video');return p;},
     saved:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments,
