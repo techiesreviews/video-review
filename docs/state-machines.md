@@ -61,7 +61,7 @@ Must always hold:
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| empty | type | writing | an open video |
+| empty | type, or choose a label or a time | writing | an open video |
 | writing | Send or Enter | saving | not while this box is saving |
 | saving | saved | empty, or writing with what is newer | words, labels and a time chosen since the send stay |
 | saving | failed | writing | the words sent come back, also when the box was used for others; the time stays unless a new one was chosen |
@@ -69,7 +69,7 @@ Must always hold:
 | kept | its version opens again | writing or saving | — |
 | kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
 
-Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video" and "a time chosen on another render is dropped".
+Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video" "a time chosen on another render is dropped" and "labels or a time chosen for the next comment stay with their video".
 
 ## Editors in the comment list
 
@@ -79,13 +79,13 @@ States: **closed**; **open**; **saving** (`sent`); **refused** (its message show
 
 Must always hold:
 
-- An editor with words that are not saved closes only when the person saves or cancels. A redraw, a filter, another editor or another video keeps it.
+- An editor with words or a changed choice of labels that are not saved closes only when the person saves or cancels. A redraw, a filter, another editor or another video keeps it.
 - A save closes only its own editor.
 - After a clash nothing is saved until the person chooses.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| closed | Reply, Edit or Labels | open | closes the editors that hold no words |
+| closed | Reply, Edit or Labels | open | closes the editors that hold nothing unsaved |
 | open or refused | Save, Reply or Enter | saving | not while it is saving; the text may not be empty |
 | saving | saved | closed, or open with what is newer | — |
 | saving | failed | refused | the words stay; the same reply keeps its `replyId` for the next try |
@@ -106,18 +106,20 @@ States: **nothing asked**; **waiting** (the line above the panels asks the perso
 
 Must always hold:
 
-- Words that are not saved keep the screen: a comment, a reply, an edit, or a note on chosen words.
+- What is typed or chosen and not saved keeps the screen. `BOXES` in `web/drafts.js` lists every box that counts, and `holding` in `web/app.js` says what each one holds: a new comment (words, labels or a time), an edit, a reply, labels, a note on an open comment, and a new request on chosen words.
+- After a wait, only the newest move goes on: a video the person opened meanwhile stays as it is.
 - An agent is never told that a waiting video is open. The hosted answer then has `opened: null` and `waiting`.
 - A new render of the open video loads at once; only the jump waits.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
 | nothing asked | request | nothing asked, video open | nothing unsaved, or the open video without a time or comment |
-| any | request | waiting | words are not saved; the newest request replaces the one before |
+| any | request | waiting | something is not saved; the newest request replaces the one before |
+| waiting | a request that is carried out | nothing asked, video open | nothing unsaved any more |
 | waiting | Open | nothing asked, video open | the words stay with their version |
 | waiting | Not now, or the person opens that video | nothing asked | — |
 
-Tests: in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "a reply and an edit being typed stay", "a waiting request says open once its video is no longer the one on screen" and "an agent opens a video at once when nothing is typed"; `tests/demo-browser.mjs`.
+Tests: in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "a reply and an edit being typed stay", "a waiting request says open once its video is no longer the one on screen", "every box", "a request that is carried out clears an older one that waits", "a request whose video is still loading" and "an agent opens a video at once when nothing is typed"; `tests/demo-browser.mjs`.
 
 ## Preview cuts and saved words
 
@@ -168,7 +170,8 @@ Must always hold:
 - A save that started on old words never lands on new words.
 - One cut saves at a time.
 - A note's text is saved on the text before it (`was`), so a text saved elsewhere is not replaced.
-- A note that is not sent stays with its video.
+- A note that is not sent stays with its video. One that is being sent comes back only when its save fails.
+- A note on an open comment counts as unsaved until its save is confirmed. When the note closes first and the save fails, its words go to that comment's own editor (`keepNote`), after a reply that is being typed there.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
@@ -176,10 +179,10 @@ Must always hold:
 | saving a cut | saved or failed | nothing selected or selected | the generation must be the same |
 | any | new words, or another video | nothing selected | the generation goes up |
 | selected | type in a comment's note | note waiting to save | not while a note is being sent |
-| note waiting to save | a pause, or leaving the note | selected | saves on one note follow each other |
+| note waiting to save | a pause, or leaving the note | selected | saves on one note follow each other; leaving also tries failed words once more |
 | selected | Enter | sending a note | not while another note is being sent |
 
-Tests: `tests/transcript-editing.test.mjs`, with "two savings of one note follow each other, and a text saved elsewhere since is not replaced".
+Tests: `tests/transcript-editing.test.mjs`, with "two savings of one note follow each other, and a text saved elsewhere since is not replaced"; in `tests/typed-words-browser.mjs` "every box", "a note that could not be saved waits" and "letters typed after Enter on a new request".
 
 ## Loading words into the panel
 

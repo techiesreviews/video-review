@@ -6,12 +6,13 @@ import {createTranscriptEditing,LOADING_TEXT,REFUSED_TEXT,REMOVED_TEXT} from './
 import {clock} from './time-format.js';
 import {pageStorage} from './demo.js';
 import {waitingNotes} from './save-answer.js';
+import {sending,typed,newer,giveBack} from './drafts.js';
 
 const $=s=>document.querySelector(s);
 const stamp=ms=>clock(ms,{places:3,hours:false});
 function element(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node;}
 
-export function createTranscriptPanel({media,seek,playContext,request,updateRequest,cancelRequest=async()=>{},showError,pause=()=>{},cutsOn=()=>true,notify=()=>{},togglePlay=()=>{},agentConnected=async()=>false}){
+export function createTranscriptPanel({media,seek,playContext,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},showError,pause=()=>{},cutsOn=()=>true,notify=()=>{},togglePlay=()=>{},agentConnected=async()=>false}){
   // drawnJoins: the joins the marks on screen were drawn from (drawJoins); drawnCutPauses likewise (drawCutPauses).
   let drawnJoins=null,drawnCutPauses=null,wordNodes=[],spaceNodes=[],highlighted=-1,videoId=null,loadToken=0,dragAnchor=null,dragEnd=null,dragMoved=false,dragShift=false,suppressClick=false,pendingFocus=null;
   const body=$('#transcriptText');
@@ -21,6 +22,16 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // refusal with no note typed keeps it.
   let carriedNote='';
   const leftNotes=new Map(),unsentNote=()=>(editing.noteId?'':noteBox.value)||carriedNote;
+  // The words Enter sent, until their save is over. left: what the box held when another video opened meanwhile.
+  let onWay=null;
+  /** Words that lost their box wait on their own video for the next selection. */
+  function putBack(id,text){if(!text.trim())return;if(id===videoId)carriedNote=[carriedNote,text].filter(Boolean).join(' ');else leftNotes.set(id,[leftNotes.get(id),text].filter(Boolean).join(' '));}
+  function sendOver(own,saved){
+    if(onWay===own)onWay=null;
+    // An opened note that is not saved is kept by the comment it belongs to (keepNote).
+    if(own.left!==null)putBack(own.videoId,saved||own.opened?newer(own.sent,own.left):giveBack(own.sent,own.left));
+    else if(!saved&&!own.opened&&!noteBox.value.includes(own.sent.value))putBack(own.videoId,own.sent.value);
+  }
   // Newer words of the open video on their way (null when none are), the note being sent, and the length the words were
   // shown for.
   let reloading=null,noteSaving=null,shownMs=null,dropPending=false;
@@ -33,7 +44,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   const showCutAgain=()=>{const chosen=editing.selection;if(chosen&&chosen.kind!=='source')waveform.moveRange(editing.bounds());};
   let store=null;try{store=pageStorage();}catch{} // Blocked storage: notes still to close are known until the page closes.
   // What is selected and what an edit does live in transcript-editing.js; this file draws it and passes clicks in.
-  const editing=createTranscriptEditing({saveTranscript:(v,data,options)=>backendRef.saveTranscript(v,data,options),request,updateRequest,cancelRequest,onError:error=>showError(error.message),onLoudnessChange:showCutAgain,waiting:waitingNotes(store)});
+  const editing=createTranscriptEditing({saveTranscript:(v,data,options)=>backendRef.saveTranscript(v,data,options),request,updateRequest,cancelRequest,keepNote,onError:error=>showError(error.message),onLoudnessChange:showCutAgain,waiting:waitingNotes(store)});
   // The local app measures each video's loudness on the server (backend.loudness); online, or when the server has no
   // ffmpeg, the waveform's own decode gives it as the browser reads the audio. A decode that is in while the
   // server still measures stands in until the server's result arrives (setLoudness). Without either, cuts fall back to
@@ -409,11 +420,11 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   };
   // One text box: Enter sends it as a request to the agent (kept as a note in the comment list either way).
   async function sendBar(){
-    const sent=noteBox.value;if(!sent.trim()||!editing.selection||editing.sending||loadingWords())return;
-    // Letters typed after Enter, while the note is still saving, stay in the box.
-    const rest=()=>noteBox.value.startsWith(sent)?noteBox.value.slice(sent.length).trimStart():noteBox.value;
+    const value=noteBox.value;if(!value.trim()||!editing.selection||editing.sending||loadingWords())return;
+    const own=onWay={videoId,opened:!!editing.noteId,sent:sending(value),left:null};
     try{
-      const saving=editing.send(sent).then(done=>{if(done?.current)noteState(null,rest());return done;});
+      // Letters typed after Enter, while the note is still saving, stay in the box.
+      const saving=editing.send(value).then(done=>{sendOver(own,!!done);if(done?.current)noteState(null,newer(own.sent,noteBox.value));return done;},error=>{sendOver(own,false);if(own.opened&&editing.noteId&&noteBox.value!==value)editing.noteTyped(noteBox.value);throw error;});
       noteSaving=saving.catch(()=>{}); // Reload waits for completion; the awaited saving promise below reports the error in this function’s catch.
       const done=await saving;
       if(done?.current){barStatus(done.kind==='updated'?'Note updated.':sentLine(await agentConnected()));}
@@ -435,7 +446,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     else if(action==='clear-text'){noteBox.value='';noteBox.dispatchEvent(new Event('input'));}
     else if(action==='clear-selection')leaveBar();
   });
-  noteBox.addEventListener('input',()=>{barStatus();ghostState();editing.noteTyped(noteBox.value);});
+  noteBox.addEventListener('input',()=>{typed(onWay?.sent,noteBox.value);barStatus();ghostState();editing.noteTyped(noteBox.value);});
   for(const name of ['keyup','click','focus','blur','select'])noteBox.addEventListener(name,ghostState);
   function focusAt(ms,editRequest=null,comment=null){
     const transcript=editing.transcript;
@@ -480,9 +491,13 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     async load(v,backend){
       const sameFile=v?.id===videoId&&v?.fileVersion===videoRef?.fileVersion;
       const token=++loadToken;reloading=null;dropPending=false;
-      // A half-typed note stays with its video and waits there for the next selection.
-      if(v?.id!==videoId){const note=unsentNote();if(videoId&&note.trim())leftNotes.set(videoId,note);carriedNote=leftNotes.get(v?.id)??'';leftNotes.delete(v?.id);}
-      backendRef=backend;videoRef=v;videoId=v?.id;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
+      // A half-typed note stays with its video and waits there for the next selection. One on its way waits for its save.
+      if(v?.id!==videoId){
+        const going=onWay&&onWay.videoId===videoId&&onWay.left===null?onWay:null,note=going?carriedNote:unsentNote(),from=videoId;
+        if(going){going.left=noteBox.value;typed(going.sent,going.left);}
+        videoId=v?.id;carriedNote=leftNotes.get(videoId)??'';leftNotes.delete(videoId);if(from)putBack(from,note);
+      }
+      backendRef=backend;videoRef=v;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
       if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
       try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);focusPending();}
@@ -520,8 +535,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     showCut(){auditionRange=null;},
     changeContext(startMs,endMs){return editing.changeContext(startMs,endMs);},
     get selection(){return editing.selection;},
-    /** True while the note box holds words that are not sent. */
-    get hasNote(){return !!unsentNote().trim();},
+    /** True while the note box holds words that are not saved: those of a comment open there (note), or new ones (request). */
+    holds(box){return !!onWay&&onWay.videoId===videoId&&onWay.opened===(box==='note')||(box==='note'?editing.noteUnsaved:!!unsentNote().trim());},
+    get hasNote(){return this.holds('note')||this.holds('request');},
     get selecting(){return dragAnchor!=null;},
   };
   return panel;
