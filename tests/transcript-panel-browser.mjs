@@ -113,7 +113,9 @@ try{
     assert.deepEqual(await onDisk(),[],`${name}: Restore empties the cut list.`);
 
     // Undo with a half-typed note on other words brings the cut back and leaves that note and selection alone.
-    await word(8).click();await page.locator('.bar-delete').click();
+    await word(8).click();
+    assert.equal(await page.locator('#transcriptNote').inputValue(),'too slow',`${name}: words that are not sent go along to the next word.`);
+    await page.locator('#transcriptNote').fill('');await page.locator('.bar-delete').click();
     await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===1);
     await word(11).click();await page.locator('#transcriptNote').fill('half a thought');
     await page.locator('#undoTranscriptCut').click();

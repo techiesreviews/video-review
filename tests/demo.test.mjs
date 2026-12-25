@@ -58,6 +58,16 @@ test('the demo works when the browser keeps nothing',async()=>{
   for(const storage of [null,blocked]){const backend=demoBackend(storage);await backend.apply(note);assert.equal(backend.comments().at(-1).text,note.text);}
 });
 
+test('the demo plays another tab and an agent once: a clash on one comment, a request to open a version on another',async()=>{
+  const asked=[],backend=demoBackend(tab(),{onOpenVideo:request=>asked.push(request)}),find=start=>backend.comments().find(c=>c.text.startsWith(start));
+  const {id,text}=find('Edit this comment'),edit={action:'update',id,text:'Mine',textWas:text},error=await backend.apply(edit).catch(e=>e);
+  assert.equal(error.now,'Edit this comment and save it. Another tab wrote this line.');assert.equal(find('Edit this').text,error.now);
+  await backend.apply({...edit,textWas:error.now});assert.equal(backend.comments().find(c=>c.id===id).text,'Mine');
+  const reply=find('Type a reply');backend.typing(reply.id);backend.typing(reply.id);
+  await new Promise(done=>setTimeout(done,700));
+  assert.deepEqual(asked,[{videoId:DEMO.olderVideo.id}]);
+});
+
 test('a note never waits for an agent',async()=>{
   assert.equal(await demoBackend(tab()).agentConnected(),'demo');
 });
@@ -79,8 +89,8 @@ test('the demo has two playable versions and searches the video only once',async
   assert.equal(readFileSync(new URL('../web'+media.url,import.meta.url)).subarray(4,8).toString(),'ftyp');
   assert.ok(backend.comments().some(c=>c.videoId===old.id&&c.status==='done'));
 });
-test('demo transcript refresh identity ignores preview cuts',async()=>{
+test('the demo page hears of a cut that was saved elsewhere, as the real one does',async()=>{
   const backend=demoBackend(tab()),video=backend.videos()[0],transcript=await backend.transcript(video),before=backend.wordsVersion(video),word=transcript.words[0];
   await backend.saveTranscript(video,{...transcript,draftEdits:[{id:'demo-cut',kind:'words',startMs:word.startMs,endMs:word.endMs,wordIds:[word.id],quote:word.text}]},{editsOnly:true});
-  assert.equal(backend.wordsVersion(video),before);
+  assert.notEqual(backend.wordsVersion(video),before);
 });

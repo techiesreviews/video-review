@@ -37,6 +37,7 @@ export const JOINED_TEXT='Joined into a later Delete, whose note now covers thes
 export const RELOADED_TEXT='The transcript changed while this was saving. The edit was saved, and the transcript is loaded again.';
 export const TOO_SHORT_TEXT='Not brought back: a deleted word next to it is too short to stay cut on its own. Bring both back together, or use Undo.';
 export const REFUSED_TEXT='Not saved: the words changed elsewhere. Try again.';
+export const CUTS_REFUSED_TEXT='Not saved: the cuts changed elsewhere. They show here now.';
 export const LOADING_TEXT='New words are loading. Try again in a moment.';
 // Closes the note of a try that may not have been saved: whether its words are cut now is for the newer notes to say.
 export const TRIED_TEXT='This try got no answer. If these words are cut, a later note covers them.';
@@ -48,20 +49,29 @@ function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeo
 /**
  * saveTranscript(video, transcript, {editsOnly:true}) saves the preview cuts and returns the saved transcript; the store
  * refuses it when its words are no longer the ones the cuts were made on; request(selection) adds a comment and
- * returns it; updateRequest(id, text) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
+ * returns it; updateRequest(id, text, was, maybe, note) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
  * and takes {id} or {videoId,createdAt,text} for one that may be closed already or was never saved.
  * An error marked retry is a save that got no readable answer; unsure when it may have landed all the same. A request's
  * has asked ({videoId,createdAt,text}) to find its comment by later. waiting keeps the notes still to close
  * (waitingNotes in save-answer.js).
+ * keepNote(note, text, error) takes the words of a note that closed before they could be saved. landed(asked) looks whether
+ * a request whose answer was lost was saved after all.
  * onError(error) hears about a note saved in the background that failed. schedule(run, ms) returns a cancel function.
  */
-export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},onError=()=>{},onLoudnessChange=()=>{},waiting=waitingNotes(null),schedule=afterTimer}){
+export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},landed=async()=>false,onError=()=>{},onLoudnessChange=()=>{},waiting=waitingNotes(null),schedule=afterTimer}){
   let transcript=null,video=null,selection=null,anchor=null,sourceAnchor=null;
   // A new transcript (another video, a new render, an agent's import) starts a new generation; a save begun in an
   // older one must not land on the new words.
-  let generation=0,busy=false,sending=false;
+  let generation=0,busy=false;
+  // The cut list of a save that got no answer, so it may be there now: the next save may replace it.
+  let lostCuts=null;
+  // sending: the note Enter is saving, or null. tried: the last new request, kept for a retry: a try whose answer was lost
+  // has the stamp of the first (createdAt), so the store saves it once. lost says how to find it (error.asked).
+  let sending=null,tried=null;
   // The comment the note box is editing (opened from the comment list), and its typing not yet saved.
-  let note={id:null,base:''},pendingNote=null,cancelNoteTimer=null;
+  let note={id:null,base:'',was:undefined},pendingNote=null,cancelNoteTimer=null;
+  // Notes with a save on its way, also after they closed.
+  const flights=new Set();
   // Notes typed with a Delete, by comment id: Undo hands them back to the box.
   const cutNotes=new Map();
   // The loudness of each video by id ({env, promise, waited, from, standsFor}, see setLoudness). The cuts a Delete took
@@ -141,14 +151,40 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   function flushNote(){
     cancelNoteTimer?.();cancelNoteTimer=null;
     const pending=pendingNote;pendingNote=null;
-    if(pending)updateRequest(pending.id,pending.text).catch(onError);
+    if(pending)saveNote(pending.note,pending.text).catch(onError);
   }
-  function editNote(id=null,base=''){flushNote();note={id,base};}
+  /** True while the open note holds words that no save has confirmed. */
+  const unsavedIn=own=>!!own.id&&own.typed!=null&&own.typed!==(own.saved??own.was),noteUnsaved=()=>unsavedIn(note);
+  /** The note closes: words whose save failed are tried once more, and go to keepNote when that fails too. */
+  function leaveNote(){flushNote();if(noteUnsaved()&&note.flying!==note.typed)saveNote(note,note.typed).catch(onError);}
+  /** Saves a comment's text. was: the text it is based on, so a text saved elsewhere since is not replaced (updateRequest
+   *  then answers null and shows both); such saves run one after the other, each based on the one before it. */
+  function saveNote(own,text){
+    own.flying=text;flights.add(own);
+    const save=async()=>{
+      try{
+        const saved=await updateRequest(own.id,text,own.was,own.maybe,own);
+        if(saved){own.saved=text;if(own.was!==undefined)own.was=text;}
+        else if(own.typed===text)own.typed=null; // Another text was saved since: the comment's own editor shows both.
+        return saved;
+      }catch(error){
+        if(error.unsure)own.maybe=text; // It may be there now, and is then this person's own.
+        if(own!==note&&own.typed===text)keepNote(own,text,error);
+        throw error;
+      }finally{if(own.flying===text){own.flying=null;flights.delete(own);}}
+    };
+    return own.saving=own.saving&&own.was!==undefined?own.saving.catch(()=>{}).then(save):save(); // The save before this one reported its own error.
+  }
+  function editNote(id=null,base='',was=undefined){leaveNote();if(id&&id===note.id&&base===note.base)note.was=was;else note={id,base,was};}
+  /** Opens the same note again, with what is known of its saves, after new words closed it. */
+  function resumeNote(own){leaveNote();note=own;}
   function noteTyped(text){
     cancelNoteTimer?.();cancelNoteTimer=null;
     const typed=String(text).trim();
     // While Enter is still saving the note, new letters start the next note instead.
-    pendingNote=note.id&&typed&&!sending?{id:note.id,text:note.base?`${note.base} — ${typed}`:typed}:null;
+    const full=note.id&&typed&&sending!==note?(note.base?`${note.base} — ${typed}`:typed):null;
+    if(sending!==note)note.typed=full;
+    pendingNote=full?{note,text:full}:null;
     if(pendingNote)cancelNoteTimer=schedule(flushNote,NOTE_PAUSE_MS);
   }
 
@@ -223,16 +259,23 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
    *  A new transcript that came in before the save: nothing is saved. One that came in during it, on the same words (so
    *  the store took the save): the error says saved, and the panel loads the transcript again to show it. Words that
    *  changed in the store without this page hearing of it (an agent, another tab): the store refuses the save, and the
-   *  error is marked refused, so the panel loads that video's newer words and the edit can be made again on them. */
+   *  error is marked refused, so the panel loads that video's newer words and the edit can be made again on them. Cuts
+   *  that changed there are kept next to these (draftEditsWas); on the same words the save is refused in the same way. */
   async function commit(at,draftEdits,{keep=false}={}){
     if(stale(at))throw Error(RULES.messages.transcriptChanged);
     const target=video;let saved;
     // Both stores refuse with this rules message (the local server passes it through as the error text).
-    try{saved=await saveTranscript(target,{...transcript,draftEdits},{editsOnly:true});}
+    const save=was=>saveTranscript(target,{...transcript,draftEdits,draftEditsWas:was},{editsOnly:true}),changed=error=>error?.message===RULES.messages.cutsChanged;
+    try{saved=await save(edits()).catch(error=>{if(!changed(error)||!lostCuts)throw error;return save(lostCuts);});}
     // A new transcript that came in meanwhile is loaded already, so only a refusal on the words still open asks for a reload.
-    catch(error){if(error?.message===RULES.messages.transcriptChanged&&!stale(at))Object.assign(error,{refused:true,videoId:target.id});throw error;}
+    catch(error){
+      const cuts=changed(error);
+      if(error?.retry&&!stale(at))lostCuts=draftEdits;
+      if((cuts||error?.message===RULES.messages.transcriptChanged)&&!stale(at))Object.assign(error,{refused:true,cuts,videoId:target.id});
+      throw error;
+    }
     if(stale(at))throw Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
-    transcript=saved;
+    transcript={...saved,onVersion:transcript.onVersion};lostCuts=null;
     dueNotes=notesDue();
     // Whether the note box was editing a comment when the save landed: then its text is that comment's, not a draft.
     const noteOpen=note.id!=null;
@@ -265,7 +308,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     try{noteOpen=await commit(at,remaining,options);}
     catch(error){if(!error.saved)throw error;landed=error;}
     // A note stays open while a cut still holds it, also in a cut's saved history (its words are still cut, or come back on Undo).
-    const held=new Set(notesIn(remaining));let stillOpen=false;
+    const held=new Set(notesIn([...remaining,...(landed?[]:edits())]));let stillOpen=false;
     for(const id of new Set(back.map(e=>e.commentId).filter(Boolean))){
       if(held.has(id))continue;
       // A failed close is reported; it must not hide that the save landed, which the panel shows by loading again.
@@ -504,22 +547,32 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
    *  same selection is still chosen, so the box may be emptied. Null while another note is sending, or for a new note
    *  on a join that moved or went since it was chosen. */
   async function send(text){
-    const said=String(text).trim();
+    let said=String(text).trim();
     if(!said||!selection||sending)return null;
     // A join that moved or went since it was chosen (an Undo or Restore loaded another editor's change, and may still
     // be closing its cut's note): a new note must not ask about its old time. The panel closes the bar when it draws
     // the joins again, and keeps the typed note for the next selection.
     if(!note.id&&selection.cutId!=null&&transcript.cuts?.find(c=>c.id===selection.cutId)?.atMs!==selection.atMs)return null;
-    sending=true;cancelNoteTimer?.();cancelNoteTimer=null;pendingNote=null;
+    sending=note;cancelNoteTimer?.();cancelNoteTimer=null;pendingNote=null;
     const chosen=selection;
     try{
       if(note.id){
-        const saved=await updateRequest(note.id,note.base?`${note.base} — ${said}`:said);
+        const saved=await saveNote(note,note.base?`${note.base} — ${said}`:said);
         return {kind:'updated',current:selection===chosen&&!!saved};
       }
-      await request({...chosen,endMs:chosen.endMs==null?null:Math.min(chosen.endMs,video.durationMs),text:said,editRequest:changeAsk(chosen)});
+      const ask={...chosen,endMs:chosen.endMs==null?null:Math.min(chosen.endMs,video.durationMs),editRequest:changeAsk(chosen)},place=JSON.stringify([video.id,ask.startMs,ask.endMs]);
+      const lost=tried?.lost;
+      if(lost&&lost.videoId===video.id&&tried.place!==place&&(said===lost.text||said.startsWith(lost.text+' '))){
+        // The words moved on to another selection. When they did land on the first one, only what is newer is sent.
+        if(await landed(lost))said=said.slice(lost.text.length).trim();
+        tried=null;if(!said)return {kind:'sent',current:selection===chosen};
+      }
+      const same=JSON.stringify([place,said,ask.editRequest]);
+      if(tried?.same!==same){const createdAt=new Date().toISOString();tried={same,place,createdAt,asked:{videoId:video.id,createdAt,text:said}};}
+      try{await request({...ask,text:said,createdAt:tried.createdAt});tried=null;}
+      catch(error){if(error.unsure&&tried)tried.lost=error.asked;throw error;}
       return {kind:'sent',current:selection===chosen};
-    }finally{sending=false;}
+    }finally{sending=null;}
   }
 
   /** True when an open request already asks for this stretch of the original recording back. */
@@ -554,18 +607,25 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
 
   return {
     /** A new transcript (or none) for a video: the selection goes, and saves still running from before are dropped. */
-    load(next,nextVideo){generation++;transcript=next;video=nextVideo;clear();if(next&&video)closeDue(notesDue());},
+    load(next,nextVideo){generation++;lostCuts=null;transcript=next;video=nextVideo;clear();if(next&&video)closeDue(notesDue());},
     get transcript(){return transcript;},
     get video(){return video;},
     get selection(){return selection;},
     get anchor(){return anchor;},
     set anchor(index){anchor=index;},
     get busy(){return busy;},
-    get sending(){return sending;},
+    get sending(){return !!sending;},
     get noteId(){return note.id;},
-    get noteBase(){return note.base;},
+    get openNote(){return note;},
+    get noteUnsaved(){return noteUnsaved();},
+    /** Notes with words that no save has confirmed: the open one, and closed ones on their way. */
+    get unsavedNotes(){return [...new Set([note,...flights])].filter(unsavedIn);},
+    /** How to find the last new request that is not known to be saved ({videoId,createdAt,text}), or null. */
+    get asked(){return tried?.asked??null;},
+    /** The page loaded again after such a request: when the same words are sent now, it is looked for first. */
+    askedBefore(asked){tried={asked,lost:asked};},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
-    setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,
+    setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,resumeNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,
   };
 }

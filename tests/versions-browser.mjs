@@ -227,6 +227,79 @@ try{
       const state=await app.state();assert.equal(state.videos.length,1,'confirmation of the reviewed file leaves the new render waiting');assert.deepEqual(state.transcripts.demo.draftEdits.map(c=>c.id),['legacy-cut']);assert.equal(state.videos[0].incoming.transcript.words[0].text,'WaitingWords');assert.ok(state.videos[0].identityCorrections.length);
       await app.context.close();console.log('PASS ambiguous legacy agent updates do not split versions; confirmed current file leaves waiting render separate');
     }
+    if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='order'){
+      // The agent does not wait for its new render before it sends the words of it.
+      const app=await begin(),{page}=app;await app.put('edit.wav',second);
+      const together=cmds=>page.evaluate(async cmds=>{await Promise.all(cmds.map(([id,cmd])=>relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})})));return cmds.map(([id])=>relay.sent.filter(m=>m.type==='op-result'&&m.id===id));},cmds);
+      const newWords={words:[{id:'next',text:'NewWords',startMs:0,endMs:700}]},open={action:'open-video',videoId:'demo',render};
+      let answers=await together([['order-1',open],['order-2',{action:'set-transcript',videoId:'demo',transcript:newWords}]]);
+      assert.deepEqual(answers.map(([a])=>[a.ok,a.error]),[[true,undefined],[true,undefined]],'the words wait for the render that came before them');
+      await page.locator('.transcript-word',{hasText:'NewWords'}).waitFor();let state=await app.state();
+      assert.equal(state.transcripts.demo.words[0].text,'NewWords');assert.equal(state.transcripts[state.videos.find(v=>v.versionOf).id].words[0].text,'Welcome','the older version keeps its own words');
+
+      // Words that waited behind a render that did not open are not put on the version before it.
+      answers=await together([['order-3',{...open,render:{keepRanges:[[60,0]]}}],['order-4',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'lost',text:'Misplaced',startMs:0,endMs:700}]}}]]);
+      assert.equal(answers[0][0].ok,false);assert.equal(answers[1][0].ok,false);assert.match(answers[1][0].error,/render before it did not open/);
+      assert.equal((await app.state()).transcripts.demo.words[0].text,'NewWords');
+      answers=await together([['order-5',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'later',text:'Later',startMs:0,endMs:700}]}}]]);assert.equal(answers[0][0].ok,true,'later words are not held to that failure');
+      // The words of the older version do not depend on that render.
+      answers=await together([['order-11',{...open,render:{keepRanges:[[60,0]]}}],['order-12',{action:'set-transcript',videoId:state.videos.find(v=>v.versionOf).id,transcript}]]);
+      assert.deepEqual(answers.map(([a])=>a.ok),[false,true]);
+      // A reply in between is applied, and does not hide the failure from the words after it.
+      answers=await together([['order-8',{...open,render:{keepRanges:[[60,0]]}}],['order-9',{action:'reply',id:'open-late',author:'ai',text:'On it'}],['order-10',{action:'set-transcript',videoId:'demo',transcript:newWords}]]);
+      assert.deepEqual(answers.map(([a])=>a.ok),[false,true,false]);assert.match(answers[2][0].error,/render before it did not open/);
+
+      // A file that is never read to its end holds nothing up for ever, and writes nothing when it is read after all.
+      await page.evaluate(()=>{const real=window.setTimeout,get=FileSystemFileHandle.prototype.getFile;window.setTimeout=(run,ms,...rest)=>real(run,ms===60_000?500:ms,...rest);
+        const held=[];FileSystemFileHandle.prototype.getFile=function(){return new Promise(done=>held.push(()=>done(get.call(this))));};window.letGo=()=>{window.setTimeout=real;FileSystemFileHandle.prototype.getFile=get;for(const go of held)go();};});
+      answers=await Promise.race([together([['order-13',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'stuck',text:'Stuck',startMs:0,endMs:700}]}}],['order-14',{action:'reply',id:'open-late',author:'ai',text:'Next one'}]]),page.waitForTimeout(8000)]); // A fixed limit: without it, a line that is stuck would hang this test.
+      assert.ok(answers,'the change after it goes on');assert.deepEqual(answers.map(([a])=>a.ok),[false,true]);assert.match(answers[0][0].error,/could not be read/);
+      const now=await app.state();await page.evaluate(()=>window.letGo());await page.waitForTimeout(500); // Give a wrongly accepted late read time to write.
+      assert.deepEqual((await app.state()).transcripts,now.transcripts);assert.equal(now.transcripts.demo.words[0].text,'Later');
+      // The same change delivered twice while it runs is applied once, and both deliveries get its own answer.
+      answers=await together([['order-6',{action:'get-transcript',videoId:'demo'}],['order-6',{action:'get-transcript',videoId:'demo'}]]);
+      for(const answer of answers[0])assert.equal(answer.result.transcript?.words[0].text,'Later');
+
+      // An answer that is ready while the connection is down goes out once the server knows this tab again.
+      const late=await page.evaluate(async()=>{const before=relay,running=before.onmessage({data:JSON.stringify({type:'op',op:{id:'order-7',cmd:{action:'reply',id:'open-late',author:'ai',text:'Working on it'}}})});
+        before.readyState=3;before.onclose();await running;const down=before.sent.some(m=>m.id==='order-7');
+        for(let i=0;i<50&&relay===before;i++)await new Promise(done=>setTimeout(done,100));
+        const early=relay.sent.some(m=>m.id==='order-7');relay.onmessage({data:JSON.stringify({type:'status',connected:true,agents:[],waiting:false})});
+        return {down,early,sent:relay.sent.filter(m=>m.id==='order-7').map(m=>m.ok)};});
+      assert.deepEqual(late,{down:false,early:false,sent:[true]});
+      assert.deepEqual(app.errors,[]);await app.context.close();console.log('PASS changes on one video run in order, and every one gets its own answer');
+    }
+    if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='late-answer')for(const end of ['granted','denied','dropped']){
+      // The browser asks whether it may read a file, or still opens a dropped one, while the person goes on to another video of the same length.
+      const app=await browserApp(size),{page}=app;await app.put('edit.wav',first);await app.put('other.wav',other);
+      await page.evaluate(entry=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const store=open.result.transaction('kv','readwrite').objectStore('kv'),read=store.get('state');read.onsuccess=()=>{read.result.videos.push({...entry,id:'other',title:'Other video',fileName:'other.wav'});store.put(read.result,'state').onsuccess=()=>{open.result.close();done();};};};}),entry);
+      await page.reload();await page.waitForFunction(()=>document.querySelector('#videoSelect').options.length===2);
+      const select=async id=>{await page.locator('#videoSelect').evaluate((n,id)=>{n.value=id;n.onchange({target:n});},id);await page.waitForFunction(title=>document.querySelector('#videoTitle').textContent===title,id==='demo'?'Synthetic demo':'Other video');};
+      const src=()=>page.locator('#video').getAttribute('src'),plays=()=>page.waitForFunction(()=>{const v=document.querySelector('#video');return !!v.getAttribute('src')&&Math.round(v.duration)===8;});
+      await select('other');await page.evaluate(()=>{window.pick='other.wav';});await page.locator('#gateBtn').click();await plays();
+      if(end!=='dropped'){
+        await select('demo');await page.evaluate(()=>{window.pick='edit.wav';});await page.locator('#gateBtn').click();await plays();
+        // Too large for a private copy, so its file has to be read from the computer again.
+        await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').delete('media:demo');tx.oncomplete=()=>{open.result.close();done();};};}));
+        await app.locked();
+      }
+      await select('demo');await page.locator('#gate').waitFor();
+      await page.evaluate(()=>{window.answer=null;FileSystemFileHandle.prototype.requestPermission=()=>new Promise(done=>{window.answer=done;});});
+      if(end==='dropped')await page.evaluate(async()=>{
+        const handle=await (await navigator.storage.getDirectory()).getFileHandle('edit.wav'),file=await handle.getFile(),drop=new Event('drop',{cancelable:true});
+        drop.dataTransfer={items:[{kind:'file',getAsFileSystemHandle:()=>new Promise(done=>{window.answer=()=>done(handle);}),getAsFile:()=>file}]};document.dispatchEvent(drop);});
+      else await page.locator('#gateBtn').click();
+      await page.waitForFunction(()=>!!window.answer);
+      await select('other');await plays();const playing=await src();await page.waitForFunction(()=>!document.querySelector('#toast.show'));
+      await page.evaluate(end=>window.answer(end),end);
+      await page.waitForTimeout(700); // Give a wrongly accepted answer time to reach the screen.
+      assert.equal(await src(),playing,`the other video plays on (${end})`);assert.equal(await page.locator('#gate').isVisible(),false);assert.equal(await page.locator('#toast.show').count(),0);
+      assert.equal(await page.locator('dialog[open]').count(),0);
+      await select('demo');
+      if(end==='denied'){await page.locator('#gate').waitFor();assert.match(await page.locator('#gateTitle').innerText(),/Open the video again/);}
+      else{await plays();assert.notEqual(await src(),playing);} // The answer still counts for the video it was for.
+      assert.deepEqual(app.errors,[]);await app.context.close();console.log(`PASS a late answer about a file (${end}) leaves the video on screen alone`);
+    }
     if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='permission'){
       const app=await begin(),{page}=app;await app.locked();await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
       await page.locator('#gateBtn').click();await length(page,8);let state=await app.state();assert.equal(state.videos[0].announced,undefined,'granting permission does not choose another file');assert.equal(state.videos[0].fileUnsure,undefined);

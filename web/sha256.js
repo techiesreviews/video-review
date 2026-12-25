@@ -19,11 +19,18 @@ function blocks(h,bytes){
   }
 }
 
+/** One read of a file, given up after a minute without an answer (a drive that went away), so nothing waits for it for
+ *  ever. The error is marked stuck; whatever the read still brings after that is not used. */
+export function readInTime(read){
+  let timer;const late=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('The video file could not be read: no answer for a minute. Check the drive it is on, then try again.'),{stuck:true})),60_000);});
+  return Promise.race([read,late]).finally(()=>clearTimeout(timer));
+}
+
 /** The SHA-256 of a file (a Blob) as 64 hex digits. stretch is how many bytes are read at a time, a multiple of 64. */
 export async function fileSha256(file,stretch=8<<20){
   const h=START.slice(),whole=file.size-file.size%64;
-  for(let at=0;at<whole;at+=stretch)blocks(h,new Uint8Array(await file.slice(at,Math.min(whole,at+stretch)).arrayBuffer()));
-  const rest=new Uint8Array(await file.slice(whole).arrayBuffer()),end=new Uint8Array(rest.length<56?64:128),view=new DataView(end.buffer);
+  for(let at=0;at<whole;at+=stretch)blocks(h,new Uint8Array(await readInTime(file.slice(at,Math.min(whole,at+stretch)).arrayBuffer())));
+  const rest=new Uint8Array(await readInTime(file.slice(whole).arrayBuffer())),end=new Uint8Array(rest.length<56?64:128),view=new DataView(end.buffer);
   end.set(rest);end[rest.length]=0x80;view.setBigUint64(end.length-8,BigInt(file.size)*8n);blocks(h,end);
   return [...h].map(n=>(n>>>0).toString(16).padStart(8,'0')).join('');
 }

@@ -45,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
         if route=='/api/library/search':return self.send_json(store.search_library(DATA,parse_qs(urlsplit(self.path).query).get('q',[''])[0]))
         if route=='/api/library/removed':return self.send_json([{k:v for k,v in item.items() if k!='path'} for item in store.newest_videos(store.read(DATA/'library-archive.json',[]))])
         if route.startswith('/api/transcript/'):
-            try:return self.send_json(store.get_transcript(DATA,route[len('/api/transcript/'):]))
+            try:return self.send_json(store.page_transcript(DATA,route[len('/api/transcript/'):]))
             except ValueError as error:return self.send_json({'error':str(error)},404)
         if route.startswith('/api/loudness/'):return self.send_loudness(route[len('/api/loudness/'):])
         if route=='/api/view-request':return self.send_json(store.read(DATA/'view-request.json',{}))
@@ -114,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             if cmd.get('action') in ['add','update','reply']:cmd['author']=store.RULES['pageAuthor']
             data,_=store.apply(DATA,cmd)
             self.send_json({'comments':data['comments']})
+        except store.TextChanged as e:self.send_json({'error':str(e),'now':e.now},409)
         except (ValueError,KeyError,TypeError,json.JSONDecodeError) as e:self.send_json({'error':str(e)},400)
         except OSError as e:self.send_json({'error':f'The change could not be saved: {e}'},500)
 

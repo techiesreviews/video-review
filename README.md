@@ -47,7 +47,7 @@ derived word document. It never starts a transcription. `set_transcript` lets an
 timings through MCP; `get_transcript` reads them back. Browser backups include transcripts and removed
 review entries. Removing a video only archives its review entry; the recording is not deleted.
 
-The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments, answers and label changes), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `set_comment_labels`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name; the old file is renamed and stays in the Versions list) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
+The agent's tools: `list_videos`, `list_comments`, `get_comment`, `wait_for_comments` (watch for new comments, answers and label changes), `get_change` (how a change ended that your tab needed longer for), `reply_to_comment`, `resolve_comment`, `reopen_comment`, `add_comment`, `set_comment_labels`, `register_video` (announce a different video; you are asked to open the file. Renders of review fixes replace the reviewed file under the same name; the old file is renamed and stays in the Versions list) and `open_video` (switch your tab to a version, at a time or on a comment). When the agent replaces the open video's file, your tab loads the new render at the same moment, without a page refresh. `list_videos` also tells the agent which version you have open and where your playhead is.
 
 [Try the test site](https://preview-video.techies.tools/) or read [how preview, release and rollback work](docs/preview.md).
 
@@ -171,7 +171,7 @@ The agent gets these tools:
 | `add_comment` | Flag a moment or range for you to check, with optional `labels`. |
 | `set_comment_labels` | Replace a comment’s `labels` by `commentId`. Send an empty list to clear them. |
 | `register_video` | Add a different video under a new id so you can review it. A render of review fixes replaces the reviewed file instead and becomes the next version of that video. |
-| `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`, and `previousPath` if it moved the old file to another folder. |
+| `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds; while you are typing, the page asks you first). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`, and `previousPath` if it moved the old file to another folder. |
 
 Writes from the browser and the MCP server go through a shared lock, so neither overwrites the other. After updating Video Review, restart the AI editor (or its MCP server) as well as the app: an MCP server still running the older code uses the older lock files and would not wait for the app.
 

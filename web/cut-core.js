@@ -25,6 +25,28 @@ export function normalizeDraftEdits(edits=[],durationMs=Infinity){
   };
   return list(edits,0);
 }
+/** Applies one save to the newest cuts: was is the list the save started from, mine the list it sends, now the list saved
+ *  now. What changed elsewhere since stays. Null when both changed the same stretch, or when together nothing would be
+ *  left to play. review_store.py merge_cuts does the same; tests/fixtures/cut-merge-cases.json holds both to it. */
+export function mergeCuts(was,mine,now,durationMs,fps){
+  const [before,here,there]=[was,mine,now].map(list=>new Map(list.map(e=>[e.id,e])));
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const changed=list=>new Set([...before.keys(),...list.keys()].filter(id=>!same(before.get(id),list.get(id))));
+  const agreed=id=>same(here.get(id),there.get(id)),ours=changed(here),theirs=changed(there);
+  const spans=(list,id)=>[before.get(id),list.get(id)].filter(Boolean);
+  const touch=(a,b)=>spans(here,a).some(x=>spans(there,b).some(y=>x.startMs<y.endMs&&y.startMs<x.endMs));
+  if([...ours].some(a=>[...theirs].some(b=>!(agreed(a)&&agreed(b))&&touch(a,b))))return null;
+  const merged=now.filter(e=>!ours.has(e.id)||here.has(e.id)).map(e=>ours.has(e.id)?here.get(e.id):e);
+  mine.forEach((cut,i)=>{
+    if(!ours.has(cut.id)||there.has(cut.id))return;
+    // A new cut comes last, so Undo takes it back first. One put back, or split off, stands behind the one before it.
+    const last=!mine.slice(i+1).some(e=>before.has(e.id)),previous=mine[i-1];
+    if(last&&!ours.has(previous?.id))merged.push(cut);
+    else merged.splice(merged.findIndex(e=>e.id===previous?.id)+1,0,cut);
+  });
+  const empty=list=>previewDuration(durationMs,list)<1000/fps;
+  return empty(merged)&&!empty(mine)?null:merged;
+}
 export function removedRanges(edits=[]){
   const result=[];for(const edit of [...edits].sort((a,b)=>a.startMs-b.startMs)){const last=result.at(-1);if(last&&edit.startMs<=last[1])last[1]=Math.max(last[1],edit.endMs);else result.push([edit.startMs,edit.endMs]);}return result;
 }

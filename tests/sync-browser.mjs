@@ -166,15 +166,16 @@ try{
       await page.waitForFunction(()=>!document.querySelector('#reviewSyncState').textContent);
       console.log(`PASS ${width} ${colorScheme} ${endpoint} ${trigger}: stale, retained notes, recovered reply`);
     }
-    // A refresh leaves a real inline edit and composer draft intact, then draws deferred replies after Cancel.
+    // A refresh leaves a real inline edit and composer draft intact, and draws a new reply around them.
     newNote=false;await visibility();await page.waitForFunction(()=>!document.querySelector('#comments').textContent.includes('Fresh agent reply'));
     await page.locator('[data-id="note"]').getByRole('button',{name:'Edit',exact:true}).click();
     await page.locator('.edit-box').fill('Unsaved inline edit');await page.locator('#noteText').fill('Unsaved composer draft');
     failed='/api/comments';await visibility();await page.getByText('Review updates stale',{exact:true}).waitFor();
     failed=null;newNote=true;await visibility();await page.waitForFunction(()=>!document.querySelector('#reviewSyncState').textContent);
     assert.equal(await page.locator('.edit-box').inputValue(),'Unsaved inline edit');assert.equal(await page.locator('#noteText').inputValue(),'Unsaved composer draft');
-    await page.getByRole('button',{name:'Cancel',exact:true}).click();await visibility();await page.getByText('Fresh agent reply',{exact:true}).waitFor();
-    // Cancel shows the new reply at once, so the last refresh can still be on its way: let it end before the page goes.
+    await page.getByText('Fresh agent reply',{exact:true}).waitFor();assert.equal(await page.locator('.edit-box').inputValue(),'Unsaved inline edit');
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    // The last refresh can still be on its way: let it end before the page goes.
     assert.deepEqual(errors,[]);await page.unrouteAll({behavior:'wait'});await context.close();
   }
   console.log(`RESULT: ok sync-browser ${before?'before screenshots':process.env.SYNC_REVIEW?'four '+process.env.SYNC_REVIEW+' regression cases':'24 endpoint failure/recovery cases; 32 save/library/held-poll/slow-view regressions; view and agent recovery; playback, note saving and drafts retained in four layouts'}`);

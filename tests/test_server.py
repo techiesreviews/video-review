@@ -63,12 +63,13 @@ class ReviewServerTests:
         headers={'Content-Type':'application/json','Origin':self.origin}
         words=[{'id':'W1','text':'Finish','startMs':100,'endMs':500}]
         with self.request('/api/transcript/example-v1',{'words':words,'revision':'r1'},headers):pass
+        with self.request('/api/transcript/example-v1') as response:version=json.load(response)['onVersion'] # The page sends it back with its cuts.
         cut={'id':'c','startMs':100,'endMs':500,'wordIds':['W1'],'quote':'Finish'}
-        with self.request('/api/transcript/example-v1',{'words':words,'revision':'r1','draftEdits':[cut],'editsOnly':True},headers) as response:
+        with self.request('/api/transcript/example-v1',{'words':words,'revision':'r1','onVersion':version,'draftEdits':[cut],'editsOnly':True},headers) as response:
             assert json.load(response)['draftEdits'][0]['id']=='c'
         newer=[{'id':'W1','text':'Finish','startMs':120,'endMs':500}]
         with self.request('/api/transcript/example-v1',{'words':newer,'revision':'r1'},headers):pass
-        try:self.request('/api/transcript/example-v1',{'words':words,'revision':'r1','draftEdits':[cut],'editsOnly':True},headers)
+        try:self.request('/api/transcript/example-v1',{'words':words,'revision':'r1','onVersion':version,'draftEdits':[cut],'editsOnly':True},headers)
         except HTTPError as error:assert error.code==400 and 'transcript changed' in json.load(error)['error']
         else:raise AssertionError('An edits-only save wrote old words over new ones')
         with self.request('/api/transcript/example-v1') as response:assert json.load(response)['words'][0]['startMs']==120
@@ -142,6 +143,17 @@ class ReviewServerTests:
         with self.request('/api/comments',{'action':'reply','id':saved['id'],'text':'Keep the breath','author':'ai'},headers) as r:
             replies=json.load(r)['comments'][-1]['replies']
         assert [(x['author'],x['text']) for x in replies]==[('you','Keep the breath')]
+
+    def test_an_edit_of_text_that_changed_elsewhere_answers_with_the_text_saved_now(self):
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        with self.request('/api/comments',{'action':'add','videoId':'example-v1','startMs':3000,'endMs':None,'text':'Old'},headers) as r:
+            saved=json.load(r)['comments'][-1]
+        edit={'action':'update','id':saved['id'],'text':'Theirs','textWas':'Old'}
+        with self.request('/api/comments',edit,headers) as r:assert json.load(r)['comments'][-1]['text']=='Theirs'
+        try:self.request('/api/comments',{**edit,'text':'Mine'},headers);raise AssertionError('the older edit was saved')
+        except HTTPError as error:
+            assert error.code==409 and json.load(error)=={'error':'This comment changed while you were editing it.','now':'Theirs'}
+        assert server.store.comments(self.data)[-1]['text']=='Theirs'
 
     def test_label_changes_in_the_browser_are_always_from_the_reviewer(self):
         headers={'Content-Type':'application/json','Origin':self.origin}

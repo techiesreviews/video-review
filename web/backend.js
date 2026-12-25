@@ -4,10 +4,10 @@
 //             While an agent is connected, one tab relays comments and the agent's changes through the Worker.
 import { applyChange, checkVideo, checkLabels, describe, parseTime, timecode, RULES } from './review-core.js';
 import { announceRender, applyRender, lengthMargin, newestVideos, versionNumber, versionsOf } from './versions.js';
-import { normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
+import { landedCuts, normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
 import { commentLanded, NOT_LOADED_TEXT, NOT_SAVED_TEXT, retryError, UNSURE_TEXT } from './save-answer.js';
 import { envelopeFromBytes } from './cut-boundary.js';
-import { fileSha256 } from './sha256.js';
+import { fileSha256, readInTime } from './sha256.js';
 import {createFileIdentityCache} from './file-identity.js';
 import {createHelperClient, DEFAULT_HELPER_URL, SIX_DIRS} from './suite/video-folder.js';
 
@@ -61,7 +61,7 @@ async function api(route,body,signal){
     // No answer, or one the app did not write. A change may have been saved all the same.
     throw body?retryError(UNSURE_TEXT,{unsure:true,cause:error}):retryError(NOT_LOADED_TEXT,{cause:error});
   }
-  if(!r.ok)throw Error(result?.error||'Could not save.');
+  if(!r.ok)throw Object.assign(Error(result?.error||'Could not save.'),typeof result?.now==='string'?{now:result.now}:{});
   return result;
 }
 /** Sends a change. When its answer is lost, the same route is read again: landed(now) says whether the change is there
@@ -129,8 +129,8 @@ function localBackend(events){
     async removeVideo(id){return api('/api/library',{action:'remove',videoId:id});},
     async restoreVideo(id){return api('/api/library',{action:'restore',videoId:id});},
     async addPath(path,title){const video=await api('/api/library',{action:'add',path,title});videos=await api('/api/videos');return video;},
-    /** Changes when a video's transcript is replaced, not when only its preview cuts are saved. */
-    wordsVersion:v=>videos.find(x=>x.id===v.id)?.wordsVersion??null,
+    /** Changes when a video's words, preview cuts or version change, also from another tab or an agent. */
+    wordsVersion(v){const now=videos.find(x=>x.id===v.id);return now?.wordsVersion?`${versionNumber(videos,now)} ${now.wordsVersion}`:null;},
     async transcript(v){return api('/api/transcript/'+encodeURIComponent(v.id));},
     // How loud the video is every 5 ms, measured once on this computer (loudness.py), for cutting words at real pauses.
     // Null when it cannot be measured (no ffmpeg, no sound): cuts then use the waveform's decode or the word times.
@@ -139,17 +139,20 @@ function localBackend(events){
       try{const r=await fetch(`/api/loudness/${encodeURIComponent(v.id)}?v=${encodeURIComponent(current.fileVersion||'')}`,{cache:'no-store'});return r.ok?envelopeFromBytes(new Uint8Array(await r.arrayBuffer())):null;}
       catch{return null;}
     },
-    // editsOnly: only the preview cuts changed; the server refuses it when the saved words are no longer these.
+    // editsOnly: only the preview cuts changed; the server refuses it when the saved words are no longer these, and
+    // applies it to the newest cuts (draftEditsWas is the list the save started from, onVersion the version).
     // It stays the last key: a private tunnel can let only such saves through by how the body ends (TOOLS-629).
     async saveTranscript(v,data,{editsOnly=false}={}){
-      const route='/api/transcript/'+encodeURIComponent(v.id),sent=normalizeTranscript(data,v.durationMs,v.fps);
+      const route='/api/transcript/'+encodeURIComponent(v.id),{draftEdits,...words}=normalizeTranscript(data,v.durationMs,v.fps);
+      // Words that come without cuts leave the saved ones alone.
+      const sent={...words,...(data.draftEdits==null?{}:{draftEdits}),...(data.draftEditsWas==null?{}:{draftEditsWas:data.draftEditsWas}),...(data.onVersion==null?{}:{onVersion:data.onVersion})};
       if(!editsOnly)return api(route,sent);
       return change(route,{...sent,editsOnly:true},saved=>{
         let now=null;
         // Saved words that do not fit this video's length belong to another render.
         try{now=saved&&normalizeTranscript(saved,v.durationMs,v.fps);}catch(cause){throw Error(RULES.messages.transcriptChanged,{cause});}
         if(!now||!sameWords(now,sent))throw Error(RULES.messages.transcriptChanged);
-        return JSON.stringify(now.draftEdits||[])===JSON.stringify(sent.draftEdits||[]);
+        return landedCuts(data,now,v);
       });
     },
   };
@@ -176,7 +179,7 @@ async function changeReview(edit){
 
 async function sha256(data){const bytes=typeof data==='string'?new TextEncoder().encode(data):data;return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');}
 /** sha256 over "<size>:" + the first and last MiB: identifies a file without reading all of it. */
-export async function sampledFingerprint(file){const MiB=1<<20,head=await file.slice(0,MiB).arrayBuffer(),tail=file.size>MiB?await file.slice(Math.max(MiB,file.size-MiB)).arrayBuffer():new ArrayBuffer(0);return 'sample-sha256:'+await sha256(await new Blob([`${file.size}:`,head,tail]).arrayBuffer());}
+export async function sampledFingerprint(file){const MiB=1<<20,head=await readInTime(file.slice(0,MiB).arrayBuffer()),tail=file.size>MiB?await readInTime(file.slice(Math.max(MiB,file.size-MiB)).arrayBuffer()):new ArrayBuffer(0);return 'sample-sha256:'+await sha256(await new Blob([`${file.size}:`,head,tail]).arrayBuffer());}
 function randomKey(){const bytes=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 
 const mediaKey=video=>video.mediaRevision||'duration:'+video.durationMs;
@@ -242,7 +245,7 @@ async function browserBackend(events){
 
   function current(id){const v=state.videos.find(x=>x.id===id);if(!v)throw Error(RULES.messages.unknownVideo);return v;}
   const videoStamp=(v,videos)=>JSON.stringify([v.id,v.versionOf,versionNumber(videos,v),v.durationMs,v.fps,v.keepRanges,v.fingerprint,v.fileSize,v.fileUnsure,v.mediaRevision,v.sha256,v.announced,v.incoming,v.outgoing,v.registrationUpdated]);
-  const changedWhileOpening=()=>Error('The video changed while its file was being checked. Choose the updated file again.');
+  const changedWhileOpening=()=>Object.assign(Error('The video changed while its file was being checked. Choose the updated file again.'),{changedMeanwhile:true});
   /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
   async function isFileOf(video,file,fingerprint){
     // The hash a video was registered with is its first version's.
@@ -315,7 +318,7 @@ async function browserBackend(events){
         if(match===true&&longer)return {newFile:true};
         return {newFile:match===null?null:!match,fingerprint,fileSize:file.size};
       }
-    }catch{} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now.
+    }catch(error){if(error.stuck)throw error;} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now. A read that never ended fails the change, so the agent hears it.
     // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
     const only=versionsOf(state.videos,v.id).length===1;
     if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
@@ -351,8 +354,24 @@ async function browserBackend(events){
     return {result,settle,previousKey};
   }
 
-  // Applies a change the agent queued, exactly once even if it is delivered twice.
-  async function applyAgentOp(op){
+  // Changes on one video (all its versions) run one after another, in the order they came: words sent right after a render
+  // must find that render in place. A line holds its last change, which ends with the render in it that did not open, if any.
+  const lines=new Map(),answers=new Map();
+  function runAgentOp(op){
+    if(answers.has(op.id))return answers.get(op.id); // Delivered twice, e.g. after a reconnection.
+    const {action,videoId,id,render,video}=op.cmd,about=videoId??video?.id??state.comments.find(c=>c.id===id)?.videoId,line=state.videos.find(v=>v.id===about)?.versionOf??about;
+    const before=lines.get(line),answer=(async()=>{
+      const failed=await before;
+      return action==='set-transcript'&&failed?.videoId===videoId?{ok:false,error:`Not attached: the render before it did not open (${failed.error}) Call open_video again, then send these words again.`}:applyAgentOp(op);
+    })();
+    const last=answer.then(async result=>action==='open-video'&&Object.keys(render||{}).length?(result.ok?null:{videoId,error:result.error}):await before);
+    lines.set(line,last);last.then(()=>{if(lines.get(line)===last)lines.delete(line);});
+    answers.set(op.id,answer);if(answers.size>20)answers.delete(answers.keys().next().value);
+    return answer;
+  }
+  /** Applies a change the agent queued, exactly once even if it is delivered twice. When the video changes while its file
+   * is read, because the reviewer chose a file or another tab saved, the file is read again against the newer video. */
+  async function applyAgentOp(op,tries=3){
     try{
       const {action,videoId}=op.cmd;let again=false,effect,read;
       if(action==='set-transcript'||action==='open-video'&&Object.keys(op.cmd.render||{}).length){const v=structuredClone(current(videoId)),expected=videoStamp(v,state.videos);read={...await readChange(v,op.cmd),expected};}
@@ -368,13 +387,13 @@ async function browserBackend(events){
       });
       if(again)return {ok:true,result};
       if(effect?.settle)await settleVersion(videoId,effect.previousKey);
-      if(action==='open-video'){await events.onOpenVideo?.(op.cmd);const v=current(videoId),fileOpen=fileIsOpen(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
+      if(action==='open-video'){const outcome=await events.onOpenVideo?.(op.cmd),waiting=outcome==='waiting',moved=outcome==='moved',v=current(videoId),fileOpen=fileIsOpen(v);result={opened:waiting||moved?null:v.label,...(waiting?{waiting:v.label}:{}),at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:moved?'Not shown: the reviewer opened another video, or a newer request came. list_videos says which one is open.':waiting?'Not shown yet: the reviewer has something typed or chosen that is not saved. They see your request and choose when to open it.':fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
       events.onExternalChange?.('agent',op.cmd);return {ok:true,result};
-    }catch(e){return {ok:false,error:e.message};}
+    }catch(e){return e.changedMeanwhile&&tries>1?applyAgentOp(op,tries-1):{ok:false,error:e.message};}
   }
 
   // The relay: one tab per browser talks to this session's Durable Object over a WebSocket.
-  const relay={ws:null,owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,retry:1000,retryTimer:null,
+  const relay={ws:null,known:null,unsent:[],owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,retry:1000,retryTimer:null,
     async start(){
       const getKey=async()=>{let key=await idbGet('session-key');if(!key){key=randomKey();await idbSet('session-key',key);}return key;};
       this.key=navigator.locks?await navigator.locks.request('video-review-session-key',getKey):await getKey();
@@ -390,9 +409,11 @@ async function browserBackend(events){
       const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/tab/${this.hash}`);this.ws=ws;
       ws.onopen=()=>{this.retry=1000;ws.send(JSON.stringify({type:'hello',key:this.key}));};
       ws.onmessage=async e=>{const msg=JSON.parse(e.data);
-        if(msg.type==='status'){this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});if(msg.connected)this.share(true);}
+        if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});if(msg.connected)this.share(true);}
         else if(msg.type==='token'){this.pendingToken?.(msg.token);this.pendingToken=null;}
-        else if(msg.type==='op'){const result=await applyAgentOp(msg.op);ws.send(JSON.stringify({type:'op-result',id:msg.op.id,...result}));this.share(true);}};
+        else if(msg.type==='op'){if(this.ws===ws)this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
+          // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
+          if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
       ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.status={...this.status,reconnecting:true};events.onAgentStatus?.(this.status);channel.postMessage({type:'relay-status',status:this.status});this.retryTimer=setTimeout(()=>this.open(),this.retry);this.retry=Math.min(this.retry*2,30000);};
     },
     share(now){if(!this.status.connected||this.ws?.readyState!==1)return;clearTimeout(this.timer);const send=()=>this.ws?.readyState===1&&this.ws.send(JSON.stringify({type:'context',state:contextState()}));now?send():this.timer=setTimeout(send,150);},
@@ -425,9 +446,14 @@ async function browserBackend(events){
     videos:()=>state.videos, comments:()=>state.comments,
     async apply(cmd){await change(saved=>applyChange(saved,{...cmd,author:RULES.pageAuthor}));return state.comments;},
     async refresh(){return state.comments;},
-    async transcript(v){return state.transcripts?.[v.id]??null;},
-    wordsVersion(v){const {draftEdits,...words}=state.transcripts?.[v.id]??{};return words.words?JSON.stringify(words):null;},
-    async saveTranscript(v,data,{editsOnly=false}={}){return change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));},
+    /** With the version it is of (onVersion), as the local app gives it: cuts saved on it say which render they were made on. */
+    async transcript(v){const saved=state.transcripts?.[v.id];return saved?{...saved,onVersion:versionNumber(state.videos,v)}:null;},
+    wordsVersion(v){const saved=state.transcripts?.[v.id];return saved?.words?JSON.stringify([versionNumber(state.videos,v),saved]):null;},
+    async saveTranscript(v,data,{editsOnly=false}={}){
+      try{return await change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));}
+      // Another tab may have saved what this one has not heard of, and the panel shows the newest after a refusal.
+      catch(error){take(await idbGet('state').catch(()=>null)||state);throw error;} // A second read that fails is safe to drop: what this tab has stays, and the save's own error is shown.
+    },
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
     async media({id}){
@@ -436,7 +462,7 @@ async function browserBackend(events){
       const handle=await idbGet('handle:'+v.id);
       const cached=await idbGet('media:'+v.id),old=files.get(v.id),key=mediaKey(v);let staleHandle=false;
       if(handle){try{if(await handle.queryPermission({mode:'read'})==='granted'){
-        const file=await handle.getFile(),previous=old?.file||cached?.file;
+        const file=await readInTime(handle.getFile()),previous=old?.file||cached?.file;
         const same=previous&&file.size===previous.size&&file.lastModified===previous.lastModified;
         if((!old||old.key===key)&&(!cached||cached.key===key)||!same){
           if(same&&old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};

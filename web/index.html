@@ -21,6 +21,7 @@
       <div id="moreMenu" class="menu" hidden><button id="otherFile" type="button" data-browser hidden>Choose another file…</button><button id="exportBtn" type="button">Export comments for this version</button><button id="restartDemo" type="button" data-demo hidden>Start the demo again</button><a id="openDemo" href="?demo">Try the demo</a><button id="backupBtn" type="button" data-browser>Download backup of all reviews</button><button id="importBtn" type="button" data-browser>Import backup…</button><button id="removeVideo" type="button" class="danger" data-browser>Remove this video from the list</button></div></div>
   </div>
 </header>
+<div id="agentWants" class="agent-wants" role="status" hidden><span id="agentWantsText"></span><button id="agentWantsNo" type="button" class="link">Not now</button><button id="agentWantsOpen" type="button" class="primary small">Open</button></div>
 <main id="dock">
   <section class="panel dark" data-panel="video"><div class="panel-body">
       <div class="screen"><video id="video" preload="metadata" playsinline></video><div id="loading" class="loading">Loading your video…</div><div id="gate" class="gate" hidden><div class="gate-text"><strong id="gateTitle"></strong><p id="gateText"></p></div><div class="gate-actions"><button id="gateBtn" class="primary" type="button"></button><a id="gateDemo" class="ghost" href="?demo" hidden>Try the demo</a></div></div><button id="bigPlay" class="big-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
@@ -80,7 +81,7 @@
   </div></section>
   <section class="panel" data-panel="comments"><div class="panel-body">
   <aside class="sidebar" id="sidePanel" aria-label="Comments">
-    <form id="composer" class="composer" autocomplete="off">
+    <form id="composer" class="composer" autocomplete="off" inert>
       <textarea id="noteText" rows="1" placeholder="Leave a comment…" aria-label="Comment"></textarea>
       <div id="draftLabels" class="label-options" role="group" aria-label="Labels"></div>
       <div class="composer-tools">

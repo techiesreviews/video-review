@@ -78,6 +78,8 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 - **marker** — a comment on the timeline. L means Lex and AI means the agent. An … marker groups nearby comments; open it to choose one. `code:` `pins`.
 - **Labels** — Edit, Graphics, Important, Music and SFX. Choose several while writing or change them on a comment. **All labels** filters the list. `code:` `labels`, `set_comment_labels`.
 - **Send** — save the comment at the moment or range shown on the time chip. Open the chip to change the time or choose **Ask agent**.
+- **The AI wants to open …** — the line above the panels when an agent asks to open a video while words are not saved yet. **Open** goes there and keeps the words with their version; **Not now** stays. *Not:* notification, alert. `code:` `wanted`, `#agentWants`.
+- **Saved now / Your words** — the two texts of a comment that changed elsewhere while it was edited. **Save your words** or **Keep the saved text** decides. *Not:* conflict, merge, theirs, mine (on screen). `code:` `clash`, `textWas`.
 - **Resolved / Open** — the two filters of the comment list. A comment is resolved when it is fixed; it can be reopened. *Not:* Done, Closed, Archived. `code:` `resolve_comment`, `reopen_comment`.
 - **Ask agent** / **For agent** — a comment written as a change request for the agent; the list marks it **For agent**. *Not:* prompt, task, ticket. `code:` `agentRequest` (type `change`, `instruction`, `quote`).
 - **agent** — the person's own AI, connected over MCP ("Connect agent"). The app never calls an AI itself. *Not:* assistant, bot, copilot. `code:` agent, `mcp_server.py`.

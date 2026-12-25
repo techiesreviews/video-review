@@ -27,6 +27,10 @@ header .ghost:disabled{opacity:.45}header .icon-only{width:28px;padding:0}header
 .primary.small{height:30px;padding:0 13px;font-size:13px}
 .link{color:var(--muted);font-size:13px;font-weight:500}.link:hover{color:var(--text)}
 
+/* The agent asks to open something while words are not saved yet (openFromAgent in app.js). */
+.agent-wants{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:7px 12px;background:var(--accent-soft);border-bottom:1px solid var(--seam);font-size:13px;font-weight:500}
+.agent-wants span{flex:1 1 12rem;min-inline-size:0;overflow-wrap:anywhere}
+@media(pointer:coarse){.agent-wants button{min-block-size:44px;min-inline-size:44px}.clash~.edit-row button{min-block-size:44px}}
 /* Panels (web/panels.js): four flush panels that fill the space under the top bar. The script gives each one its place;
    its body takes the final size at once (--w and --h), so the words do not wrap again on every frame while it moves.
    Nothing here may hold a position:fixed child in place (transform, contain, container-type): the edit bar and the
@@ -171,7 +175,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .range-editor input{display:block;width:100%;margin-top:4px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;font:12px var(--mono);background:var(--canvas)}
 .range-editor label{min-inline-size:0}
 .range-editor #askAgentNote{grid-column:1/-1;justify-self:end}
-#error{margin:8px 2px 0;color:#d03b3b;font-size:12px}#error:empty{display:none}
+#error,.edit-error{margin:8px 2px 0;color:var(--live);font-size:12px}:is(#error,.edit-error):empty{display:none}
 .list-head{display:flex;flex:none;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 12px 8px 16px;margin:0 0 0;border-bottom:1px solid var(--line)}
 .list-head h2{margin:0;font-size:13px;font-weight:600}
 .filters{display:flex;flex-wrap:wrap;gap:2px;background:var(--canvas);border-radius:9px;padding:3px}
@@ -195,8 +199,12 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .reply{display:flex;gap:9px;margin-top:10px;padding-left:12px;border-left:2px solid var(--line)}
 .reply b{font-size:13px;font-weight:600}.reply p{margin:1px 0 0;font-size:13px;color:#3d3d48;white-space:pre-wrap;overflow-wrap:anywhere}
 .reply .avatar{width:22px;height:22px}
-.edit-box{width:100%;margin-top:6px;border:2px solid var(--accent);border-radius:10px;padding:8px 10px;resize:vertical;outline:0;line-height:1.45}
+.edit-box{width:100%;margin-top:6px;border:2px solid var(--line);border-radius:10px;padding:8px 10px;resize:vertical;outline-offset:-2px;line-height:1.45;background:var(--surface)}
 .edit-row{display:flex;justify-content:flex-end;align-items:center;gap:14px;margin-top:8px}
+/* A comment that changed elsewhere during an edit: the saved text above the person's own words. */
+.clash b{display:block;margin-block:10px 2px;font-size:12px;font-weight:600;color:var(--muted)}
+.clash .saved-now{max-block-size:12em;overflow:auto;margin:0;padding:8px 10px;border-radius:10px;background:var(--canvas);white-space:pre-wrap;overflow-wrap:anywhere}
+.clash~.edit-row{flex-wrap:wrap}
 .empty{text-align:center;padding:48px 24px;color:var(--muted)}
 .empty-art{position:relative;width:170px;height:118px;margin:0 auto 22px}
 .empty-art span{position:absolute;width:150px;height:62px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 2px 8px rgba(20,20,40,.05)}
