@@ -185,10 +185,13 @@ try{
       await page.waitForFunction(()=>!document.querySelector('.panel[data-on][data-panel=timeline]'));
       await page.reload();await ready();assert.equal(await page.locator('.panel[data-on][data-panel=timeline]').count(),0,'The layout is kept in this tab.');
     }
+    // Words that are not saved come back after a reload. Starting again clears them, but not those typed in the real app before.
+    await show('comments');await page.locator('#noteText').fill('Half a thought');await page.reload();await ready();await show('comments');
+    assert.equal(await page.locator('#noteText').inputValue(),'Half a thought');await page.evaluate(()=>sessionStorage.setItem('techies-review-drafts','{}'));
     await page.locator('#moreBtn').click();await shot('more');
     for(const id of ['#backupBtn','#importBtn','#removeVideo','#openDemo'])assert.equal(await page.locator(id).isVisible(),false,`${id} has no use in the demo.`);
     await Promise.all([page.waitForEvent('load'),page.locator('#restartDemo').click()]);await ready();
-    await show('comments');assert.equal(await count(),String(open.length),'Started again.');
+    await show('comments');assert.equal(await count(),String(open.length),'Started again.');assert.equal(await page.locator('#noteText').inputValue(),'');assert.equal(await page.evaluate(()=>sessionStorage.getItem('techies-review-drafts')),'{}');
     if(!phone)assert.equal(await page.locator('.panel[data-on][data-panel=timeline]').count(),1);
 
     // Nothing of it reaches the real app: not its library, its settings, its server or an agent.

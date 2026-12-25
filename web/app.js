@@ -11,7 +11,7 @@ import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from '.
 import { createPanels } from './panels.js';
 import { spreadPins } from './pin-layout.js';
 import { demoBackend, inDemo, pageStorage } from './demo.js';
-import { BOXES, giveBack, newer, sending, typed } from './drafts.js';
+import { BOXES, giveBack, keptDrafts, newer, sending, typed } from './drafts.js';
 import './suite/suite-dropdown.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
@@ -148,12 +148,11 @@ let composer=newComposer();
 function pin(start,end){composer.timeChosen||=start!==null||pinnedStart!==null;pinnedStart=start;pinnedEnd=end;}
 /** Words, labels or a time for a comment that is not saved. */
 const composerHolds=()=>!!composer.sent||!!$('#noteText').value.trim()||!!chosenLabels(draftLabels).length||pinnedStart!==null;
+const inComposer=()=>({text:$('#noteText').value,labels:chosenLabels(draftLabels),start:pinnedStart,end:pinnedEnd,ranged:!$('#rangeEditor').hidden,leftAt:currentMs(),file:JSON.stringify(reviewStamp(active)),error:$('#error').textContent});
 function keepComposer(){
   if(!active)return;
-  const text=$('#noteText').value;
   if(!composerHolds()){composers.delete(active.id);return;}
-  composer.kept={text,labels:chosenLabels(draftLabels),start:pinnedStart,end:pinnedEnd,ranged:!$('#rangeEditor').hidden,leftAt:currentMs(),file:JSON.stringify(reviewStamp(active)),error:$('#error').textContent};
-  composers.set(active.id,composer);
+  composer.kept=inComposer();composers.set(active.id,composer);
 }
 function showComposer(){
   const own=composers.get(active.id);resetComposer();
@@ -183,16 +182,18 @@ function composerSaved(own,videoId){
   if(!timeChosen){pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;}
   autosize();renderStamp();
 }
+// lost.asked describes a comment, lost.replyId a reply. Both can be kept for a reload of the page.
+const isLost=({asked,replyId})=>asked?sameComment(asked):n=>!!n.replies?.some(r=>r.id===replyId);
 /** Words whose save may have landed, joined with newer ones by giveBack: when they did land, only the newer ones are sent. */
 async function withoutLanded(own,value){
   const {lost}=own;if(!lost||!value.startsWith(lost.value+'\n'))return value;
-  return (await backend.refresh()).some(lost.found)?value.slice(lost.value.length+1):value;
+  return (await backend.refresh()).some(isLost(lost))?value.slice(lost.value.length+1):value;
 }
 /** The comment is not saved: its words, and the moment they are about, stay for the next try. */
 function composerRefused(own,{message,unsure},videoId){
   const {sent,timeChosen,kept}=own,typedNow=own===composer?$('#noteText').value:kept.text;own.sent=null;
-  if(unsure&&giveBack(sent,typedNow)!==typedNow)own.lost={value:sent.value,found:sameComment({videoId,createdAt:own.tried.createdAt,text:sent.text})};
-  if(own!==composer){Object.assign(kept,{text:giveBack(sent,kept.text),error:message},timeChosen?{}:{start:sent.start,end:sent.end});showToastError(message);return;}
+  if(unsure&&giveBack(sent,typedNow)!==typedNow)own.lost={value:sent.value,asked:{videoId,createdAt:own.tried.createdAt,text:sent.text}};
+  if(own!==composer){Object.assign(kept,{text:giveBack(sent,kept.text),error:message},timeChosen?{}:{start:sent.start,end:sent.end});if(message)showToastError(message);return;}
   $('#noteText').value=giveBack(sent,$('#noteText').value);$('#composer').classList.add('open');
   if(!timeChosen&&sent.file===JSON.stringify(reviewStamp(active))){pinnedStart=sent.start;pinnedEnd=sent.end;}
   autosize();renderStamp();showError(message);
@@ -233,7 +234,7 @@ async function submit(e,askAgent=false){
 
 // Comments
 function showError(text){$('#error').textContent=text;}
-function setSaveState(text){$('#saveState').textContent=text;}
+function setSaveState(text){keepDraftsSoon();$('#saveState').textContent=text;}
 const SAVED={local:'Saved on this computer',browser:'Saved in this browser',demo:'Saved in this tab'},savedLabel=()=>SAVED[backend.mode];
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
@@ -361,7 +362,7 @@ function editorRefused(d,error,text){
   const {sent}=d;d.sent=null;d.save.disabled=false;setSaveState('Not saved');
   if(d.mode==='reply'){
     const back=giveBack(sent,d.box.value),{replyId}=d.tried;
-    if(error.unsure&&back!==d.box.value)d.lost={value:sent.value,found:n=>!!n.replies?.some(r=>r.id===replyId)};
+    if(error.unsure&&back!==d.box.value)d.lost={value:sent.value,replyId};
     d.box.value=back;
   }
   // The text that is there now may be this person's own, from a try whose answer was lost.
@@ -399,6 +400,44 @@ function placeStrayNotes(){for(const stray of [...strayNotes]){
   if(hasWords(editors.get(id)))continue;
   strayNotes.splice(strayNotes.indexOf(stray),1);const d=makeEditor(note,'edit');d.base=base??note.text;d.box.value=text;d.maybe=maybe;d.error.textContent=message;editors.set(id,d);
 }}
+// Loading the page again brings back what the boxes held (BOXES in drafts.js), for every video version. It is kept in this
+// tab only, a moment after each change and when the page goes away. The demo has a place of its own.
+const draftsKey=inDemo?'techies-review-demo-drafts':'techies-review-drafts';
+const draftStore=keptDrafts((()=>{try{return sessionStorage;}catch{return null;}})(),draftsKey); // Blocked storage: the words last as long as the page.
+let draftsBack=false,draftsTimer=null;
+function draftsNow(){
+  const open=active&&composerHolds()?[[active.id,composer,inComposer()]]:[];
+  return {
+    comments:[...[...composers].filter(([id])=>id!==active?.id),...open].map(([videoId,{sent,tried,timeChosen,lost,kept},now])=>({videoId,sent,tried,timeChosen,lost,kept:now??kept})),
+    editors:[...editors.values()].filter(hasWords).map(({mode,note,base,labelsWere,maybe,tried,lost,sent,box,options,error})=>({mode,note,base,labelsWere,maybe,tried,lost,sent,value:box?.value,labels:options&&chosenLabels(options),error:error.textContent})),
+    // An open note's words come back in its comment's own editor, like those of a note that closed.
+    notes:[...strayNotes,...transcriptPanel.unsavedNotes.filter(own=>!strayNotes.some(s=>s.own===own)).map(own=>({note:notes.find(n=>n.id===own.id),text:own.typed,base:own.was,maybe:own.flying??own.maybe,message:''}))]
+      .filter(({note})=>note).map(({note,text,base,maybe,message})=>({note,text,base,maybe,message})),
+    requests:transcriptPanel.requests(),
+  };
+}
+function keepDrafts(){clearTimeout(draftsTimer);draftsTimer=null;if(draftsBack)draftStore.save(draftsNow());}
+function keepDraftsSoon(){draftsTimer??=setTimeout(keepDrafts,250);}
+/** Puts them back before the first video shows. What was on its way counts as not saved, unless it is there now. */
+function bringDraftsBack({comments=[],editors:open=[],notes:closed=[],requests=[]}){
+  for(const {videoId,sent,tried,timeChosen,lost,kept} of comments){
+    const own={...newComposer(),sent,tried,timeChosen,lost,kept};composers.set(videoId,own);
+    if(sent)notes.some(sameComment({videoId,createdAt:tried.createdAt,text:sent.text}))?composerSaved(own,videoId):composerRefused(own,{message:'',unsure:true},videoId);
+  }
+  const latest=note=>notes.find(n=>n.id===note.id)??note;
+  for(const {mode,note,base,labelsWere,maybe,tried,lost,sent,value,labels,error} of open){
+    const n=latest(note),d=makeEditor(n,mode);Object.assign(d,{base,labelsWere,maybe:sent&&mode==='edit'?sent.value.trim():maybe,tried,lost});d.error.textContent=error;
+    if(mode==='labels'){for(const button of d.options.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));if(sameLabels(labels,n.labels??[]))continue;}
+    else if(mode==='edit'){d.box.value=value;if(n.text===d.maybe)d.base=n.text;if(value.trim()===n.text)continue;}
+    else if(sent&&isLost(tried)(n)){d.box.value=newer(sent,value);d.tried=d.lost=null;}
+    else{d.box.value=sent?giveBack(sent,value):value;if(sent&&d.box.value!==value)d.lost={value:sent.value,replyId:tried.replyId};}
+    if(hasWords(d))editors.set(n.id,d);
+  }
+  for(const {note,text,base,maybe,message} of closed){const n=latest(note);if(n.text!==text)strayNotes.push({own:{},note:n,text,base:n.text===maybe?maybe:base,maybe,message});}
+  transcriptPanel.bringBack(requests,asked=>notes.some(sameComment(asked)));
+}
+for(const name of ['input','click','keyup'])document.addEventListener(name,keepDraftsSoon);
+addEventListener('pagehide',keepDrafts);document.addEventListener('visibilitychange',()=>{if(document.hidden)keepDrafts();});
 /** An editor nobody typed or chose anything in follows what is saved now. */
 function followSaved(d,n){
   if(d.mode==='edit'&&!hasWords(d)&&n.text!==d.base)d.box.value=d.base=n.text;
@@ -605,7 +644,8 @@ function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu')
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};
 $('#agentCopy').onclick=()=>{toggleMenu($('#agentMenu'),false);connectAgent();};
 $('#agentDisconnect').onclick=async()=>{toggleMenu($('#agentMenu'),false);try{await backend.agent.disconnect();toast('Disconnected. Agents can no longer read your comments.');}catch(error){showToastError(error.message);}};
-$('#restartDemo').onclick=()=>{try{settingsStore?.clear();}catch{}location.reload();}; // A demo without writable storage is already temporary; reloading starts it fresh.
+// The tab's storage also holds what is typed in the real app before the demo opened here: that stays.
+$('#restartDemo').onclick=()=>{draftsBack=false;try{for(const key of Object.keys(settingsStore))if(key!=='techies-review-drafts')settingsStore.removeItem(key);}catch{}location.reload();}; // A demo without writable storage is already temporary; reloading starts it fresh.
 // The file that is open can be the wrong one when the reviewer chose it and nothing could check it, and when a new render
 // was announced that this browser cannot tell from it.
 $('#moreBtn').onclick=e=>{e.stopPropagation();$('#otherFile').hidden=!active||backend.mode!=='browser';toggleMenu($('#moreMenu'));};
@@ -717,7 +757,9 @@ async function init(){
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
     // Read before the first video shows, which saves itself as the open one.
     let saved=null;try{saved=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
-    await backend.load();syncVideos();notes=backend.comments();lastSnapshot=JSON.stringify(notes);
+    await backend.load();notes=backend.comments();lastSnapshot=JSON.stringify(notes);
+    try{bringDraftsBack(draftStore.read());}catch{} // Kept by another version of this page: what cannot be read is left out.
+    draftsBack=true;syncVideos(); // This shows a video, so what was typed is back by then.
     if(!videos.length)showEmpty();
     else selectVideo(videos.some(v=>v.id===saved)?saved:newestVideos(videos)[0].id);
     setSaveState(savedLabel());

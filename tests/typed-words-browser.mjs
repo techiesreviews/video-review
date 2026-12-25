@@ -307,6 +307,46 @@ for(const [name,box] of Object.entries(boxes))check(`every box: ${name}`,[local]
   await goTo(page,'w');line.go();await until('it is saved',async()=>await stored()===1);await pause(300);await goTo(page,'v');await showPanel(page,width,'comments');await pause(300);
   assert.equal(await box.read(page,width),'','The box is empty once its words are saved');assert.equal(await stored(),1);
 });
+// A page that loads again shows the same words in the same box, in this tab only, until they are saved or cleared.
+const again=async(page,width)=>{await page.reload();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');if(width===390)await showPanel(page,width,'text');await page.locator('.transcript-word').first().waitFor();if(width===390)await showPanel(page,width,'comments');};
+const keptWords=page=>page.evaluate(()=>sessionStorage.getItem('techies-review-drafts'));
+for(const [name,box] of Object.entries(boxes).filter(([name])=>!name.startsWith('note')))check(`after a reload: ${name}`,both,async({page,other:tab,saved},width)=>{
+  const words=box.words??T,stored=async()=>box.stored(await saved()),keeps=async(on,when)=>assert.equal(await box.read(on,width),words,when);
+  await box.type(page,width);await again(page,width);await keeps(page,'after a reload');await shot(page,'reload-'+name,width);
+  // Its video stays the one it was for, and another tab starts empty.
+  await goTo(page,'w');assert.equal(await box.read(page,width).catch(()=>''),'','not on another video');await page.reload();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Another video');
+  await goTo(page,'v');await showPanel(page,width,'comments');await keeps(page,'after a reload on another video');
+  const beside=await tab();await goTo(beside,'v');await showPanel(beside,width,'comments');assert.equal(await box.read(beside,width),'','another tab does not get them');await beside.close();
+  await again(page,width);await keeps(page,'also after the other tab');
+  await box.save(page);await until('they are saved',async()=>await stored()===1);await until('nothing is kept',async()=>await keptWords(page)===null);
+  await again(page,width);assert.equal(await box.read(page,width),'','saved words do not come back');assert.equal(await stored(),1);
+});
+for(const name of ['comment','reply','edit','labels','request','note'])check(`a reload while the ${name} is on its way keeps the words, or not when they were saved`,[local],async({page,saved,hold},width)=>{
+  const box=boxes[name],stored=async()=>box.stored(await saved()),line=await hold({fail:true,reads:true});
+  await box.type(page,width);await box.save(page);await until('the save is sent',()=>line.sent()>0);await again(page,width);line.go();await line.stop();
+  assert.equal(await box.read(page,width),box.words??T,'not saved');assert.equal(await stored(),0);
+  // The save lands, and the page is gone before it hears so.
+  const lost=await hold({lose:true,reads:true});await box.save(page);await until('it is saved',async()=>await stored()===1);await again(page,width);lost.go();await lost.stop();
+  assert.equal(await box.read(page,width),'','saved');assert.equal(await stored(),1);
+});
+check('words, labels and a time come back together, and cleared ones do not',both,async({page},width)=>{
+  const box=composer(page),pressed=()=>page.locator('#draftLabels [aria-pressed=true]').allTextContents();
+  await box.fill('With a label');await button(page.locator('#composer'),'Music').click();await page.locator('#stamp').click();await page.locator('#noteStart').fill('4');await page.locator('#noteStart').press('Enter');
+  await again(page,width);assert.deepEqual([await box.inputValue(),await pressed(),await page.locator('#stamp').textContent()],['With a label',['Music'],'0:04.000']);
+  await box.fill('');await button(page.locator('#composer'),'Music').click();await page.locator('#clearRange').click();
+  await (await openBox(page,'mine','Reply')).locator('.edit-box').fill('Never mind');await button(card(page,'mine').locator('.reply-box'),'Cancel').click();
+  await again(page,width);assert.deepEqual([await box.inputValue(),await pressed(),await inCard(page).count(),await keptWords(page)],['',[],0,null]);
+});
+check('an edit that comes back shows both texts when its comment was changed meanwhile',[local],async({page,saved,change},width)=>{
+  await boxes.edit.type(page);await change(all=>{all.find(c=>c.id==='mine').text='Changed elsewhere';});await again(page,width);
+  assert.equal(await inCard(page).inputValue(),T);await button(card(page,'mine'),'Save').click();
+  await card(page,'mine').getByText('This comment changed while you were editing it.').waitFor();assert.equal((await saved())[0].text,'Changed elsewhere');
+});
+check('full or blocked storage leaves typing and saving as they are',both,async({page,saved,errors},width)=>{
+  await page.addInitScript(()=>{for(const name of ['getItem','setItem','removeItem']){const real=Storage.prototype[name];Storage.prototype[name]=function(...args){if(this===sessionStorage)throw new DOMException('Full','QuotaExceededError');return real.apply(this,args);};}});
+  await again(page,width);await boxes.comment.type(page);await pause(500);assert.equal(await boxes.comment.read(page),T);
+  await boxes.comment.save(page);await until('it is saved',async()=>boxes.comment.stored(await saved())===1);assert.deepEqual(errors,[]);
+});
 check('a note that could not be saved waits until the reply being typed on that comment is done',[local],async({page,hold,saved},width)=>{
   await (await openBox(page,'mine','Reply')).locator('.edit-box').fill('Half a reply');
   await boxes.note.type(page,width);const line=await hold({fail:true});await until('the save is sent',()=>line.sent()>0);

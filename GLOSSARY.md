@@ -131,7 +131,7 @@ A remark pinned to one frame or a range of a version, with replies, open until i
 _Avoid_: Feedback, annotation, ticket, issue
 
 **Draft**:
-Words typed in a comment, a reply or an edit that are not saved yet; they stay with their video version until the person saves or cancels them.
+Words typed in a comment, a reply or an edit that are not saved yet; they stay with their video version, also when the page loads again in the same tab, until the person saves or cancels them.
 _Avoid_: Unsent message, autosave
 
 **Resolved**:

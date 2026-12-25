@@ -79,10 +79,11 @@ export async function local(width,colorScheme){
     sendWords:async transcript=>JSON.parse(execFileSync(PYTHON,['-c',SET_TRANSCRIPT,data,JSON.stringify(transcript)],{encoding:'utf8',windowsHide:true})),
     change:edit=>readFile(join(data,'comments.json'),'utf8').then(text=>{const all=JSON.parse(text);edit(all.comments);return put('comments.json',all);}),
     ask:async cmd=>{await put('view-request.json',{id:crypto.randomUUID(),atMs:null,commentId:null,...cmd,createdAt:new Date().toISOString()});await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));return {ok:true};},
-    /** Keeps comment saves waiting until go(); lose: the app saves it, but the answer never comes back. */
-    hold:async({lose=false,fail=false}={})=>{
+    /** Keeps comment saves waiting until go(); lose: the app saves it, but the answer never comes back. reads: the comments can still be read. */
+    hold:async({lose=false,fail=false,reads=!lose&&!fail}={})=>{
+      const end=answer=>answer.catch(()=>{}); // The page may have been loaded again since: nobody waits for the answer.
       let go,sent=0;const gate=new Promise(done=>go=done);
-      const handle=async route=>{if(route.request().method()!=='POST')return lose||fail?route.abort():route.fallback();sent++;if(lose){await route.fetch();await gate;return route.abort();}await gate;return fail?route.abort():route.continue();};
+      const handle=async route=>{if(route.request().method()!=='POST')return reads?route.fallback():route.abort();sent++;if(lose){await route.fetch();await gate;return end(route.abort());}await gate;return end(fail?route.abort():route.continue());};
       await page.route('**/api/comments',handle);
       return {go,sent:()=>sent,stop:()=>page.unroute('**/api/comments',handle)};
     },

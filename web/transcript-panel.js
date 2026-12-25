@@ -21,6 +21,8 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // A note typed on a selection a reload could not bring back: the next selection on the same video gets it. A later
   // refusal with no note typed keeps it.
   let carriedNote='';
+  // comingBack: what was selected with the words that a reload of the page brought back.
+  let comingBack=null;
   const leftNotes=new Map(),joined=(...texts)=>texts.filter(text=>text?.trim()).join(' ').replaceAll('\n',' '),unsentNote=()=>joined(carriedNote,editing.noteId?'':noteBox.value);
   // The words Enter sent, until their save is over. left: what the box held when another video opened meanwhile. moved: the
   // box is about something else by now.
@@ -351,6 +353,14 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     if(chosen.precise&&editing.adjust({startMs:chosen.startMs,endMs:chosen.endMs}))selectionState();
     return true;
   }
+  const spokenIn=({firstWordId,lastWordId},words)=>{const [a,b]=[firstWordId,lastWordId].map(id=>words.findIndex(w=>w.id===id));return a<0?null:words.slice(a,b+1).map(w=>w.text).join(' ');};
+  /** After a reload of the page: the same words, pause or join are selected again, with what was typed for them. When they
+   *  are not the same any more, the typed words wait for the next selection. */
+  function selectAgain(){
+    if(comingBack?.videoId!==videoId||!carriedNote||!editing.transcript)return;
+    const {chosen,spoken}=comingBack,{words,cuts}=editing.transcript;comingBack=null;
+    if(chosen.cutId?cuts.some(c=>c.id===chosen.cutId&&c.atMs===chosen.atMs):spokenIn(chosen,words)===spoken)reselect(chosen,{focus:false});
+  }
   function hasDraft(){const selected=editing.selection;return !editing.noteId&&!!noteBox.value.trim()&&!!selected&&selected.kind!=='source';}
   // An unsent note, including letters typed while an edit was saving, is handed back for the next selection.
   const draftAfter=done=>done.noteOpen?'':noteBox.value;
@@ -508,7 +518,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       backendRef=backend;videoRef=v;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
       if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
-      try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);focusPending();}
+      try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);selectAgain();focusPending();}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },
     /** The open video changed (an agent's new cut): its words and waveform follow, and a half-typed note stays. */
@@ -549,6 +559,28 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     get selection(){return editing.selection;},
     /** True while the note box holds words that are not saved: those of a comment open there (note), or new ones (request). */
     holds(box){return !!onWay&&onWay.videoId===videoId&&onWay.opened===(box==='note')||(box==='note'?editing.noteUnsaved:!!unsentNote().trim());},
+    /** The words for the agent that are not saved, by video, to bring back after a reload of the page: what the box holds,
+     *  what waits for a selection and what is on its way. asked finds a try that may have been saved. */
+    requests(){
+      const texts=new Map(leftNotes),own=onWay;texts.set(videoId,unsentNote());
+      if(own){
+        const now=own.left??(own.moved?null:noteBox.value),rest=now===null?'':newer(own.sent,now),text=own.opened?rest:now===null?own.sent.value:giveBack(own.sent,now);
+        // While the box is still about these words, it is in text already.
+        texts.set(own.videoId,now===null||own.left!==null?joined(text,texts.get(own.videoId)):joined(carriedNote,text));
+      }
+      const {asked,selection}=editing,chosen=selection&&selection.kind!=='source'&&!editing.noteId?selection:null;
+      return [...texts].filter(([id,text])=>id&&text.trim()).map(([id,text])=>({videoId:id,text,asked:asked?.videoId===id?asked:null,
+        ...(chosen&&id===videoId?{chosen,spoken:spokenIn(chosen,editing.transcript.words)}:{})}));
+    },
+    /** Brings them back, before a video is shown. landed(asked) says whether that try was saved after all. */
+    bringBack(list,landed){
+      for(const {videoId:id,text,asked,chosen,spoken} of list){
+        const there=!!asked&&text.startsWith(asked.text)&&landed(asked),left=there?text.slice(asked.text.length).trim():text;
+        if(asked&&!there)editing.askedBefore(asked);
+        putBack(id,left);if(left&&chosen)comingBack={videoId:id,chosen,spoken};
+      }
+    },
+    get unsavedNotes(){return editing.unsavedNotes;},
     get hasNote(){return this.holds('note')||this.holds('request');},
     get selecting(){return dragAnchor!=null;},
   };
