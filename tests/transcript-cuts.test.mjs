@@ -26,9 +26,9 @@ for(const {name,was,mine,now,saved} of cases.merge)test('two places save cuts: '
 
 const sent=({draftEdits,draftEditsWas,text,ids='W',...rest})=>({words:words.map((w,i)=>({...w,id:ids+i,text:text??w.text})),revision:'r2',...rest,
   ...(draftEdits?{draftEdits:cuts(draftEdits)}:{}),...(draftEditsWas?{draftEditsWas:cuts(draftEditsWas)}:{})});
-for(const {name,send,saved,refused,words:held} of cases.resend)test('an agent sends words again: '+name,()=>{
-  const state=review([['a',0,900,['W0']]]),save=()=>storeTranscript(state,'v',sent(send));
-  if(refused){assert.throws(save,{message:RULES.messages[refused]});assert.deepEqual(ids(state.transcripts.v),['a']);return;}
+for(const {name,now=[['a',0,900,['W0']]],send,saved,refused,words:held} of cases.resend)test('an agent sends words again: '+name,()=>{
+  const state=review(now),save=()=>storeTranscript(state,'v',sent(send));
+  if(refused){assert.throws(save,{message:RULES.messages[refused]});assert.deepEqual(ids(state.transcripts.v),now.map(([id])=>id));return;}
   assert.deepEqual(ids(save()),saved);assert.equal(state.transcripts.v.revision,'r2');
   if(held)assert.deepEqual(state.transcripts.v.draftEdits[0].wordIds,held);
 });
@@ -54,6 +54,13 @@ test('a cut made after such words is never lost when a render that does not fit 
 for(const {name,send,saved} of cases.carried)test('the first words of a render that still shows the earlier cuts: '+name,()=>{
   const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';applyRender(state,'v',{},{newFile:true});
   assert.deepEqual(ids(storeTranscript(state,'v',sent({text:'Its own',...send}))),saved);assert.deepEqual(ids(state.transcripts['v.v1']),['a']);
+});
+test('a save of cuts that was started on the version before does not land on a render with the same words',()=>{
+  const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';const old=state.transcripts.v;
+  applyRender(state,'v',{},{newFile:true});const before=structuredClone(state),undo={...old,draftEdits:[],draftEditsWas:old.draftEdits,onVersion:1};
+  assert.throws(()=>storeTranscript(state,'v',undo,{editsOnly:true}),{message:RULES.messages.transcriptChanged});assert.deepEqual(state,before);
+  assert.deepEqual(ids(storeTranscript(state,'v.v1',undo,{editsOnly:true})),[],'the older version itself can still change');
+  const saved=storeTranscript(state,'v',{...undo,onVersion:2},{editsOnly:true});assert.deepEqual(ids(saved),[]);assert.equal('onVersion' in saved,false);
 });
 test('after such words, a render of the same length gets the cut made since, and the earlier one stays with its version',()=>{
   const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';

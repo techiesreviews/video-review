@@ -43,13 +43,13 @@ class TranscriptCutTests(unittest.TestCase):
     def test_an_agent_sends_words_again(self):
         for case in CASES['resend']:
             with self.subTest(case['name']):
-                data=self.review([['a',0,900,['W0']]]);send=dict(case['send']);prefix=send.pop('ids','W');text=send.pop('text',None)
+                now=case.get('now',[['a',0,900,['W0']]]);data=self.review(now);send=dict(case['send']);prefix=send.pop('ids','W');text=send.pop('text',None)
                 body={'words':[{**w,'id':f'{prefix}{i}','text':text or w['text']} for i,w in enumerate(WORDS)],'revision':'r2',**send}
                 for key in ('draftEdits','draftEditsWas'):
                     if key in body:body[key]=[cut(r) for r in body[key]]
                 if 'refused' in case:
                     with self.assertRaises(ValueError) as refused:store.save_transcript(data,'v',body)
-                    self.assertEqual(str(refused.exception),store.MESSAGES[case['refused']]);self.assertEqual(ids(store.get_transcript(data,'v')),['a']);continue
+                    self.assertEqual(str(refused.exception),store.MESSAGES[case['refused']]);self.assertEqual(ids(store.get_transcript(data,'v')),[r[0] for r in now]);continue
                 self.assertEqual(ids(store.save_transcript(data,'v',body)),case['saved'])
                 stored=store.get_transcript(data,'v');self.assertEqual((ids(stored),stored['revision']),(case['saved'],'r2'))
                 if 'words' in case:self.assertEqual(stored['draftEdits'][0]['wordIds'],case['words'])
@@ -70,6 +70,14 @@ class TranscriptCutTests(unittest.TestCase):
         store.save_transcript(data,'v',{**now,'draftEdits':[*now['draftEdits'],cut(['c',3000,3900,['W3']])],'draftEditsWas':now['draftEdits']},edits_only=True)
         self.assertEqual((ids(self.send(data,'Its own')),ids(store.get_transcript(data,'v.v1'))),(['c'],['a']))
         self.assertEqual(ids(self.send(data,'Corrected')),['c'])
+
+    def test_a_save_of_cuts_started_on_the_version_before_does_not_land_on_a_render_with_the_same_words(self):
+        data=self.review([['a',0,900,['W0']]]);old=store.get_transcript(data,'v');self.assertEqual(store.page_transcript(data,'v'),{**old,'onVersion':1})
+        self.new_render(data);before=store.get_transcript(data,'v');undo={**old,'draftEdits':[],'draftEditsWas':old['draftEdits'],'onVersion':1}
+        with self.assertRaises(ValueError) as refused:store.save_transcript(data,'v',undo,edits_only=True)
+        self.assertEqual(str(refused.exception),store.MESSAGES['transcriptChanged']);self.assertEqual(store.get_transcript(data,'v'),before)
+        self.assertEqual(ids(store.save_transcript(data,'v.v1',undo,edits_only=True)),[])
+        saved=store.save_transcript(data,'v',{**undo,'onVersion':2},edits_only=True);self.assertEqual(ids(saved),[]);self.assertNotIn('onVersion',saved)
 
     def test_the_first_words_of_a_render_that_still_shows_the_earlier_cuts(self):
         for case in CASES['carried']:

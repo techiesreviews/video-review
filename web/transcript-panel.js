@@ -8,6 +8,8 @@ import {clock} from './time-format.js';
 import {pageStorage} from './demo.js';
 import {waitingNotes} from './save-answer.js';
 import {sending,typed,newer,giveBack} from './drafts.js';
+/** Stored words as the panel shows them. onVersion goes along, so a cut says which version it was made on. */
+const shownWords=(data,v)=>data?{...normalizeTranscript(data,v.durationMs),onVersion:data.onVersion}:null;
 
 const $=s=>document.querySelector(s);
 const stamp=ms=>clock(ms,{places:3,hours:false});
@@ -308,7 +310,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   async function loadRefused(exact,text){
     const token=++loadToken,v=videoRef,backend=backendRef;
     let transcript;
-    try{const data=await backend.transcript(v);if(token!==loadToken)return;transcript=data?normalizeTranscript(data,v.durationMs):null;}
+    try{const data=await backend.transcript(v);if(token!==loadToken)return;transcript=shownWords(data,v);}
     catch(error){if(token===loadToken)showError(error.message);return;}
     showKept(transcript,v,{text:transcript?text:REMOVED_TEXT,exact});
   }
@@ -496,7 +498,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   async function reloadWords(v,backend,{dropSelection=false}={}){
     const token=++loadToken;backendRef=backend;videoRef=v;waveform.load(v);
     // A note being sent leaves the box first, so it does not come back as a half-typed one.
-    try{const data=await backend.transcript(v);await noteSaving;if(token!==loadToken)return false;showKept(data?normalizeTranscript(data,v.durationMs):null,v,{exact:true,dropSelection});focusPending();return true;}
+    try{const data=await backend.transcript(v);await noteSaving;if(token!==loadToken)return false;showKept(shownWords(data,v),v,{exact:true,dropSelection});focusPending();return true;}
     catch(error){await noteSaving;if(token===loadToken){showKept(null,v);$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}return false;}
   }
   const panel={
@@ -519,7 +521,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       backendRef=backend;videoRef=v;notice();editing.load(null,v);pendingFocus=null;waveform.load(v);$('#cutPreviewBar').hidden=true;$('#transcriptSummary').textContent=v?'Loading transcript…':'Open a video to read its transcript.';render();
       if(!v)return;
       if(backend.loudness&&!(sameFile&&editing.decodedLoudness(v.id)))editing.setLoudness(v.id,backend.loudness(v));
-      try{const data=await backend.transcript(v);if(token!==loadToken)return;show(data?normalizeTranscript(data,v.durationMs):null,v);selectAgain();focusPending();}
+      try{const data=await backend.transcript(v);if(token!==loadToken)return;show(shownWords(data,v),v);selectAgain();focusPending();}
       catch(error){if(token===loadToken){$('#transcriptSummary').textContent='Could not load transcript';showError(error.message);}}
     },
     /** The open video changed (an agent's new cut): its words and waveform follow, and a half-typed note stays. */
@@ -535,8 +537,8 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       if(v.id!==videoId||inUse()||reloading)return false;
       const token=++loadToken,shown=editing.transcript,data=await backendRef.transcript(v);
       if(token!==loadToken||inUse()||editing.transcript!==shown)return false;
-      const transcript=data?normalizeTranscript(data,v.durationMs):null;
-      if(shown&&transcript&&JSON.stringify(normalizeTranscript(shown,v.durationMs))===JSON.stringify(transcript)){videoRef=v;return true;}
+      const transcript=shownWords(data,v);
+      if(shown&&transcript&&JSON.stringify(shownWords(shown,v))===JSON.stringify(transcript)){videoRef=v;return true;}
       videoRef=v;showKept(transcript,v,{exact:true});focusPending();return true;
     },
     /** The open video plays another file now (a new render): the waveform and the loudness that cuts snap to follow it. What

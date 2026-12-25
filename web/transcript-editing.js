@@ -275,7 +275,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
       throw error;
     }
     if(stale(at))throw Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
-    transcript=saved;lostCuts=null;
+    transcript={...saved,onVersion:transcript.onVersion};lostCuts=null;
     dueNotes=notesDue();
     // Whether the note box was editing a comment when the save landed: then its text is that comment's, not a draft.
     const noteOpen=note.id!=null;

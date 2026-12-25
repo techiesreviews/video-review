@@ -178,6 +178,12 @@ def transcript_path(directory,video_id):
 def get_transcript(directory,video_id):
     return read(transcript_path(directory,video_id),None)
 
+def page_transcript(directory,video_id):
+    """A transcript for the page, with the version it was read on, which the page sends back with its cuts. The version is
+    read first: with a new render in between, those cuts are refused instead of landing on it."""
+    entries=videos(directory);video=next((v for v in entries if v['id']==video_id),None);saved=get_transcript(directory,video_id)
+    return {**saved,'onVersion':version_number(entries,video)} if video and isinstance(saved,dict) else saved
+
 def library_transcript(directory,video_id):
     """A video's transcript for the lists that go over every video: one that cannot be read counts as none, so it does
     not take the rest of the library with it. Opening that video still says what is wrong."""
@@ -262,7 +268,8 @@ def save_transcript(directory,video_id,data,edits_only=False):
     """Saves a word-timed transcript for a video. edits_only: a save of its preview cuts only, as the page sends after a
     Delete, Undo or Restore. Only its cut list is written, applied to the newest cuts, and it is refused when the saved
     words are no longer the ones those cuts were made on (a new render or an import came in meanwhile), so the page never
-    writes its old copy over newer words, joins or labels. Without edits_only the reviewer's cuts stay too, as long as
+    writes its old copy over newer words, joins or labels. It is refused too when onVersion, the version they were made on,
+    is no longer this one (a new render with the same words). Without edits_only the reviewer's cuts stay too, as long as
     the render and its mapping are the same (_keep_cuts)."""
     video=find_video(directory,video_id)
     path=transcript_path(directory,video_id);path.parent.mkdir(parents=True,exist_ok=True)
@@ -273,7 +280,8 @@ def save_transcript(directory,video_id,data,edits_only=False):
             if not isinstance(data,dict) or not isinstance(data.get('words'),list):
                 raise ValueError('A word-timed transcript is required')
             saved=read(path,None)
-            if not same_words(saved,data):raise ValueError(MESSAGES['transcriptChanged'])
+            # update_render makes a new version under this same lock.
+            if not same_words(saved,data) or data.get('onVersion') not in (None,version_number(videos(directory),video)):raise ValueError(MESSAGES['transcriptChanged'])
             result={**saved,'draftEdits':_on_newest_cuts(data,_clean_transcript(video,data)['draftEdits'],_cut_list(saved.get('draftEdits')),video)}
             write(path,result)
             # An edits-only save changes no render, as storeTranscript in web/transcript-core.js returns before applyRender.
@@ -327,12 +335,14 @@ def _on_newest_cuts(data,sent,saved,video,was=None):
 def _keep_cuts(directory,saved,result,data,video):
     """Words sent again for the same render and mapping keep the reviewer's cuts, as keepCuts in web/transcript-core.js
     does. draftEdits next to them may add cuts, and may only change or clear saved ones when draftEditsWas says which
-    cuts it replaces. The first words of a new render that had the earlier ones until now (carried) leave the cuts of
-    that version there."""
+    cuts it replaces: a cut undone since stays undone. The first words of a new render that had the earlier ones until
+    now (carried) leave the cuts of that version there."""
     def mapping(t):return first(t.get('keepRanges'),video.get('keepRanges'))
-    if not isinstance(saved,dict) or not saved.get('draftEdits') or mapping(saved)!=mapping(result):return
+    if not isinstance(saved,dict) or mapping(saved)!=mapping(result):return
     def fit(cuts):return _cuts_on_words(_cut_list(cuts),saved.get('words') or [],result['words'])
-    own=saved['draftEdits']
+    own=saved.get('draftEdits') or []
+    if data.get('draftEdits') is not None and data.get('draftEditsWas') is not None:
+        result['draftEdits']=_on_newest_cuts(data,_cut_list(data['draftEdits'],video['durationMs']),fit(own),video,fit(data['draftEditsWas']));return
     if saved.get('carried') and not same_words(saved,{**result,'keepRanges':saved.get('keepRanges')}):
         family=versions_of(videos(directory),video['id']);place=next(i for i,v in enumerate(family) if v['id']==video['id'])+1
         older=read(directory/'transcripts'/(family[place]['id']+'.json'),None) if place<len(family) else None
@@ -340,7 +350,6 @@ def _keep_cuts(directory,saved,result,data,video):
     kept=fit(own)
     if not kept:return
     if data.get('draftEdits') is None:result['draftEdits']=kept
-    elif data.get('draftEditsWas') is not None:result['draftEdits']=_on_newest_cuts(data,_cut_list(data['draftEdits'],video['durationMs']),kept,video,fit(data['draftEditsWas']))
     elif any(e not in result['draftEdits'] for e in kept):raise ValueError(MESSAGES['cutsKept'])
 
 def _cuts_on_words(cuts,before,words):

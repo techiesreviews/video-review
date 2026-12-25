@@ -129,8 +129,8 @@ function localBackend(events){
     async removeVideo(id){return api('/api/library',{action:'remove',videoId:id});},
     async restoreVideo(id){return api('/api/library',{action:'restore',videoId:id});},
     async addPath(path,title){const video=await api('/api/library',{action:'add',path,title});videos=await api('/api/videos');return video;},
-    /** Changes when a video's words or preview cuts change, also from another tab or an agent. */
-    wordsVersion:v=>videos.find(x=>x.id===v.id)?.wordsVersion??null,
+    /** Changes when a video's words, preview cuts or version change, also from another tab or an agent. */
+    wordsVersion(v){const now=videos.find(x=>x.id===v.id);return now?.wordsVersion?`${versionNumber(videos,now)} ${now.wordsVersion}`:null;},
     async transcript(v){return api('/api/transcript/'+encodeURIComponent(v.id));},
     // How loud the video is every 5 ms, measured once on this computer (loudness.py), for cutting words at real pauses.
     // Null when it cannot be measured (no ffmpeg, no sound): cuts then use the waveform's decode or the word times.
@@ -140,12 +140,12 @@ function localBackend(events){
       catch{return null;}
     },
     // editsOnly: only the preview cuts changed; the server refuses it when the saved words are no longer these, and
-    // applies it to the newest cuts (draftEditsWas is the list the save started from).
+    // applies it to the newest cuts (draftEditsWas is the list the save started from, onVersion the version).
     // It stays the last key: a private tunnel can let only such saves through by how the body ends (TOOLS-629).
     async saveTranscript(v,data,{editsOnly=false}={}){
       const route='/api/transcript/'+encodeURIComponent(v.id),{draftEdits,...words}=normalizeTranscript(data,v.durationMs,v.fps);
       // Words that come without cuts leave the saved ones alone.
-      const sent={...words,...(data.draftEdits==null?{}:{draftEdits}),...(data.draftEditsWas==null?{}:{draftEditsWas:data.draftEditsWas})};
+      const sent={...words,...(data.draftEdits==null?{}:{draftEdits}),...(data.draftEditsWas==null?{}:{draftEditsWas:data.draftEditsWas}),...(data.onVersion==null?{}:{onVersion:data.onVersion})};
       if(!editsOnly)return api(route,sent);
       return change(route,{...sent,editsOnly:true},saved=>{
         let now=null;
@@ -446,9 +446,14 @@ async function browserBackend(events){
     videos:()=>state.videos, comments:()=>state.comments,
     async apply(cmd){await change(saved=>applyChange(saved,{...cmd,author:RULES.pageAuthor}));return state.comments;},
     async refresh(){return state.comments;},
-    async transcript(v){return state.transcripts?.[v.id]??null;},
-    wordsVersion(v){const saved=state.transcripts?.[v.id];return saved?.words?JSON.stringify(saved):null;},
-    async saveTranscript(v,data,{editsOnly=false}={}){return change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));},
+    /** With the version it is of (onVersion), as the local app gives it: cuts saved on it say which render they were made on. */
+    async transcript(v){const saved=state.transcripts?.[v.id];return saved?{...saved,onVersion:versionNumber(state.videos,v)}:null;},
+    wordsVersion(v){const saved=state.transcripts?.[v.id];return saved?.words?JSON.stringify([versionNumber(state.videos,v),saved]):null;},
+    async saveTranscript(v,data,{editsOnly=false}={}){
+      try{return await change(saved=>storeTranscript(saved,v.id,data,{editsOnly}));}
+      // Another tab may have saved what this one has not heard of, and the panel shows the newest after a refusal.
+      catch(error){take(await idbGet('state').catch(()=>null)||state);throw error;}
+    },
     setView(next){view=next;relay.share();},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
     async media({id}){
