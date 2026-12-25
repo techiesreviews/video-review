@@ -1,6 +1,6 @@
 import {mergeCuts,normalizeDraftEdits} from './cut-core.js';
 import {reviewMsAt,RULES} from './review-core.js';
-import {applyRender,announceRender,versionsOf} from './versions.js';
+import {applyRender,announceRender,cutPlace,versionsOf} from './versions.js';
 // Word timings are navigation/review anchors, never a claim that a cut sounds right.
 export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
   let input=Array.isArray(data)?data:(data?.words??data?.transcript??data?.paragraphs);
@@ -85,8 +85,8 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
   }
   if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
   const kept=!waits&&keepCuts(state,saved,transcript,data,video);
-  // keptCuts: the ids of the cuts that are the reviewed version's. Words that turn out to be a new render's lose those.
-  const outgoing=video.outgoing??(newFile===null&&(kept||JSON.stringify(saved)!==JSON.stringify(transcript))?{transcript:saved,keepRanges:video.keepRanges,...(kept?{keptCuts:transcript.draftEdits.map(e=>e.id)}:{})}:undefined);
+  // keptCuts: the cuts that are the reviewed version's. Words that turn out to be a new render's lose those not changed since.
+  const outgoing=video.outgoing??(newFile===null&&(kept||JSON.stringify(saved)!==JSON.stringify(transcript))?{transcript:saved,keepRanges:video.keepRanges,...(kept?{keptCuts:transcript.draftEdits.map(cutPlace)}:{})}:undefined);
   applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:false,stamp});
   if(outgoing&&!waits)video.outgoing=outgoing;
   (state.transcripts||(state.transcripts={}))[video.id]=transcript;return transcript;

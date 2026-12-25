@@ -58,6 +58,16 @@ test('after such words, a render of the same length gets the cut made since, and
   applyRender(state,'v',{},{newFile:true});
   assert.deepEqual([ids(state.transcripts.v),ids(state.transcripts['v.v1'])],[['c'],['a']]);
 });
+test('a kept cut the reviewer shortens after such words goes to a render of the same length as it is now',()=>{
+  const state=review([['a',0,2900,['W0','W1','W2']]]);state.videos[0].fingerprint='known';
+  storeTranscript(state,'v',sent({text:'Corrected'}),{newFile:null});const now=state.transcripts.v;
+  storeTranscript(state,'v',{...now,draftEdits:[cut(['a',0,1900,['W0','W1']])],draftEditsWas:now.draftEdits},{editsOnly:true});
+  // Words sent once more, with other ids, change nothing about whose cut it is.
+  storeTranscript(state,'v',sent({text:'Corrected',ids:'N'}),{newFile:null});
+  applyRender(state,'v',{},{newFile:true});
+  assert.deepEqual(state.transcripts.v.draftEdits.map(e=>[e.id,e.endMs,e.wordIds]),[['a',1900,['N0','N1']]]);
+  assert.deepEqual(state.transcripts['v.v1'].draftEdits.map(e=>[e.id,e.endMs]),[['a',2900]]);
+});
 test('the first words of a render that kept the length leave the old cuts with the version before it, and keep newer ones',()=>{
   const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
   applyRender(state,'v',{},{newFile:true});assert.deepEqual(ids(state.transcripts.v),['a'],'the same cut keeps its words and cuts');
