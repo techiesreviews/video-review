@@ -102,23 +102,25 @@ Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay"
 
 ## Words that are not saved, after a reload
 
-Kept in the tab's `sessionStorage` (`keptDrafts` in `web/drafts.js`), written by `draftsNow` and read once by `bringDraftsBack` (`web/app.js`).
+Kept in the tab's `sessionStorage` (`keptDrafts` in `web/drafts.js`), written by `draftsNow` and put back once by `bringDraftsBack` (`web/app.js`). They carry the id of their tab, and an open page holds a Web Lock on that id.
 
 States: **nothing kept**; **kept** (what every box in `BOXES` holds, per video version).
 
 Must always hold:
 
-- Two tabs never see each other's words, and nothing of it goes to a server or an agent. The words last as long as the tab: closing it ends them.
+- A duplicated tab starts with a copy of the original's storage. It leaves those words to the original and starts empty. A browser without Web Locks cannot tell the two apart: there the duplicate offers the words too.
+- Nothing of it goes to a server or an agent. The words last as long as the tab: closing it ends them, unless the browser opens that tab again.
 - Words that were saved, sent or cleared do not come back. Words that were on their way count as not saved, unless the saved comments hold them.
 - Full or blocked storage never stops typing or saving.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
 | any | something is typed, chosen or saved, or the page goes away | kept, or nothing kept when every box is empty | not before the kept words are read |
-| kept | the page loads again | kept | before the first video shows; a note on an open comment comes back in that comment's own editor, and a request with its selection when those words are still the same |
+| kept | the page loads again, or the closed tab is opened again | kept | the lock on the tab's id is free within two seconds; before the first video shows; a note on an open comment comes back in that comment's own editor, and a request with its selection when those words are still the same |
+| kept | the tab is duplicated | nothing kept in the duplicate | the original still holds the lock |
 | any | Start the demo again | nothing kept, in the demo | the words of the real app stay |
 
-Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "an edit that comes back" and "full or blocked storage".
+Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "a duplicate of the tab", "a closed tab that the browser opens again", "an edit that comes back" and "full or blocked storage".
 
 ## An agent's request to open a video
 
@@ -151,10 +153,10 @@ States: **no words**; **words, no cuts**; **words with cuts**; **this tab is beh
 
 Must always hold:
 
-- Cuts are only saved onto the words they were made on.
+- Cuts are only saved onto the words and the version they were made on (`onVersion`). A new render with the same words refuses them, and the page says so and shows its words. A page from before that field is checked on the words only.
 - A save is applied to the newest cuts. It names the list it started from (`draftEditsWas`), so what another tab or an agent changed since stays. A page from before that field replaces the list.
 - Two changes to the same stretch are never mixed: the later one is refused (`cutsChanged`) and the page shows the cuts saved now.
-- Words sent again never take cuts away. Only a list with `draftEditsWas` changes or clears them.
+- Words sent again never take cuts away. Only a list with `draftEditsWas` changes or clears them, and it does not bring back a cut that was undone since.
 - Words for the same render that differ keep the cuts at their times, on the words spoken there.
 
 | From | Event | To | Guard |
@@ -261,7 +263,8 @@ Kept in `relay` (`web/backend.js`) and `agentStatus` (`web/app.js`).
 States: **follower** (another tab holds the lock); **connecting**; **on, no agent**; **agent waiting** (a key was made and not used yet); **agent connected**.
 
 Must always hold: one tab applies the agent's changes, and each change once (`appliedOps`). Changes on one video, all its
-versions together, run one after another in the order they came (`runAgentOp`), and every change gets its own answer.
+versions together, run one after another in the order they came (`runAgentOp`), and every change gets its own answer. A file
+read that gives no answer for a minute (`readInTime`) fails its change, writes nothing afterwards, and lets the next one go on.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
@@ -280,10 +283,11 @@ Tests: `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fix
 Kept in `cloud/worker.js` (`tokens`, `machine`, `queue`, `results`, `changes`).
 
 States of a key: **none**; **made, not used**; **in use**; **machine connection blocked**. States of a change: **queued**; **answered**; **pending** (no answer within the wait); **no answer** (two minutes without one).
-A change is kept for an hour once its agent heard pending (`changes`, with the last state it heard in `told`).
+A change is kept for an hour once its agent heard pending (`changes`, with the last state it heard in `told`), and only the
+last 50 changes of a session are kept.
 
-Must always hold: Disconnect ends every key at once and blocks the machine connection. An agent hears the end of every
-change that was pending: from `get_change`, or once with its next answer.
+Must always hold: Disconnect ends every key at once and blocks the machine connection. An agent hears the end of a
+change that was pending, as long as it is kept: from `get_change`, or once with its next answer.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
