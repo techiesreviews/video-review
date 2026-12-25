@@ -1,0 +1,76 @@
+// What an agent hears about its changes on the hosted app when the reviewer's tab needs longer than one answer may take:
+// the end result is kept for it, and a change that failed later is not a secret. The tab here is a stand-in.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+
+registerHooks({resolve(specifier,context,next){if(specifier==='cloudflare:workers')return {url:'data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env;}}',shortCircuit:true};return next(specifier,context);}});
+const {ReviewSession}=await import('../cloud/worker.js');
+const ORIGIN='https://video.example',words={words:[{id:'w',text:'Hello',startMs:0,endMs:500}]};
+async function sha(text){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+const realTimeout=setTimeout,settle=()=>new Promise(done=>realTimeout(done,15)); // Token hashes are made off the main thread, so the mocked clock does not cover them.
+
+async function setup(t){
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:1_800_000_000_000});
+  const video={id:'v',title:'V',label:'V',fps:30,durationMs:1000};
+  const stored=new Map([['tokens',await Promise.all(['one','two'].map(async s=>({hash:await sha(s),usedAt:1,lastSeen:Date.now()})))],['context',{videos:[video,{...video,id:'w'}],comments:[],view:null,at:0}]]);
+  const ops=[],tab={deserializeAttachment:()=>({authed:true}),send(text){const msg=JSON.parse(text);if(msg.type==='op')ops.push(msg.op);}};
+  const storage={get:async key=>structuredClone(stored.get(key)),put:async(key,value)=>{stored.set(key,structuredClone(value));},delete:async keys=>{for(const key of [].concat(keys))stored.delete(key);}};
+  const session=new ReviewSession({storage,getWebSockets:()=>[tab]},{});let n=0;
+  const says=async msg=>{await session.webSocketMessage(tab,JSON.stringify(msg));await settle();};
+  const call=async(name,args,agent='one')=>{const {response}=await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/call',params:{name,arguments:args}},agent,ORIGIN);
+    const {content,isError}=response.result;return {isError:!!isError,said:content[0].text,extra:content.slice(1).map(c=>c.text).join('\n'),get json(){return JSON.parse(content[0].text);}};};
+  /** A change the tab does not answer in time. */
+  const slow=async(name,args,agent)=>{const answer=call(name,args,agent);await settle();t.mock.timers.tick(10_000);return answer;};
+  return {stored,ops,says,call,slow,finish:(op,answer)=>says({type:'op-result',id:op.id,...answer})};
+}
+const render={videoId:'v',durationMs:900};
+
+test('a change that takes long can be asked for its end result',async t=>{
+  const {ops,slow,call,finish}=await setup(t),first=(await slow('set_transcript',{videoId:'v',transcript:words})).json;
+  assert.equal(first.status,'pending');assert.match(first.note,/get_change/);
+  assert.equal((await call('get_change',{changeId:first.changeId,waitSeconds:0})).json.status,'pending');
+  const waiting=call('get_change',{changeId:first.changeId});await settle();
+  await finish(ops[0],{ok:true,result:{videoId:'v',words:1}});
+  assert.deepEqual((await waiting).json,{changeId:first.changeId,status:'applied',videoId:'v',words:1});
+  assert.equal((await call('list_videos',{})).extra,'','what the agent was told is not told again');
+  const other=await call('get_change',{changeId:first.changeId},'two');assert.equal(other.isError,true,'another agent does not get it');
+});
+
+test('a change that fails after its answer is told with the next answer, once',async t=>{
+  const {ops,slow,call,finish}=await setup(t),{changeId}=(await slow('add_comment',{videoId:'v',start:0,text:'Look'})).json;
+  await finish(ops[0],{ok:false,error:'The reviewer removed this video.'});
+  assert.equal((await call('list_videos',{},'two')).extra,'');
+  const next=await call('list_videos',{});assert.equal(next.isError,false);assert.equal(next.json.tabOpen,true,'the answer itself stays as it was');
+  assert.match(next.extra,/The reviewer removed this video\./);assert.match(next.extra,/add_comment/);assert.ok(next.extra.includes(changeId));
+  assert.equal((await call('list_videos',{})).extra,'');
+  assert.deepEqual((await call('get_change',{changeId})).json,{changeId,status:'failed',error:'The reviewer removed this video.'});
+});
+
+test('new words are not sent after a render that failed without the agent hearing it',async t=>{
+  const {ops,slow,call,finish}=await setup(t);await slow('open_video',render);
+  await finish(ops[0],{ok:false,error:'The file is another video.'});
+  const refused=await call('set_transcript',{videoId:'v',transcript:words});
+  assert.equal(refused.isError,true);assert.match(refused.said,/The file is another video\./);assert.match(refused.said,/open_video/);assert.equal(ops.length,1,'nothing went to the tab');
+  const again=call('set_transcript',{videoId:'v',transcript:words});await settle();await finish(ops[1],{ok:true,result:{videoId:'v',words:1}});
+  assert.equal((await again).json.status,'applied','the agent knows now, and may decide');
+});
+
+test('a change the tab never answers is told too, and so is an answer that comes even later',async t=>{
+  const {ops,slow,call,finish}=await setup(t),{changeId}=(await slow('open_video',render)).json;
+  t.mock.timers.tick(120_000);
+  const told=await call('list_videos',{});assert.match(told.extra,/has not answered/);
+  assert.equal((await call('get_change',{changeId,waitSeconds:0})).json.status,'no-answer');
+  await finish(ops[0],{ok:true,result:{opened:'V'}});
+  assert.match((await call('list_videos',{})).extra,/applied/);assert.equal((await call('get_change',{changeId})).json.opened,'V');
+});
+
+test('a change answered in time leaves no notice, and Disconnect forgets the rest',async t=>{
+  const {stored,ops,slow,call,finish,says}=await setup(t);
+  const quick=call('open_video',render);await settle();await finish(ops[0],{ok:true,result:{opened:'V'}});
+  const answer=await quick;assert.deepEqual(answer.json,{status:'applied',opened:'V'});assert.equal(answer.extra,'');
+  assert.equal((await call('list_videos',{})).extra,'');assert.deepEqual(stored.get('changes'),[]);
+  await slow('open_video',render);assert.equal(stored.get('changes').length,1);
+  await says({type:'disconnect'});assert.equal(stored.has('changes'),false);
+  await finish(ops[1],{ok:false,error:'Late'});assert.equal(stored.get('changes')?.length??0,0);
+});

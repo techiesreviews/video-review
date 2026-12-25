@@ -237,7 +237,8 @@ Kept in `relay` (`web/backend.js`) and `agentStatus` (`web/app.js`).
 
 States: **follower** (another tab holds the lock); **connecting**; **on, no agent**; **agent waiting** (a key was made and not used yet); **agent connected**.
 
-Must always hold: one tab applies the agent's changes, and each change once (`appliedOps`).
+Must always hold: one tab applies the agent's changes, and each change once (`appliedOps`). Changes on one video, all its
+versions together, run one after another in the order they came (`runAgentOp`), and every change gets its own answer.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
@@ -245,17 +246,21 @@ Must always hold: one tab applies the agent's changes, and each change once (`ap
 | connecting | the socket opens | on, no agent | — |
 | on | the socket closes | connecting, after a growing pause | a newer socket wins |
 | on | Connect agent | agent waiting | — |
-| on | a change from the agent | on | a change applied before is not applied again |
+| on | a change from the agent | on | a change applied before is not applied again; it waits for the changes before it on the same video |
+| on | words that waited behind a render that did not open | on | refused, so they do not land on the version before it |
+| on | a change is done while the connection is down | on, after the connection is back | its answer waits until the server knows this tab again |
 
-Tests: `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`.
+Tests: `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`, `tests/versions-browser.mjs`.
 
 ## Agent session on the server
 
-Kept in `cloud/worker.js` (`tokens`, `machine`, `queue`, `results`).
+Kept in `cloud/worker.js` (`tokens`, `machine`, `queue`, `results`, `changes`).
 
-States of a key: **none**; **made, not used**; **in use**; **machine connection blocked**. States of a change: **queued**; **answered**; **pending** (no answer within the wait); **expired**.
+States of a key: **none**; **made, not used**; **in use**; **machine connection blocked**. States of a change: **queued**; **answered**; **pending** (no answer within the wait); **no answer** (two minutes without one).
+A change is kept for an hour once its agent heard pending (`changes`, with the last state it heard in `told`).
 
-Must always hold: Disconnect ends every key at once and blocks the machine connection.
+Must always hold: Disconnect ends every key at once and blocks the machine connection. An agent hears the end of every
+change that was pending: from `get_change`, or once with its next answer.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
@@ -264,9 +269,12 @@ Must always hold: Disconnect ends every key at once and blocks the machine conne
 | any | Disconnect | none, machine connection blocked | — |
 | none | a change from the agent | queued | a tab must be open and the queue not full |
 | queued | the tab answers | answered | — |
-| queued | no answer in time | pending | the agent is told to check later |
+| queued | no answer in time | pending | the agent gets a `changeId` for `get_change` |
+| pending | two minutes | no answer | the agent hears it |
+| pending, no answer | the tab answers | answered | the agent hears it, and why when it failed |
+| pending `open_video` | it failed and the agent has not heard it | answered | new words for that video are refused once, with the reason |
 
-Tests: `tests/machine-token.test.mjs`.
+Tests: `tests/machine-token.test.mjs`, `tests/agent-changes.test.mjs`.
 
 ## Library
 

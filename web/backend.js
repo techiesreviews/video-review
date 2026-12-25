@@ -245,7 +245,7 @@ async function browserBackend(events){
 
   function current(id){const v=state.videos.find(x=>x.id===id);if(!v)throw Error(RULES.messages.unknownVideo);return v;}
   const videoStamp=(v,videos)=>JSON.stringify([v.id,v.versionOf,versionNumber(videos,v),v.durationMs,v.fps,v.keepRanges,v.fingerprint,v.fileSize,v.fileUnsure,v.mediaRevision,v.sha256,v.announced,v.incoming,v.outgoing,v.registrationUpdated]);
-  const changedWhileOpening=()=>Error('The video changed while its file was being checked. Choose the updated file again.');
+  const changedWhileOpening=()=>Object.assign(Error('The video changed while its file was being checked. Choose the updated file again.'),{changedMeanwhile:true});
   /** Whether a file is the one a version was reviewed with; null when what is known of that version's file cannot say. */
   async function isFileOf(video,file,fingerprint){
     // The hash a video was registered with is its first version's.
@@ -354,8 +354,24 @@ async function browserBackend(events){
     return {result,settle,previousKey};
   }
 
-  // Applies a change the agent queued, exactly once even if it is delivered twice.
-  async function applyAgentOp(op){
+  // Changes on one video (all its versions) run one after another, in the order they came: words sent right after a render
+  // must find that render in place. A line holds its last change, which ends with why a render in it did not open, if so.
+  const lines=new Map(),answers=new Map();
+  function runAgentOp(op){
+    if(answers.has(op.id))return answers.get(op.id); // Delivered twice, e.g. after a reconnection.
+    const {action,videoId,id,render,video}=op.cmd,about=videoId??video?.id??state.comments.find(c=>c.id===id)?.videoId,line=state.videos.find(v=>v.id===about)?.versionOf??about;
+    const before=lines.get(line),answer=(async()=>{
+      const failed=await before;
+      return failed&&action==='set-transcript'?{ok:false,error:`Not attached: the render before it did not open (${failed}) Call open_video again, then send these words again.`}:applyAgentOp(op);
+    })();
+    const last=answer.then(async result=>action==='open-video'&&Object.keys(render||{}).length?result.error:await before);
+    lines.set(line,last);last.then(()=>{if(lines.get(line)===last)lines.delete(line);});
+    answers.set(op.id,answer);if(answers.size>20)answers.delete(answers.keys().next().value);
+    return answer;
+  }
+  /** Applies a change the agent queued, exactly once even if it is delivered twice. When the video changes while its file
+   * is read, because the reviewer chose a file or another tab saved, the file is read again against the newer video. */
+  async function applyAgentOp(op,tries=3){
     try{
       const {action,videoId}=op.cmd;let again=false,effect,read;
       if(action==='set-transcript'||action==='open-video'&&Object.keys(op.cmd.render||{}).length){const v=structuredClone(current(videoId)),expected=videoStamp(v,state.videos);read={...await readChange(v,op.cmd),expected};}
@@ -373,11 +389,11 @@ async function browserBackend(events){
       if(effect?.settle)await settleVersion(videoId,effect.previousKey);
       if(action==='open-video'){const outcome=await events.onOpenVideo?.(op.cmd),waiting=outcome==='waiting',moved=outcome==='moved',v=current(videoId),fileOpen=fileIsOpen(v);result={opened:waiting||moved?null:v.label,...(waiting?{waiting:v.label}:{}),at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:moved?'Not shown: the reviewer opened another video, or a newer request came. list_videos says which one is open.':waiting?'Not shown yet: the reviewer has something typed or chosen that is not saved. They see your request and choose when to open it.':fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
       events.onExternalChange?.('agent',op.cmd);return {ok:true,result};
-    }catch(e){return {ok:false,error:e.message};}
+    }catch(e){return e.changedMeanwhile&&tries>1?applyAgentOp(op,tries-1):{ok:false,error:e.message};}
   }
 
   // The relay: one tab per browser talks to this session's Durable Object over a WebSocket.
-  const relay={ws:null,owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,retry:1000,retryTimer:null,
+  const relay={ws:null,known:null,unsent:[],owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,retry:1000,retryTimer:null,
     async start(){
       const getKey=async()=>{let key=await idbGet('session-key');if(!key){key=randomKey();await idbSet('session-key',key);}return key;};
       this.key=navigator.locks?await navigator.locks.request('video-review-session-key',getKey):await getKey();
@@ -393,9 +409,11 @@ async function browserBackend(events){
       const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/tab/${this.hash}`);this.ws=ws;
       ws.onopen=()=>{this.retry=1000;ws.send(JSON.stringify({type:'hello',key:this.key}));};
       ws.onmessage=async e=>{const msg=JSON.parse(e.data);
-        if(msg.type==='status'){this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});if(msg.connected)this.share(true);}
+        if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});if(msg.connected)this.share(true);}
         else if(msg.type==='token'){this.pendingToken?.(msg.token);this.pendingToken=null;}
-        else if(msg.type==='op'){const result=await applyAgentOp(msg.op);ws.send(JSON.stringify({type:'op-result',id:msg.op.id,...result}));this.share(true);}};
+        else if(msg.type==='op'){if(this.ws===ws)this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
+          // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
+          if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
       ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.status={...this.status,reconnecting:true};events.onAgentStatus?.(this.status);channel.postMessage({type:'relay-status',status:this.status});this.retryTimer=setTimeout(()=>this.open(),this.retry);this.retry=Math.min(this.retry*2,30000);};
     },
     share(now){if(!this.status.connected||this.ws?.readyState!==1)return;clearTimeout(this.timer);const send=()=>this.ws?.readyState===1&&this.ws.send(JSON.stringify({type:'context',state:contextState()}));now?send():this.timer=setTimeout(send,150);},
