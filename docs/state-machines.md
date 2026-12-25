@@ -57,7 +57,7 @@ Must always hold:
 
 - Only the words that were sent leave the box, and only once they are saved.
 - Words, labels and time stay with their video version. A time chosen on another render is dropped; the words are not.
-- One press saves once, also when it is pressed again after a lost answer (`tried` keeps the stamp).
+- One press saves once, also when it is pressed again after a lost answer (`tried` keeps the stamp). Newer words joined to words that did land are sent alone (`withoutLanded`), here and in a reply.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ Must always hold:
 | kept | its version opens again | writing or saving | — |
 | kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
 
-Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video", "a time chosen on another render is dropped" and "labels or a time chosen for the next comment stay with their video".
+Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video", "a time chosen on another render is dropped", "words typed over a comment whose answer is lost" and "labels or a time chosen for the next comment stay with their video".
 
 ## Editors in the comment list
 
@@ -171,18 +171,21 @@ Must always hold:
 - One cut saves at a time.
 - A note's text is saved on the text before it (`was`), so a text saved elsewhere is not replaced.
 - A note that is not sent stays with its video. One that is being sent comes back only when its save fails.
-- A note on an open comment counts as unsaved until its save is confirmed. When the note closes first and the save fails, its words go to that comment's own editor (`keepNote`), after a reply that is being typed there.
+- A note on an open comment counts as unsaved until its save is confirmed. When the note closes first and the save fails, its words go to that comment's own editor (`keepNote`), one after the other, once no other words are being typed there.
+- Each note has its own state, so a slow save of one never touches the words in the next.
+- A new request sent again after a lost answer is saved once (`tried`), also when its words moved to another selection.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
 | selected | Delete or Restore | saving a cut | refused while another one saves |
 | saving a cut | saved or failed | nothing selected or selected | the generation must be the same |
 | any | new words, or another video | nothing selected | the generation goes up |
+| selected | choose other words, a pause or a join | selected | a half-typed request goes along (`takeAlong`); while a comment is open in the box, it waits |
 | selected | type in a comment's note | note waiting to save | not while a note is being sent |
 | note waiting to save | a pause, or leaving the note | selected | saves on one note follow each other; leaving also tries failed words once more |
 | selected | Enter | sending a note | not while another note is being sent |
 
-Tests: `tests/transcript-editing.test.mjs`, with "two savings of one note follow each other, and a text saved elsewhere since is not replaced"; in `tests/typed-words-browser.mjs` "every box", "a note that could not be saved waits" and "letters typed after Enter on a new request".
+Tests: `tests/transcript-editing.test.mjs`, with "two savings of one note follow each other, and a text saved elsewhere since is not replaced"; in `tests/typed-words-browser.mjs` "every box", "a note that could not be saved waits", "letters typed after Enter on a new request", "words in a second note", "a note whose comment has an edit with other words", "a new request sent again after a lost answer" and "a half-typed request goes along". The "pair:" cases there take every two boxes of `BOXES` together: a slow save in the first that works, fails or loses its answer, words in the second, an agent's request, and back again.
 
 ## Loading words into the panel
 
