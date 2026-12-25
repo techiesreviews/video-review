@@ -3,6 +3,7 @@ import {skipRemoved,previewDuration,exportCut,removedRanges,playbackRemovals} fr
 import {createWaveform} from './waveform-panel.js';
 import {barKey,suggestion,recentNotes,afterDelete,broughtBackLine,sentLine,barSpotOffWords,deletedIds,pauseOfCut} from './edit-bar-core.js';
 import {createTranscriptEditing,LOADING_TEXT,CUTS_REFUSED_TEXT,REFUSED_TEXT,REMOVED_TEXT} from './transcript-editing.js';
+import {RULES} from './review-core.js';
 import {clock} from './time-format.js';
 import {pageStorage} from './demo.js';
 import {waitingNotes} from './save-answer.js';
@@ -545,7 +546,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       if(!v)throw Error('Open a video first.');if(file.size>8*1024*1024)throw Error('Transcript files must be under 8 MB.');
       const json=JSON.parse(await file.text()),parsed=normalizeTranscript(json,v.durationMs,v.fps);
       if(json.draftEdits==null)delete parsed.draftEdits; // A file without cuts leaves the ones made here alone.
-      await backend.saveTranscript(v,parsed);if(videoId===v.id)await this.load(v,backend);
+      try{await backend.saveTranscript(v,parsed);}
+      catch(error){throw error.message===RULES.messages.cutsKept?Error('This file would remove cuts made here. Undo them first, or import a file without cuts.'):error;}
+      if(videoId===v.id)await this.load(v,backend);
     },
     tick,
     reflow,placeBar,

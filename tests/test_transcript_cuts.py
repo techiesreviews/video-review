@@ -71,6 +71,13 @@ class TranscriptCutTests(unittest.TestCase):
         self.assertEqual((ids(self.send(data,'Its own')),ids(store.get_transcript(data,'v.v1'))),(['c'],['a']))
         self.assertEqual(ids(self.send(data,'Corrected')),['c'])
 
+    def test_the_first_words_of_a_render_that_still_shows_the_earlier_cuts(self):
+        for case in CASES['carried']:
+            with self.subTest(case['name']):
+                data=self.review([['a',0,900,['W0']]]);self.new_render(data)
+                saved=self.send(data,'Its own',**{key:[cut(r) for r in rows] for key,rows in case['send'].items()})
+                self.assertEqual((ids(saved),ids(store.get_transcript(data,'v.v1'))),(case['saved'],['a']))
+
     def test_a_corrected_word_later_keeps_the_cuts_that_came_along_with_the_same_words(self):
         data=self.review([['a',0,900,['W0']]]);self.new_render(data)
         self.send(data);self.assertEqual(ids(self.send(data,'Corrected')),['a'])

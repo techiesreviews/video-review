@@ -81,6 +81,8 @@ function randomKey(){const bytes=crypto.getRandomValues(new Uint8Array(32));retu
 
 const APPLY_FAILED='The tab could not apply this change';
 const NO_ANSWER='It may still be reading a long file, or it was closed. Look with list_videos, get_comment or get_transcript before you send this again.';
+/** How long a tool waits: 0 to 50 seconds, and 25 when none or no number is given. */
+const waitMs=seconds=>{const n=Number(seconds??25);return Math.min(Math.max(Number.isFinite(n)?n:25,0),50)*1000;};
 const obj=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const TIME={type:['string','integer'],description:'Milliseconds, seconds ("201.5"), or a timecode such as "3:21.133" / "00:03:21.133".'};
 const LABELS={type:'array',items:{type:'string',enum:RULES.labels}};
@@ -196,7 +198,7 @@ export class ReviewSession extends DurableObject{
   }
   /** The end result of a change that was pending, waiting for it up to waitSeconds. */
   async getChange({changeId,waitSeconds},agent){
-    const deadline=Date.now()+Math.min(Math.max(Number(waitSeconds??25),0),50)*1000;
+    const deadline=Date.now()+waitMs(waitSeconds);
     while(true){
       const changes=await this.changes(),change=changes.find(c=>c.id===changeId&&c.agent===agent);
       if(!change)throw Error('No such change. A change is kept for an hour, and only if its answer was pending.');
@@ -242,7 +244,7 @@ export class ReviewSession extends DurableObject{
   async markSeen(comments){const delivered=(await this.ctx.storage.get('delivered'))||{};for(const c of comments)delivered[c.id]=reviewerStamp(c);await this.ctx.storage.put('delivered',delivered);}
 
   async waitForComments(args){
-    const limit=Math.min(Math.max(Number(args.waitSeconds??25),0),50)*1000,deadline=Date.now()+limit;
+    const deadline=Date.now()+waitMs(args.waitSeconds);
     while(true){
       const context=await this.context(),delivered=(await this.ctx.storage.get('delivered'))||{};
       const open=context.comments.filter(c=>c.status==='open');

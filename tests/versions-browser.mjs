@@ -242,6 +242,9 @@ try{
       assert.equal(answers[0][0].ok,false);assert.equal(answers[1][0].ok,false);assert.match(answers[1][0].error,/render before it did not open/);
       assert.equal((await app.state()).transcripts.demo.words[0].text,'NewWords');
       answers=await together([['order-5',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'later',text:'Later',startMs:0,endMs:700}]}}]]);assert.equal(answers[0][0].ok,true,'later words are not held to that failure');
+      // The words of the older version do not depend on that render.
+      answers=await together([['order-11',{...open,render:{keepRanges:[[60,0]]}}],['order-12',{action:'set-transcript',videoId:state.videos.find(v=>v.versionOf).id,transcript}]]);
+      assert.deepEqual(answers.map(([a])=>a.ok),[false,true]);
       // A reply in between is applied, and does not hide the failure from the words after it.
       answers=await together([['order-8',{...open,render:{keepRanges:[[60,0]]}}],['order-9',{action:'reply',id:'open-late',author:'ai',text:'On it'}],['order-10',{action:'set-transcript',videoId:'demo',transcript:newWords}]]);
       assert.deepEqual(answers.map(([a])=>a.ok),[false,true,false]);assert.match(answers[2][0].error,/render before it did not open/);

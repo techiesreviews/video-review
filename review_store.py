@@ -338,6 +338,7 @@ def _keep_cuts(directory,saved,result,data,video):
         older=read(directory/'transcripts'/(family[place]['id']+'.json'),None) if place<len(family) else None
         own=[e for e in own if e not in ((older or {}).get('draftEdits') or [])]
     kept=fit(own)
+    if not kept:return
     if data.get('draftEdits') is None:result['draftEdits']=kept
     elif data.get('draftEditsWas') is not None:result['draftEdits']=_on_newest_cuts(data,_cut_list(data['draftEdits'],video['durationMs']),kept,video,fit(data['draftEditsWas']))
     elif any(e not in result['draftEdits'] for e in kept):raise ValueError(MESSAGES['cutsKept'])

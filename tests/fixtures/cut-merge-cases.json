@@ -14,6 +14,11 @@
     {"name": "together they would leave nothing", "was": [], "mine": [["b", 2000, 4000, ["W2", "W3"]]], "now": [["a", 0, 2000, ["W0", "W1"]]], "saved": null},
     {"name": "a page from before this rule names no earlier cuts", "was": null, "mine": [["b", 2000, 2900, ["W2"]]], "now": [["a", 0, 900, ["W0"]]], "saved": ["b"]}
   ],
+  "carried": [
+    {"name": "no cuts of its own", "send": {}, "saved": []},
+    {"name": "a list that says which carried cut it started from", "send": {"draftEdits": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]], "draftEditsWas": [["a", 0, 900, ["W0"]]]}, "saved": ["a", "b"]},
+    {"name": "a list that shortens the carried cut", "send": {"draftEdits": [["a", 0, 700, ["W0"]]], "draftEditsWas": [["a", 0, 900, ["W0"]]]}, "saved": ["a"]}
+  ],
   "resend": [
     {"name": "the same words again", "send": {}, "saved": ["a"]},
     {"name": "the same words with the video's own mapping spelled out", "send": {"keepRanges": [[0, 100]], "fps": 25}, "saved": ["a"]},
