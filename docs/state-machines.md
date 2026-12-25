@@ -156,7 +156,7 @@ Must always hold:
 - Cuts are only saved onto the words and the version they were made on (`onVersion`). A new render with the same words refuses them, and the page says so and shows its words. A page from before that field is checked on the words only.
 - A save is applied to the newest cuts. It names the list it started from (`draftEditsWas`), so what another tab or an agent changed since stays. A page from before that field replaces the list.
 - Two changes to the same stretch are never mixed: the later one is refused (`cutsChanged`) and the page shows the cuts saved now.
-- Words sent again never take cuts away. Only a list with `draftEditsWas` changes or clears them, and it does not bring back a cut that was undone since.
+- Words sent again for the same render and mapping never take cuts away. Only a list with `draftEditsWas` changes or clears them, and it does not bring back a cut that was undone since.
 - Words for the same render that differ keep the cuts at their times, on the words spoken there.
 
 | From | Event | To | Guard |
@@ -283,7 +283,7 @@ Tests: `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fix
 Kept in `cloud/worker.js` (`tokens`, `machine`, `queue`, `results`, `changes`).
 
 States of a key: **none**; **made, not used**; **in use**; **machine connection blocked**. States of a change: **queued**; **answered**; **pending** (no answer within the wait); **no answer** (two minutes without one).
-A change is kept for an hour once its agent heard pending (`changes`, with the last state it heard in `told`), and only the
+A change whose agent heard pending is kept for an hour from when it was sent (`changes`, with the last state it heard in `told`), and only the
 last 50 changes of a session are kept.
 
 Must always hold: Disconnect ends every key at once and blocks the machine connection. An agent hears the end of a

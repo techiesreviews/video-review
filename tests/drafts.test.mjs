@@ -26,3 +26,16 @@ test('what the boxes hold is kept until it is empty, and storage that refuses is
   items.set('d','not json');assert.deepEqual(drafts.read(),{});
   const blocked=keptDrafts(null,'d');blocked.save(words);assert.deepEqual(blocked.read(),{});
 });
+test('kept words come back when their tab is free, and stay with the original when it is not',async()=>{
+  const start=answer=>{
+    const items=new Map([['d',JSON.stringify({comments:[{videoId:'v'}],tab:'one'})]]),asked=[];
+    const storage={getItem:key=>items.get(key)??null,setItem:(key,value)=>items.set(key,value),removeItem:key=>items.delete(key)};
+    const locks={request:async(name,options,run)=>{asked.push(name);if(name==='d:one'&&answer)throw Object.assign(Error('No lock'),{name:answer});return run();}};
+    return {items,asked,drafts:keptDrafts(storage,'d',locks)};
+  };
+  const tabOf=({items,drafts})=>{drafts.save({comments:[{videoId:'w'}]});return JSON.parse(items.get('d')).tab;};
+  const free=start(null);assert.equal((await free.drafts.claim()).comments.length,1);assert.equal(tabOf(free),'one');
+  const duplicate=start('TimeoutError');assert.deepEqual(await duplicate.drafts.claim(),{});assert.equal(duplicate.items.size,0);
+  assert.notEqual(tabOf(duplicate),'one');assert.equal(duplicate.asked.length,2,'it holds a lock of its own');
+  assert.equal((await start('SecurityError').drafts.claim()).comments.length,1,'locks that do not work cost no words');
+});
