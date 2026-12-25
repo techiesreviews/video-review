@@ -148,6 +148,19 @@ try{
     assert.equal(await count(),String(open.length+1));
     await page.locator('.comment',{hasText:'My own comment'}).waitFor();
 
+    // What needs a second tab or an agent plays by itself: an edit that clashes, and a request while a reply is typed.
+    const box=async(text,name)=>{const comment=page.locator('.comment',{hasText:text});await comment.hover();await comment.getByRole('button',{name,exact:true}).click();return page.locator('.comment',{has:page.locator('.edit-box')});};
+    const clash=await box('Another tab changes it at the same time.','Edit');await clash.locator('.edit-box').fill('My own version');await clash.getByRole('button',{name:'Save',exact:true}).click();
+    await clash.getByText('This comment changed while you were editing it.').waitFor();
+    assert.equal(await clash.locator('.saved-now').innerText(),'Edit this comment and save it. Another tab wrote this line.');await shot('clash');
+    await clash.getByRole('button',{name:'Save your words',exact:true}).click();await page.locator('.comment',{hasText:'My own version'}).waitFor();
+    const answer=await box('I ask to open version 1.','Reply');await answer.locator('.edit-box').fill('Half a reply');
+    await page.locator('#agentWants').waitFor();assert.equal(await page.locator('#agentWantsText').innerText(),'The AI wants to open Moving shapes, version 1.');await shot('wants');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The request fits the screen.');
+    await page.locator('#agentWantsOpen').click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-18)<.1);
+    await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').first().click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-20)<.1);
+    assert.equal(await answer.locator('.edit-box').inputValue(),'Half a reply');await answer.getByRole('button',{name:'Cancel',exact:true}).click();
+
     // The transcript, and a search that finds its words.
     await show('text');
     assert.equal(await page.locator('.transcript-word').count(),DEMO.transcript.words.length);

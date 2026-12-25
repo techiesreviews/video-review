@@ -234,6 +234,11 @@ test('a comment change whose answer was lost is judged by what it changed',()=>t
   for(const change of [{status:'done'},{text:'Other'},{labels:['Important'],labelsWere:['Music']}])assert.equal(await tried(change),'saved',JSON.stringify(change));
 }));
 
+test('a refused edit brings the text that is there now',()=>throughTunnel(async(backend,app)=>{
+  app.answer=async()=>response(409,{error:'Changed',now:'Theirs'});
+  assert.equal((await backend.apply({action:'update',id:'N1',text:'Mine',textWas:'Old'}).catch(e=>e)).now,'Theirs');
+}));
+
 test('an error the app explains keeps its own words',()=>throughTunnel(async(backend,app)=>{
   app.answer=async()=>response(500,{error:'Disk full'});
   const error=await saveCut(backend).catch(e=>e);
@@ -248,6 +253,10 @@ test('a comment added or closed while its answer was lost is not sent again; one
   app.answer=refused;await assert.rejects(backend.apply(close),/Not saved/);
   app.answer=lose(()=>{app.comments[0].status='done';});
   assert.equal((await backend.apply(close))[0].status,'done');
+  const reply={action:'reply',id:'N1',text:'Yes',replyId:'r1'};
+  app.answer=refused;await assert.rejects(backend.apply(reply),/Not saved/);
+  app.answer=lose(()=>{app.comments[0].replies=[{id:'r1',text:'Yes'}];});
+  assert.equal((await backend.apply(reply))[0].replies.length,1,'a reply is found by its id');
   app.answer=refused;
   assert.equal((await backend.apply({action:'delete',id:'N1'}).catch(e=>e)).unsure,true,'a command it cannot look up stays unsure');
 }));

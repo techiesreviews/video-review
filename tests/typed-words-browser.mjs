@@ -1,0 +1,267 @@
+// Words a person types in a comment, a reply or an edit are never lost, saved twice or replaced without asking.
+// Every case runs hosted (comments in the browser) or against the local app, at desktop and phone width, on a small
+// made-up review. Run: node tests/typed-words-browser.mjs (needs Playwright and Python).
+// TYPED_FILTER=<part of a name> runs those cases only; TYPED_SHOTS=<folder> saves pictures, light and dark.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {chromium} from 'playwright';
+
+const PYTHON=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3'),shots=process.env.TYPED_SHOTS;
+const video={id:'v',title:'Review',label:'Cut',durationMs:8000,fps:30,keepRanges:[[0,240]]},other={...video,id:'w',title:'Another video',label:'Other'};
+const mine={id:'mine',videoId:'v',startMs:1000,endMs:null,category:'edit',status:'open',author:'you',text:'Mine',createdAt:'2026-01-01T00:00:00Z',replies:[]};
+const second={...mine,id:'second',startMs:2000,text:'Second'};
+const words=[0,1,2,3].map(i=>({id:'W'+i,text:'word'+i,startMs:i*1000+50,endMs:i*1000+900}));
+const transcripts={v:{words,cuts:[],revision:'synthetic'}};
+const wav=Buffer.alloc(44+8000*8*2);
+wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+
+const temp=await mkdtemp(join(tmpdir(),'video-typed-words-')),browser=await chromium.launch();
+if(shots)await mkdir(shots,{recursive:true});
+const pause=ms=>new Promise(done=>setTimeout(done,ms));
+const until=async(what,test)=>{for(let i=0;i<60;i++){if(await test())return;await pause(100);}throw Error(`Never happened: ${what}`);};
+const card=(page,id)=>page.locator(`.comment[data-id="${id}"]`);
+const button=(box,name)=>box.getByRole('button',{name,exact:true});
+const openBox=async(page,id,name)=>{const box=card(page,id);await box.hover();await button(box,name).click();await box.locator('.edit-box').waitFor();return box;};
+const composer=page=>page.locator('#noteText');
+const wants=page=>page.locator('#agentWants');
+
+/** One open review in a fresh browser: page, other() for a second tab, saved() for what the store holds, ask() for an agent's open_video. */
+async function hosted(width,colorScheme){
+  const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390,colorScheme}),errors=[];
+  let ws,n=0;const answers=new Map();
+  const tab=async({deaf=false}={})=>{
+    const page=await context.newPage();page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
+    // A deaf tab has not heard yet what another tab saved.
+    if(deaf)await page.addInitScript(()=>{window.BroadcastChannel=class{postMessage(){}close(){}};});
+    await page.addInitScript(()=>{delete window.showOpenFilePicker;});
+    await page.route('**/*',route=>{const {hostname,pathname}=new URL(route.request().url());
+      if(hostname!=='review.example')return route.abort();
+      if(pathname==='/api/local')return route.fulfill({json:{local:false}});
+      return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});});
+    await page.routeWebSocket('**/api/tab/**',socket=>{ws=socket;socket.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='op-result')answers.get(msg.id)?.(msg);});socket.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));});
+    await page.goto('https://review.example');return page;
+  };
+  const page=await tab();
+  await page.locator('#moreBtn').click();const chooser=page.waitForEvent('filechooser');await page.locator('#importBtn').click();
+  await (await chooser).setFiles({name:'review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({videos:[video,other],comments:[mine,second],transcripts}))});
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');
+  return {page,errors,mode:'hosted',other:tab,
+    saved:()=>page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review');open.onsuccess=()=>{const read=open.result.transaction('kv').objectStore('kv').get('state');read.onsuccess=()=>{open.result.close();done(read.result.comments);};};})),
+    ask:cmd=>new Promise(done=>{const id='op'+n++;answers.set(id,done);ws.send(JSON.stringify({type:'op',op:{id,cmd:{action:'open-video',atMs:null,commentId:null,render:{},...cmd}}}));}),
+    close:()=>context.close()};
+}
+async function local(width,colorScheme){
+  const data=await mkdtemp(join(temp,'local-')),media=join(data,'silence.wav'),errors=[];
+  const put=async(name,value)=>{await writeFile(join(data,name+'.new'),JSON.stringify(value));await rename(join(data,name+'.new'),join(data,name));};
+  await writeFile(media,wav);await mkdir(join(data,'transcripts'));
+  await put('manifest.json',[video,other].map(v=>({...v,path:media})));await put('comments.json',{comments:[mine,second]});await put('transcripts/v.json',transcripts.v);
+  const server=spawn(PYTHON,['-u','server.py','--port','0','--data-dir',data],{windowsHide:true,stdio:['ignore','pipe','ignore']});
+  const gone=new Promise(done=>server.once('exit',done));
+  const base=await new Promise((done,fail)=>{let said='';server.stdout.on('data',text=>{said+=text;const url=said.match(/http:\S+/)?.[0];if(url)done(url);});server.once('error',fail);});
+  const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390,colorScheme});
+  const tab=async()=>{const page=await context.newPage();page.setDefaultTimeout(6000);page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent!=='Video Review'&&document.querySelector('#video').readyState>=1);return page;};
+  const page=await tab();
+  if(await page.locator('#videoTitle').textContent()!=='Review'){await page.locator('#videoSelect').evaluate(n=>{n.value='v';n.onchange({target:n});});await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');}
+  return {page,errors,mode:'local',other:async()=>{const p=await tab();if(await p.locator('#videoTitle').textContent()!=='Review')throw Error('wrong video');return p;},
+    saved:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments,
+    change:edit=>readFile(join(data,'comments.json'),'utf8').then(text=>{const all=JSON.parse(text);edit(all.comments);return put('comments.json',all);}),
+    ask:async cmd=>{await put('view-request.json',{id:crypto.randomUUID(),atMs:null,commentId:null,...cmd,createdAt:new Date().toISOString()});await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));return {ok:true};},
+    /** Keeps comment saves waiting until go(); lose: the app saves it, but the answer never comes back. */
+    hold:async({lose=false,fail=false}={})=>{
+      let go,sent=0;const gate=new Promise(done=>go=done);
+      const handle=async route=>{if(route.request().method()!=='POST')return lose||fail?route.abort():route.fallback();sent++;if(lose){await route.fetch();await gate;return route.abort();}await gate;return fail?route.abort():route.continue();};
+      await page.route('**/api/comments',handle);
+      return {go,sent:()=>sent,stop:()=>page.unroute('**/api/comments',handle)};
+    },
+    close:async()=>{await context.close();server.kill();await gone;}};
+}
+
+const jobs=[];
+function check(name,modes,run){if(!process.env.TYPED_FILTER||name.includes(process.env.TYPED_FILTER))for(const mode of modes)for(const width of [1440,390])jobs.push({name,mode,width,run});}
+const both=[hosted,local];
+const showComments=async(page,width)=>{if(width===390)await page.locator('.panel[data-on] [data-tab=comments]').click();await composer(page).waitFor();};
+const shot=async(page,name,width)=>{if(!shots)return;for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});await pause(250);await page.screenshot({path:join(shots,`${name}-${width}-${scheme}.png`)});}};
+
+// A. An agent opens a video while the person types.
+check('a comment being typed stays when an agent opens another video, and comes back with its version',both,async({page,ask,mode},width)=>{
+  await composer(page).fill('Half a comment');await button(page.locator('#composer'),'Music').click();
+  await page.locator('#stamp').click();await page.locator('#noteStart').fill('1');await page.locator('#noteEnd').fill('3');await page.locator('#noteEnd').press('Enter');
+  const answer=await ask({videoId:'w',atMs:500});
+  await wants(page).waitFor();
+  assert.equal(await page.locator('#videoTitle').textContent(),'Review','The screen stays');
+  assert.equal(await composer(page).inputValue(),'Half a comment');
+  assert.match(await wants(page).innerText(),/The AI wants to open Another video/);
+  if(mode==='hosted'){assert.equal(answer.ok,true);assert.equal(answer.result.opened,null,'The agent is not told that it is open');assert.equal(answer.result.waiting,'Other');}
+  await shot(page,'wants',width);
+  await button(wants(page),'Open').click();
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Another video');
+  assert.equal(await wants(page).isVisible(),false);
+  await showComments(page,width);
+  assert.equal(await composer(page).inputValue(),'','The other video has its own empty box');
+  await page.locator('#videoSelect').evaluate(n=>{n.value='v';n.onchange({target:n});});
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');
+  assert.equal(await composer(page).inputValue(),'Half a comment');
+  assert.deepEqual(await page.locator('#draftLabels [aria-pressed=true]').allTextContents(),['Music']);
+  assert.equal(await page.locator('#stamp').textContent(),'0:01.000 – 0:03.000');
+});
+check('a reply and an edit being typed stay when an agent opens the same video or another',both,async({page,ask},width)=>{
+  await (await openBox(page,'mine','Reply')).locator('.edit-box').fill('Half a reply');
+  await (await openBox(page,'second','Edit')).locator('.edit-box').fill('Second, longer');
+  await ask({videoId:'v'});await pause(400);
+  assert.equal(await card(page,'mine').locator('.edit-box').inputValue(),'Half a reply');
+  assert.equal(await card(page,'second').locator('.edit-box').inputValue(),'Second, longer');
+  await ask({videoId:'v',atMs:5000,commentId:'second'});await wants(page).waitFor();
+  assert.match(await wants(page).innerText(),/The AI wants to show Review at 0:05/);
+  await ask({videoId:'w'});await wants(page).getByText('Another video').waitFor();
+  assert.equal(await page.locator('#videoTitle').textContent(),'Review');
+  await button(wants(page),'Open').click();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Another video');
+  await page.locator('#videoSelect').evaluate(n=>{n.value='v';n.onchange({target:n});});await showComments(page,width);
+  assert.equal(await card(page,'mine').locator('.edit-box').inputValue(),'Half a reply');
+  assert.equal(await card(page,'second').locator('.edit-box').inputValue(),'Second, longer');
+  // The filters hide comments, never words that are not sent yet.
+  await page.locator('[data-filter=done]').click();
+  assert.equal(await card(page,'mine').locator('.edit-box').inputValue(),'Half a reply');
+});
+check('an agent opens a video at once when nothing is typed, and Not now keeps the screen',both,async({page,ask})=>{
+  await composer(page).fill('Words');await ask({videoId:'w'});await button(wants(page),'Not now').click();
+  assert.equal(await wants(page).isVisible(),false);assert.equal(await page.locator('#videoTitle').textContent(),'Review');
+  await composer(page).fill('');const answer=await ask({videoId:'w'});
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Another video');
+  if(answer.result)assert.equal(answer.result.opened,'Other');
+});
+
+// B. Reply saves once, and its words stay until they are saved.
+const enterTwice=box=>box.evaluate(n=>{for(let i=0;i<2;i++)n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
+check('Enter pressed twice on Reply saves one reply',both,async({page,saved})=>{
+  const box=await openBox(page,'mine','Reply');await box.locator('.edit-box').fill('Once');
+  await enterTwice(box.locator('.edit-box'));
+  await box.locator('.reply').first().waitFor();await pause(300);
+  assert.deepEqual((await saved()).find(c=>c.id==='mine').replies.map(r=>r.text),['Once']);
+  assert.equal(await box.locator('.edit-box').count(),0,'The box closes once it is saved');
+});
+check('a reply whose save fails keeps its words, and trying again saves it once',[local],async({page,saved,hold,change},width)=>{
+  const box=await openBox(page,'mine','Reply'),typing=box.locator('.edit-box');await typing.fill('Keep me');
+  const line=await hold({lose:true});await typing.press('Enter');
+  await until('the save is sent',()=>line.sent()===1);
+  assert.equal(await typing.inputValue(),'Keep me','The words stay while the save runs');
+  line.go();await box.getByText('No answer, so this may not be saved. Try again.').waitFor();
+  await shot(page,'reply-failed',width);await line.stop();
+  // Something else changes and the list is drawn again.
+  await change(all=>{all.find(c=>c.id==='second').text='Second, changed';});
+  await card(page,'second').getByRole('button',{name:'Resolve',exact:true}).click();await pause(300);
+  assert.equal(await typing.inputValue(),'Keep me');
+  await button(box,'Reply').click();await until('the box closes',async()=>!await typing.count());
+  assert.deepEqual((await saved()).find(c=>c.id==='mine').replies.map(r=>r.text),['Keep me']);
+});
+check('a late save does not close another box, and letters typed after Enter stay',[local],async({page,saved,hold})=>{
+  const first=await openBox(page,'mine','Reply');await first.locator('.edit-box').fill('One');
+  const line=await hold();await first.locator('.edit-box').press('Enter');await until('the save is sent',()=>line.sent()===1);
+  await first.locator('.edit-box').press('End');await first.locator('.edit-box').pressSequentially(' and two');
+  const later=await openBox(page,'second','Edit');await later.locator('.edit-box').fill('Second, longer');
+  line.go();await first.locator('.reply').waitFor();
+  assert.equal(await first.locator('.reply p').innerText(),'One');
+  assert.equal(await first.locator('.edit-box').inputValue(),'and two');
+  assert.equal(await later.locator('.edit-box').inputValue(),'Second, longer');
+  await button(first,'Reply').click();await until('both replies are saved',async()=>(await saved())[0].replies.length===2);
+  assert.deepEqual((await saved())[0].replies.map(r=>r.text),['One','and two']);
+});
+
+// C. Words typed while a comment is being saved.
+check('letters, a label and a time chosen while a comment is saving stay',[local],async({page,saved,hold},width)=>{
+  const line=await hold(),box=composer(page);
+  await box.fill('First');await box.press('Enter');await until('the save is sent',()=>line.sent()===1);
+  await box.press('End');await box.pressSequentially(' then more');
+  await button(page.locator('#composer'),'SFX').click();
+  await page.locator('#stamp').click();await page.locator('#noteStart').fill('4');await page.locator('#noteStart').press('Enter');
+  await box.evaluate(n=>n.setSelectionRange(11,15));
+  line.go();await page.locator('.comment',{hasText:'First'}).waitFor();
+  assert.equal(await box.inputValue(),'then more');
+  assert.deepEqual(await box.evaluate(n=>[n.selectionStart,n.selectionEnd,document.activeElement===n]),[5,9,true],'“more” is still selected');
+  assert.deepEqual(await page.locator('#draftLabels [aria-pressed=true]').allTextContents(),['SFX']);
+  assert.equal(await page.locator('#stamp').textContent(),'0:04.000');
+  const [sent]=(await saved()).filter(c=>c.text==='First');assert.deepEqual([sent.startMs,sent.labels],[0,[]]);
+  await shot(page,'newer-words',width);
+});
+check('the same words typed again while a comment is saving are a new comment',[local],async({page,saved,hold})=>{
+  const line=await hold(),box=composer(page);
+  await box.fill('Again');await box.press('Enter');await until('the save is sent',()=>line.sent()===1);
+  await box.fill('');await box.pressSequentially('Again');
+  line.go();await page.locator('.comment',{hasText:'Again'}).waitFor();
+  assert.equal(await box.inputValue(),'Again');
+  await page.locator('#saveNote').click();await until('both are saved',async()=>(await saved()).filter(c=>c.text==='Again').length===2);
+  assert.equal(await box.inputValue(),'');
+});
+check('a comment that fails to save keeps its words, also after the box was used for others, and is saved once',[local],async({page,saved,hold})=>{
+  const box=composer(page);let line=await hold({lose:true});
+  await box.fill('Not lost');await box.press('Enter');await until('the save is sent',()=>line.sent()===1);
+  line.go();await page.locator('#error').getByText('may not be saved').waitFor();await line.stop();
+  assert.equal(await box.inputValue(),'Not lost');
+  await page.locator('#saveNote').click();await until('the box is empty',async()=>await box.inputValue()==='');
+  assert.equal((await saved()).filter(c=>c.text==='Not lost').length,1,'The first try had landed');
+  line=await hold({fail:true});
+  await box.fill('Sent first');await box.press('Enter');await until('the save is sent',()=>line.sent()===1);
+  await box.fill('Written over it');line.go();await page.locator('#error').getByText('may not be saved').waitFor();
+  assert.equal(await box.inputValue(),'Sent first\nWritten over it');
+});
+check('a comment saved after the person left the video leaves the box there empty and the new screen alone',[local],async({page,saved,hold},width)=>{
+  const line=await hold(),box=composer(page);
+  await box.fill('On its way');await box.press('Enter');await until('the save is sent',()=>line.sent()===1);
+  await page.locator('#videoSelect').evaluate(n=>{n.value='w';n.onchange({target:n});});await showComments(page,width);
+  await box.fill('For the other video');line.go();await until('it is saved',async()=>(await saved()).some(c=>c.text==='On its way'));await pause(300);
+  assert.equal(await box.inputValue(),'For the other video');
+  await page.locator('#videoSelect').evaluate(n=>{n.value='v';n.onchange({target:n});});await showComments(page,width);
+  assert.equal(await box.inputValue(),'');
+});
+
+// D. Two editors on one comment.
+check('an edit of a comment that changed elsewhere shows both texts and saves the one the person chooses',both,async({page,other,saved,mode},width)=>{
+  const there=await other({deaf:true});await showComments(there,width);
+  const text=async()=>(await saved()).find(c=>c.id==='mine').text;
+  const here=await openBox(page,'mine','Edit'),theirs=await openBox(there,'mine','Edit');
+  await here.locator('.edit-box').fill('Text from the first tab');await theirs.locator('.edit-box').fill('Text from the second tab');
+  await button(here,'Save').click();await until('the first is saved',async()=>await text()==='Text from the first tab');
+  await button(theirs,'Save').click();await theirs.getByText('This comment changed while you were editing it.').waitFor();
+  assert.equal(await text(),'Text from the first tab','Nothing is overwritten');
+  assert.equal(await theirs.locator('.saved-now').innerText(),'Text from the first tab');
+  assert.equal(await theirs.locator('.edit-box').inputValue(),'Text from the second tab');
+  await shot(there,`clash-${mode}`,width);
+  await button(theirs,'Save your words').click();await until('the second is chosen',async()=>await text()==='Text from the second tab');
+  await until('the box closes',async()=>!await theirs.locator('.edit-box').count());
+  // And the other choice.
+  if(mode==='local')await there.reload();else await there.goto('https://review.example');
+  await showComments(there,width);await openBox(there,'mine','Edit');
+  const again=await openBox(page,'mine','Edit');await again.locator('.edit-box').fill('Third');await button(again,'Save').click();
+  await until('the third is saved',async()=>['Third','Text from the second tab'].includes(await text())&&!await again.locator('.edit-box').count()||await again.locator('.saved-now').count());
+  if(await again.locator('.saved-now').count())await button(again,'Save your words').click();
+  await until('the third is saved',async()=>await text()==='Third');
+  await theirs.locator('.edit-box').fill('Never mind');await button(theirs,'Save').click();
+  await button(theirs,'Keep the saved text').click();await theirs.locator('.edit-box').waitFor({state:'detached'});
+  assert.equal(await text(),'Third');
+});
+check('a comment changed from the transcript’s note box does not replace newer text',[local],async({page,saved,change},width)=>{
+  await card(page,'mine').locator('.ts').click();
+  if(width===390)await page.locator('.panel[data-on] [data-tab=text]').click();
+  const note=page.locator('#transcriptNote');await note.waitFor();assert.equal(await note.inputValue(),'Mine');
+  await change(all=>{all.find(c=>c.id==='mine').text='Changed elsewhere';});
+  await note.press('End');await note.pressSequentially(' and more');
+  const box=card(page,'mine');await box.getByText('This comment changed while you were editing it.').waitFor();
+  assert.equal((await saved())[0].text,'Changed elsewhere');
+  assert.equal(await box.locator('.saved-now').innerText(),'Changed elsewhere');
+  assert.equal(await box.locator('.edit-box').inputValue(),'Mine and more');
+});
+
+let failed=0;
+async function work(){for(let job;job=jobs.shift();){
+  const {name,mode,width,run}=job,label=`${name}, ${mode===hosted?'hosted':'on this computer'}, at ${width}`;let review;
+  try{review=await mode(width,'light');await showComments(review.page,width);await run(review,width);assert.deepEqual(review.errors,[]);console.log(`PASS ${label}`);}
+  catch(error){failed++;console.log(`FAIL ${label}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
+  finally{await review?.close();}
+}}
+// Each review has its own browser context and its own server, so four run beside each other.
+await Promise.all([1,2,3,4].map(work));
+await browser.close();await rm(temp,{recursive:true,force:true});
+console.log(`RESULT: ${failed?'FAILED':'ok'} typed-words-browser ${failed} failed`);
+process.exitCode=failed?1:0;

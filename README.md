@@ -171,7 +171,7 @@ The agent gets these tools:
 | `add_comment` | Flag a moment or range for you to check, with optional `labels`. |
 | `set_comment_labels` | Replace a comment’s `labels` by `commentId`. Send an empty list to clear them. |
 | `register_video` | Add a different video under a new id so you can review it. A render of review fixes replaces the reviewed file instead and becomes the next version of that video. |
-| `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`, and `previousPath` if it moved the old file to another folder. |
+| `open_video` | Switch the open review page to a version, optionally at a time or on a comment (within a few seconds; while you are typing, the page asks you first). After re-rendering a file in place, the agent passes the new `durationMs` and `keepRanges`, and `previousPath` if it moved the old file to another folder. |
 
 Writes from the browser and the MCP server go through a shared lock, so neither overwrites the other. After updating Video Review, restart the AI editor (or its MCP server) as well as the app: an MCP server still running the older code uses the older lock files and would not wait for the app.
 
