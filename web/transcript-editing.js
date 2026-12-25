@@ -70,6 +70,8 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   let sending=null,tried=null;
   // The comment the note box is editing (opened from the comment list), and its typing not yet saved.
   let note={id:null,base:'',was:undefined},pendingNote=null,cancelNoteTimer=null;
+  // Notes with a save on its way, also after they closed.
+  const flights=new Set();
   // Notes typed with a Delete, by comment id: Undo hands them back to the box.
   const cutNotes=new Map();
   // The loudness of each video by id ({env, promise, waited, from, standsFor}, see setLoudness). The cuts a Delete took
@@ -152,13 +154,13 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     if(pending)saveNote(pending.note,pending.text).catch(onError);
   }
   /** True while the open note holds words that no save has confirmed. */
-  const noteUnsaved=()=>!!note.id&&note.typed!=null&&note.typed!==(note.saved??note.was);
+  const unsavedIn=own=>!!own.id&&own.typed!=null&&own.typed!==(own.saved??own.was),noteUnsaved=()=>unsavedIn(note);
   /** The note closes: words whose save failed are tried once more, and go to keepNote when that fails too. */
   function leaveNote(){flushNote();if(noteUnsaved()&&note.flying!==note.typed)saveNote(note,note.typed).catch(onError);}
   /** Saves a comment's text. was: the text it is based on, so a text saved elsewhere since is not replaced (updateRequest
    *  then answers null and shows both); such saves run one after the other, each based on the one before it. */
   function saveNote(own,text){
-    own.flying=text;
+    own.flying=text;flights.add(own);
     const save=async()=>{
       try{
         const saved=await updateRequest(own.id,text,own.was,own.maybe,own);
@@ -169,7 +171,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
         if(error.unsure)own.maybe=text; // It may be there now, and is then this person's own.
         if(own!==note&&own.typed===text)keepNote(own,text,error);
         throw error;
-      }finally{if(own.flying===text)own.flying=null;}
+      }finally{if(own.flying===text){own.flying=null;flights.delete(own);}}
     };
     return own.saving=own.saving&&own.was!==undefined?own.saving.catch(()=>{}).then(save):save(); // The save before this one reported its own error.
   }
@@ -566,7 +568,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
         tried=null;if(!said)return {kind:'sent',current:selection===chosen};
       }
       const same=JSON.stringify([place,said,ask.editRequest]);
-      if(tried?.same!==same)tried={same,place,createdAt:new Date().toISOString()};
+      if(tried?.same!==same){const createdAt=new Date().toISOString();tried={same,place,createdAt,asked:{videoId:video.id,createdAt,text:said}};}
       try{await request({...ask,text:said,createdAt:tried.createdAt});tried=null;}
       catch(error){if(error.unsure&&tried)tried.lost=error.asked;throw error;}
       return {kind:'sent',current:selection===chosen};
@@ -616,6 +618,12 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get noteId(){return note.id;},
     get openNote(){return note;},
     get noteUnsaved(){return noteUnsaved();},
+    /** Notes with words that no save has confirmed: the open one, and closed ones on their way. */
+    get unsavedNotes(){return [...new Set([note,...flights])].filter(unsavedIn);},
+    /** How to find the last new request that is not known to be saved ({videoId,createdAt,text}), or null. */
+    get asked(){return tried?.asked??null;},
+    /** The page loaded again after such a request: when the same words are sent now, it is looked for first. */
+    askedBefore(asked){tried={asked,lost:asked};},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
     setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,resumeNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,

@@ -5,7 +5,7 @@ import {searchLibrary,storeTranscript} from './transcript-core.js';
 
 // The address decides: with ?demo the page never opens the real library or the link to agents (docs/adr/0010-the-demo.md).
 export const inDemo=new URLSearchParams(globalThis.location?.search).has('demo');
-/** Where the page keeps its settings. The demo's last as long as its tab and never reach the real ones. Only the demo uses sessionStorage, so starting again empties all of it. */
+/** Where the page keeps its settings. The demo's last as long as its tab and never reach the real ones. The tab's sessionStorage also keeps the words typed in the real app (keptDrafts in drafts.js); starting the demo again leaves those. */
 export const pageStorage=()=>inDemo?sessionStorage:localStorage;
 
 const KEY='techies-review-demo',SEED=JSON.stringify(DEMO);

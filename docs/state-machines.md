@@ -9,6 +9,7 @@ An **explicit** machine is defined in one place in the code. An **implicit** one
 | [Comment life](#comment-life) | explicit | A comment is written, answered, resolved or reopened, deleted, and brought back with Undo. |
 | [Writing a new comment](#writing-a-new-comment) | explicit | The box for a new comment, one per video version. |
 | [Editors in the comment list](#editors-in-the-comment-list) | explicit | The small boxes for an edit, a reply and the labels. |
+| [Words that are not saved, after a reload](#words-that-are-not-saved-after-a-reload) | explicit | What was typed and not saved comes back in its own box. |
 | [An agent's request to open a video](#an-agents-request-to-open-a-video) | explicit | Opens at once, or waits while words are not saved. |
 | [Preview cuts and saved words](#preview-cuts-and-saved-words) | implicit | The words of a video and the cuts made in them are saved together. |
 | [Versions and new renders](#versions-and-new-renders) | explicit | A render becomes a version; the one before it keeps its words, cuts and resolved comments. |
@@ -68,6 +69,7 @@ Must always hold:
 | writing or saving | another version opens | kept | — |
 | kept | its version opens again | writing or saving | — |
 | kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
+| any | the page loads again | as it was | see [Words that are not saved, after a reload](#words-that-are-not-saved-after-a-reload) |
 
 Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video", "a time chosen on another render is dropped", "words typed over a comment whose answer is lost" and "labels or a time chosen for the next comment stay with their video".
 
@@ -97,6 +99,26 @@ Must always hold:
 | open | the list changes elsewhere | open | the list is drawn again around the box, which stays on the page; a box or labels nobody touched yet follow what is saved |
 
 Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay", "Enter pressed twice on Reply saves one reply", "a reply whose save fails keeps its words", "a late save does not close another box", "what changes elsewhere shows around a reply being typed", "an edit box and labels nobody touched yet follow what changes elsewhere", "an edit of a comment that changed elsewhere shows both texts", "an edit whose answer was lost", "a comment changed from the transcript’s note box" and "a refused note does not take the place of a reply being typed"; `tests/comment-fixes-browser.mjs`, `tests/comment-labels-browser.mjs` and `tests/sync-browser.mjs` for labels and refreshes.
+
+## Words that are not saved, after a reload
+
+Kept in the tab's `sessionStorage` (`keptDrafts` in `web/drafts.js`), written by `draftsNow` and read once by `bringDraftsBack` (`web/app.js`).
+
+States: **nothing kept**; **kept** (what every box in `BOXES` holds, per video version).
+
+Must always hold:
+
+- Two tabs never see each other's words, and nothing of it goes to a server or an agent. The words last as long as the tab: closing it ends them.
+- Words that were saved, sent or cleared do not come back. Words that were on their way count as not saved, unless the saved comments hold them.
+- Full or blocked storage never stops typing or saving.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| any | something is typed, chosen or saved, or the page goes away | kept, or nothing kept when every box is empty | not before the kept words are read |
+| kept | the page loads again | kept | before the first video shows; a note on an open comment comes back in that comment's own editor, and a request with its selection when those words are still the same |
+| any | Start the demo again | nothing kept, in the demo | the words of the real app stay |
+
+Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "an edit that comes back" and "full or blocked storage".
 
 ## An agent's request to open a video
 
