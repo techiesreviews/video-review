@@ -227,6 +227,8 @@ check('an edit of a comment that changed elsewhere shows both texts and saves th
   assert.equal(await text(),'Text from the first tab','Nothing is overwritten');
   assert.equal(await theirs.locator('.saved-now').innerText(),'Text from the first tab');
   assert.equal(await theirs.locator('.edit-box').inputValue(),'Text from the second tab');
+  const seen=await theirs.locator('.saved-now').evaluate(n=>{const a=n.getBoundingClientRect(),b=document.querySelector('#comments').getBoundingClientRect();return a.top>=b.top-1&&a.bottom<=b.bottom+1;});
+  assert.ok(seen,'The saved text is in sight');
   await shot(there,`clash-${mode}`,width);
   await button(theirs,'Save your words').click();await until('the second is chosen',async()=>await text()==='Text from the second tab');
   await until('the box closes',async()=>!await theirs.locator('.edit-box').count());

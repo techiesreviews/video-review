@@ -1,0 +1,317 @@
+# State machines
+
+The parts of Video Review that move through a fixed set of states: what the states are, what must always hold, and which moves exist. Read the table of a part before you change it. A change that adds, removes or guards a move also changes its table here, and names the test that covers it.
+
+An **explicit** machine is defined in one place in the code. An **implicit** one is spread over flags, timers or files. A dash in a Guard column means the move has no condition. Code is named by file and function, because line numbers go stale.
+
+| Machine | Type | What it does |
+| --- | --- | --- |
+| [Comment life](#comment-life) | explicit | A comment is written, answered, resolved or reopened, deleted, and brought back with Undo. |
+| [Writing a new comment](#writing-a-new-comment) | explicit | The box for a new comment, one per video version. |
+| [Editors in the comment list](#editors-in-the-comment-list) | explicit | The small boxes for an edit, a reply and the labels. |
+| [An agent's request to open a video](#an-agents-request-to-open-a-video) | explicit | Opens at once, or waits while words are not saved. |
+| [Preview cuts and saved words](#preview-cuts-and-saved-words) | implicit | The words of a video and the cuts made in them are saved together. |
+| [Versions and new renders](#versions-and-new-renders) | explicit | A render becomes a version; the one before it keeps its words, cuts and resolved comments. |
+| [Cutting words in the transcript](#cutting-words-in-the-transcript) | explicit | Selecting, cutting and restoring words, and the note that goes with them. |
+| [Loading words into the panel](#loading-words-into-the-panel) | implicit | Shows the right words when loads overlap. |
+| [The file of the open video](#the-file-of-the-open-video) | implicit | Plays, asks for permission, or asks for the file. |
+| [Link between this browser and the agent](#link-between-this-browser-and-the-agent) | implicit | One tab holds the line to the agent; the others follow it. |
+| [Agent session on the server](#agent-session-on-the-server) | implicit | Keeps the agent's keys and a short queue of changes. |
+| [Library](#library) | implicit | A video is listed, removed or restored with all its versions. |
+| [Telling the local agent what is on screen](#telling-the-local-agent-what-is-on-screen) | implicit | Reports the open video and the playhead. |
+| [Add a video window](#add-a-video-window) | implicit | Reads a chosen file and asks for a title and frame rate. |
+| [Link to the Studio Helper](#link-to-the-studio-helper) | implicit | Follows the helper that knows which video is active. |
+
+## Comment life
+
+Kept in `applyChange` (`web/review-core.js`: browser, demo and hosted app) and its twin `apply` (`review_store.py`: local app).
+
+States: **open**; **done** (shown as Resolved); **deleted** (in `deleted`, the last 20 only); **gone** (pushed out of that list).
+
+Must always hold:
+
+- A comment id is in the comments or in `deleted`, never in both.
+- Both stores give the same answer to the same change.
+- The same comment or reply sent twice is saved once.
+- An edit never replaces text its writer has not seen.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| none | `add` | open | the same stamp, text, range and author returns the first comment |
+| open or done | `update` with text | same | only the reviewer's own comments; with `textWas`, another text saved since is refused (`textChanged`) and sent back as `now` |
+| open or done | `update` with labels | same | with `labelsWere`, only the labels the person changed count |
+| open or done | `update` with a status | open or done | everything is checked before anything changes |
+| open or done | `reply` | same, or the status sent along | with `replyId`, the same reply again changes nothing; other words under that id are refused |
+| open or done | `delete` | deleted | — |
+| deleted | `restore` | as it was | refused when it is already back or its video is unknown |
+
+Tests: `tests/fixtures/review-rule-cases.json`, run by `tests/review-rules.test.mjs` and `tests/test_review_rules.py`; `tests/test_review_store_safety.py`; `test_an_edit_of_text_that_changed_elsewhere_answers_with_the_text_saved_now` in `tests/test_server.py`.
+
+## Writing a new comment
+
+Kept in `composer` and `composers` (`web/app.js`), with the rules for a box that is being saved in `web/drafts.js`.
+
+States: **empty**; **writing**; **saving** (`composer.sent` holds what was sent); **kept** (another version is open; the words, labels and time wait in `composers`).
+
+Must always hold:
+
+- Only the words that were sent leave the box, and only once they are saved.
+- Words, labels and time stay with their video version. A time chosen on another render is dropped; the words are not.
+- One press saves once, also when it is pressed again after a lost answer (`tried` keeps the stamp).
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| empty | type | writing | an open video |
+| writing | Send or Enter | saving | not while this box is saving |
+| saving | saved | empty, or writing with what is newer | words, labels and a time chosen since the send stay |
+| saving | failed | writing | the words sent come back, also when the box was used for others; the time stays unless a new one was chosen |
+| writing or saving | another version opens | kept | — |
+| kept | its version opens again | writing or saving | — |
+| kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
+
+Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words" and "a comment saved after the person left the video".
+
+## Editors in the comment list
+
+Kept in `editors` (`web/app.js`), one per comment. Each holds its mode (edit, reply or labels), its own box, and the text or labels it started from.
+
+States: **closed**; **open**; **saving** (`sent`); **refused** (its message shows under the box); **clash** (the comment changed elsewhere: both texts show).
+
+Must always hold:
+
+- An editor with words that are not saved closes only when the person saves or cancels. A redraw, a filter, another editor or another video keeps it.
+- A save closes only its own editor.
+- After a clash nothing is saved until the person chooses.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| closed | Reply, Edit or Labels | open | closes the editors that hold no words |
+| open or refused | Save, Reply or Enter | saving | not while it is saving; the text may not be empty |
+| saving | saved | closed, or open with what is newer | — |
+| saving | failed | refused | the words stay; the same reply keeps its `replyId` for the next try |
+| saving | another text is saved now | clash | — |
+| clash | Save your words | saving | based on the text shown as saved now |
+| clash | Keep the saved text | closed | — |
+| open, refused or clash | Cancel or Escape | closed | — |
+| closed or open | the transcript's note box is refused | clash | not over a reply that is being typed |
+| open | the list changes elsewhere | open | the list waits until the editors of this version are closed |
+
+Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay", "Enter pressed twice on Reply saves one reply", "a reply whose save fails keeps its words", "a late save does not close another box", "an edit of a comment that changed elsewhere shows both texts" and "a comment changed from the transcript’s note box"; `tests/comment-fixes-browser.mjs`, `tests/comment-labels-browser.mjs` and `tests/sync-browser.mjs` for labels and refreshes.
+
+## An agent's request to open a video
+
+Kept in `wanted` (`web/app.js`, `openFromAgent`). It comes from the relay (hosted) or `view-request.json` (local app).
+
+States: **nothing asked**; **waiting** (the line above the panels asks the person).
+
+Must always hold:
+
+- Words that are not saved keep the screen: a comment, a reply, an edit, or a note on chosen words.
+- An agent is never told that a waiting video is open. The hosted answer then has `opened: null` and `waiting`.
+- A new render of the open video loads at once; only the jump waits.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| nothing asked | request | nothing asked, video open | nothing unsaved, or the open video without a time or comment |
+| any | request | waiting | words are not saved; the newest request replaces the one before |
+| waiting | Open | nothing asked, video open | the words stay with their version |
+| waiting | Not now, or the person opens that video | nothing asked | — |
+
+Tests: in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "a reply and an edit being typed stay" and "an agent opens a video at once when nothing is typed"; `tests/demo-browser.mjs`.
+
+## Preview cuts and saved words
+
+Kept in `storeTranscript` (`web/transcript-core.js`) and `save_transcript` (`review_store.py`); the page knows which words it shows by `wordsShown` (`web/app.js`).
+
+States: **no words**; **words, no cuts**; **words with cuts**; **this tab is behind** (`wordsVersion` differs from `wordsShown`).
+
+Must always hold: cuts are only saved onto the words they were made on.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| words | save the cuts | words with cuts | refused when the saved words are no longer the same |
+| any | the agent sends words | words | the version rules decide which version keeps the earlier words and cuts |
+| behind | refresh | words | waits while a drag or a save is going on |
+
+Tests: `tests/transcript.test.mjs`, `tests/test_transcript_review.py`, `tests/save-answer-browser.mjs`.
+
+## Versions and new renders
+
+Kept in `web/versions.js` (`announceRender`, `applyRender`), `openFile` (`web/backend.js`) and `update_render` (`review_store.py`).
+
+States: **reviewed**; **announced** (a render is coming and this browser cannot read it yet); **words came first** (`incoming` or `outgoing`); **older version** (`versionOf`); **file unsure** (`fileUnsure`).
+
+Must always hold:
+
+- One file belongs to one version.
+- Open comments move to the newest version; resolved ones stay.
+- Words and cuts stay with the render they were made on.
+- A version and the comments that move with it are saved in one step.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| reviewed | a render that looks the same is announced | announced | — |
+| announced | the new file is opened, or the render differs | reviewed, as the next version | — |
+| reviewed | a render with a new length or new cuts | reviewed and older version | an older version refuses a render |
+| reviewed or announced | the person picks a file | reviewed | the file's identity and length are checked, and the video may not have changed meanwhile |
+
+Tests: `tests/version-announcement.test.mjs`, `tests/version-repeat.test.mjs`, `tests/test_versions.py`, `tests/file-identity.test.mjs`, `tests/versions-browser.mjs`.
+
+## Cutting words in the transcript
+
+Kept in `web/transcript-editing.js` (`generation`, `busy`, `sending`, `note`, `pendingNote`, `dueNotes`).
+
+States: **nothing selected**; **selected**; **saving a cut**; **sending a note**; **note waiting to save** (a pause in typing saves it); **note waiting to close**.
+
+Must always hold:
+
+- A save that started on old words never lands on new words.
+- One cut saves at a time.
+- A note's text is saved on the text before it (`was`), so a text saved elsewhere is not replaced.
+- A note that is not sent stays with its video.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| selected | Delete or Restore | saving a cut | refused while another one saves |
+| saving a cut | saved or failed | nothing selected or selected | the generation must be the same |
+| any | new words, or another video | nothing selected | the generation goes up |
+| selected | type in a comment's note | note waiting to save | not while a note is being sent |
+| note waiting to save | a pause, or leaving the note | selected | saves on one note follow each other |
+| selected | Enter | sending a note | not while another note is being sent |
+
+Tests: `tests/transcript-editing.test.mjs`, with "two savings of one note follow each other, and a text saved elsewhere since is not replaced".
+
+## Loading words into the panel
+
+Kept in `web/transcript-panel.js` (`loadToken`, `reloading`, `carriedNote`, `leftNotes`).
+
+States: **empty**; **loading**; **shown**; **renewing** (new words come in while the selection and the note are kept); **failed**.
+
+Must always hold: only the newest load draws; a quiet refresh keeps the selection and the typed note.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| any | a video opens | loading | — |
+| loading | the words come in | shown | the token must be the newest |
+| shown | the agent sends words, or a save is refused because the words changed | renewing | — |
+| shown | quiet refresh | shown | waits while a drag or a save is going on |
+
+Tests: `tests/transcript-panel-browser.mjs`, `tests/comment-fixes-browser.mjs`.
+
+## The file of the open video
+
+Kept in `selectVideo`, `offerMedia`, `gate` and `reloadIfChanged` (`web/app.js`) and `media` (`web/backend.js`).
+
+States: **loading**; **playing**; **needs permission**; **needs file**; **wrong length**.
+
+Must always hold: the player never shows another version's file.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| any | a video is chosen | loading | an answer for another video is dropped |
+| loading | the file is found | playing | — |
+| loading | no file, or no permission | needs file or needs permission | — |
+| playing | the length does not fit the review | wrong length | a margin of 60 ms or one frame |
+| playing | a new render comes in | loading | an answer for another video is dropped |
+
+Tests: `tests/backend-browser.mjs`, `tests/demo-browser.mjs`, `tests/versions-browser.mjs`.
+
+## Link between this browser and the agent
+
+Kept in `relay` (`web/backend.js`) and `agentStatus` (`web/app.js`).
+
+States: **follower** (another tab holds the lock); **connecting**; **on, no agent**; **agent waiting** (a key was made and not used yet); **agent connected**.
+
+Must always hold: one tab applies the agent's changes, and each change once (`appliedOps`).
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| follower | the tab with the lock closes | connecting | Web Lock |
+| connecting | the socket opens | on, no agent | — |
+| on | the socket closes | connecting, after a growing pause | a newer socket wins |
+| on | Connect agent | agent waiting | — |
+| on | a change from the agent | on | a change applied before is not applied again |
+
+Tests: `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`.
+
+## Agent session on the server
+
+Kept in `cloud/worker.js` (`tokens`, `machine`, `queue`, `results`).
+
+States of a key: **none**; **made, not used**; **in use**; **machine connection blocked**. States of a change: **queued**; **answered**; **pending** (no answer within the wait); **expired**.
+
+Must always hold: Disconnect ends every key at once and blocks the machine connection.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| any | a key is made | made, not used | earlier unused keys are dropped |
+| made, not used | the agent calls | in use | — |
+| any | Disconnect | none, machine connection blocked | — |
+| none | a change from the agent | queued | a tab must be open and the queue not full |
+| queued | the tab answers | answered | — |
+| queued | no answer in time | pending | the agent is told to check later |
+
+Tests: `tests/machine-token.test.mjs`.
+
+## Library
+
+Kept in `removeVideo` and `restoreVideo` (`web/backend.js`), `archive_video` and `restore_video` (`review_store.py`).
+
+States: **listed**; **removed**.
+
+Must always hold: all versions move together, and no comments or words are lost.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| listed | remove | removed | the local app writes the archive first, under a file lock |
+| removed | restore | listed | a version that is already listed is skipped |
+
+Tests: `tests/test_server.py`, `tests/backend.test.mjs`, `tests/sync-browser.mjs`.
+
+## Telling the local agent what is on screen
+
+Kept in `setView` and `sendView` (`web/backend.js`) and `renderSyncState` (`web/app.js`).
+
+States: **up to date**; **waiting** (400 ms); **ready to send**; **sending**; **failed** (the page says so).
+
+Must always hold: the newest view wins, and one send runs at a time.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| any | the view changes | waiting | the same view again is ignored while one is on its way |
+| waiting | 400 ms | ready to send | — |
+| ready to send | send | sending | one at a time |
+| sending | answer | up to date or failed | only the newest view sets the status |
+
+Tests: `tests/sync-browser.mjs`.
+
+## Add a video window
+
+Kept in `pendingAdd`, `addFile` and the dialog's close handler (`web/app.js`).
+
+States: **closed**; **reading the file**; **ready**; **adding**.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| closed | a file is chosen | reading the file | it must look like a video |
+| reading the file | the length is known | ready | a newer file wins |
+| ready | Add | adding | the length must be known |
+| adding | saved | closed, video open | — |
+
+Tests: `tests/comment-fixes-browser.mjs`.
+
+## Link to the Studio Helper
+
+Kept in `web/suite/suite-nav.js`, the shared suite file; change it there, not here.
+
+States: **not found** (looks again when the tab is shown); **connected**; **lost** (tries again after a growing pause); **stopped**.
+
+Must always hold: one loop per page, and a video picked while the link was lost is noticed after it is back.
+
+| From | Event | To | Guard |
+| --- | --- | --- | --- |
+| not found or lost | the helper answers | connected | — |
+| connected | the helper stops | lost | — |
+| any | the page goes | stopped | — |
+
+Tests: `tests/helper-media.test.mjs` for its media, `tests/backend-browser.mjs` for its events.

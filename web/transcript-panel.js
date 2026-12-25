@@ -294,7 +294,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
    *  waits for the next selection; with exact, so does one whose words, pause or join are not the same any more. */
   function showKept(transcript,v,{text='',exact=false,dropSelection=false}={}){
     // Read once the words are in, so a word picked or letters typed while they loaded are kept.
-    const selected=editing.selection,opened=editing.noteId&&{id:editing.noteId,base:editing.noteBase,was:editing.noteWas,text:noteBox.value},draft=opened?'':noteBox.value,scroll=body.scrollTop;
+    const selected=editing.selection,opened=editing.noteId&&{note:editing.openNote,text:noteBox.value},draft=opened?'':noteBox.value,scroll=body.scrollTop;
     const active=document.activeElement,focus=!active||active===document.body||bar.contains(active)||body.contains(active);
     // A span set with the handles belongs to the old cut's times, so on a new cut the whole words are selected.
     const times=({words})=>JSON.stringify(words.map(w=>[w.id,w.startMs,w.endMs]));
@@ -302,7 +302,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const chosen=dropSelection||dropPending?null:!exact?selected:transcript&&selected&&sameIn(selected,editing.transcript,transcript)?{...selected,precise:precise()}:null;
     const waiting=carriedNote;show(transcript,v);if(transcript)dropPending=false;tick(tickedMs,!media.paused,false);body.scrollTop=scroll;
     if(transcript&&chosen&&reselect(chosen,{focus})){
-      if(opened){noteState(opened.id,opened.text,opened.base,opened.was);carriedNote=waiting;}else keepDraft(draft);
+      if(opened){editing.resumeNote(opened.note);showNote(opened.text);carriedNote=waiting;}else keepDraft(draft);
       barStatus(text);
     }else{carriedNote=draft||carriedNote;notice(text);}
   }
