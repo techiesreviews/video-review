@@ -69,7 +69,7 @@ Must always hold:
 | kept | its version opens again | writing or saving | — |
 | kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
 
-Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video" "a time chosen on another render is dropped" and "labels or a time chosen for the next comment stay with their video".
+Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video", "a time chosen on another render is dropped" and "labels or a time chosen for the next comment stay with their video".
 
 ## Editors in the comment list
 
@@ -108,7 +108,7 @@ Must always hold:
 
 - What is typed or chosen and not saved keeps the screen. `BOXES` in `web/drafts.js` lists every box that counts, and `holding` in `web/app.js` says what each one holds: a new comment (words, labels or a time), an edit, a reply, labels, a note on an open comment, and a new request on chosen words.
 - After a wait, only the newest move goes on: a video the person opened meanwhile stays as it is.
-- An agent is never told that a waiting video is open. The hosted answer then has `opened: null` and `waiting`.
+- An agent is never told that a video is open when it is not. The hosted answer then has `opened: null`, with `waiting` while the person is asked, and without it when another video was opened meanwhile.
 - A new render of the open video loads at once; only the jump waits.
 
 | From | Event | To | Guard |
