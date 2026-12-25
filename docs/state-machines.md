@@ -94,9 +94,9 @@ Must always hold:
 | clash | Keep the saved text | closed | — |
 | open, refused or clash | Cancel or Escape | closed | — |
 | closed or open | the transcript's note box is refused | clash | not over a reply that is being typed |
-| open | the list changes elsewhere | open | the list is drawn again around the box; it waits only while a word is being composed |
+| open | the list changes elsewhere | open | the list is drawn again around the box, which stays on the page; a box or labels nobody touched yet follow what is saved |
 
-Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay", "Enter pressed twice on Reply saves one reply", "a reply whose save fails keeps its words", "a late save does not close another box", "what changes elsewhere shows around a reply being typed", "an edit of a comment that changed elsewhere shows both texts", "an edit whose answer was lost", "a comment changed from the transcript’s note box" and "a refused note does not take the place of a reply being typed"; `tests/comment-fixes-browser.mjs`, `tests/comment-labels-browser.mjs` and `tests/sync-browser.mjs` for labels and refreshes.
+Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay", "Enter pressed twice on Reply saves one reply", "a reply whose save fails keeps its words", "a late save does not close another box", "what changes elsewhere shows around a reply being typed", "an edit box and labels nobody touched yet follow what changes elsewhere", "an edit of a comment that changed elsewhere shows both texts", "an edit whose answer was lost", "a comment changed from the transcript’s note box" and "a refused note does not take the place of a reply being typed"; `tests/comment-fixes-browser.mjs`, `tests/comment-labels-browser.mjs` and `tests/sync-browser.mjs` for labels and refreshes.
 
 ## An agent's request to open a video
 

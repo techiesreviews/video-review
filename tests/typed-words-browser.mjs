@@ -186,17 +186,30 @@ check('a late save does not close another box, and letters typed after Enter sta
   assert.deepEqual((await saved())[0].replies.map(r=>r.text),['One','and two']);
 });
 
-check('what changes elsewhere shows around a reply being typed, but not in the middle of a composed word',[local],async({page,change})=>{
-  const typing=(await openBox(page,'mine','Reply')).locator('.edit-box');
-  await until('the box takes the focus',()=>typing.evaluate(n=>document.activeElement===n));await typing.fill('Half a reply');await typing.evaluate(n=>n.setSelectionRange(5,6));
-  const look=()=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange'))),answer=text=>change(all=>{all.find(c=>c.id==='second').replies.push({id:text,author:'ai',text,createdAt:'2026-01-02T00:00:00Z'});});
-  const kept=async()=>assert.deepEqual(await typing.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,document.activeElement===n]),['Half a reply',5,6,true]);
-  await answer('First answer');await look();await card(page,'second').getByText('First answer').waitFor();await kept();
-  await typing.dispatchEvent('compositionstart',{bubbles:true});
-  await answer('Second answer');await look();await pause(500);
-  assert.equal(await card(page,'second').getByText('Second answer').count(),0,'The word is finished first');
-  await typing.dispatchEvent('compositionend',{bubbles:true});
-  await card(page,'second').getByText('Second answer').waitFor();await kept();
+const look=page=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+const answers=(change,id,...texts)=>change(all=>{for(const text of texts)all.find(c=>c.id===id).replies.push({id:text,author:'ai',text,createdAt:'2026-01-02T00:00:00Z'});});
+check('what changes elsewhere shows around a reply being typed, and its box never leaves the page or its place',[local],async({page,change})=>{
+  // Enough comments that the list scrolls.
+  await change(all=>{for(let i=0;i<12;i++)all.push({...second,id:'more'+i,startMs:3000+i*100,text:'More '+i});});await look(page);await card(page,'more11').waitFor();
+  const typing=(await openBox(page,'second','Reply')).locator('.edit-box');
+  await until('the box takes the focus',()=>typing.evaluate(n=>document.activeElement===n));await typing.fill('Half a reply');
+  await typing.evaluate(n=>{n.setSelectionRange(5,6);window.left=0;n.addEventListener('blur',()=>window.left++);
+    new MutationObserver(all=>{for(const {removedNodes} of all)for(const gone of removedNodes)if(gone.contains(n))window.left++;}).observe(document.querySelector('#comments'),{childList:true,subtree:true});});
+  const height=()=>typing.evaluate(n=>n.getBoundingClientRect().top),before=await height();
+  await answers(change,'mine','First answer','Second answer');await answers(change,'second','Third answer');await look(page);
+  await card(page,'mine').getByText('Second answer').waitFor();await card(page,'second').getByText('Third answer').waitFor();
+  assert.deepEqual(await typing.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,document.activeElement===n,window.left]),['Half a reply',5,6,true,0]);
+  assert.ok(Math.abs(await height()-before)<1,`The box moved from ${before} to ${await height()}`);
+});
+check('an edit box and labels nobody touched yet follow what changes elsewhere',[local],async({page,saved,change})=>{
+  const box=await openBox(page,'mine','Edit'),typing=box.locator('.edit-box');
+  await change(all=>{all.find(c=>c.id==='mine').text='Changed elsewhere';});await look(page);
+  await until('the box shows the new text',async()=>await typing.inputValue()==='Changed elsewhere');
+  await typing.fill('Changed here');await button(box,'Save').click();await until('it is saved',async()=>(await saved())[0].text==='Changed here');
+  await typing.waitFor({state:'detached'});
+  await card(page,'mine').hover();await button(card(page,'mine'),'Labels').click();
+  await change(all=>{all.find(c=>c.id==='mine').labels=['Music'];});await look(page);
+  await card(page,'mine').locator('.label-options [aria-pressed=true]').getByText('Music').waitFor();
 });
 
 // C. Words typed while a comment is being saved.

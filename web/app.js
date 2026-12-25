@@ -42,9 +42,9 @@ const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.read
     let id=which;
     if(typeof which==='object'){
       const list=await backend.refresh(),found=list.find(n=>which.id?n.id===which.id:n.videoId===which.videoId&&n.createdAt===which.createdAt&&n.text===which.text);
-      showNotes(list);if(!found||found.status==='done')return;id=found.id;
+      setNotes(list);if(!found||found.status==='done')return;id=found.id;
     }
-    showNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));
+    setNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));
   }});
 const libraryPanel=createLibraryPanel({getBackend:()=>backend,showError:showToastError,
   open:async(id,atMs,discovered)=>{
@@ -212,12 +212,6 @@ function showError(text){$('#error').textContent=text;}
 function setSaveState(text){$('#saveState').textContent=text;}
 const SAVED={local:'Saved on this computer',browser:'Saved in this browser',demo:'Saved in this tab'},savedLabel=()=>SAVED[backend.mode];
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
-// A change the reader did not ask for here waits while a word is being composed in an editor (an accent, a phone's
-// suggestion), because drawing the list again would break that word off.
-let composing=false,behind=false;
-$('#comments').addEventListener('compositionstart',()=>{composing=true;});
-$('#comments').addEventListener('compositionend',()=>{composing=false;setTimeout(()=>{if(behind&&!composing)showList();});});
-function showNotes(list){if(composing)behind=true;else setNotes(list);}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
 const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;$('#dock').append(markerMenu);
 function openMarkerMenu(event,pin){
@@ -252,16 +246,22 @@ function drawPins(all){
   }
   spreadPins(pins);
 }
-/** Draws the list again. An open editor keeps its own box, with the words, the caret and the focus, at the same height. */
+/** Puts these nodes in a box. One that is there already is not taken out: that would close a phone's keyboard. */
+function arrange(box,nodes){
+  for(const old of [...box.childNodes])if(!nodes.includes(old))old.remove();
+  let next=box.firstChild;
+  for(const node of nodes)if(node===next)next=next.nextSibling;else box.insertBefore(node,next);
+}
+/** Draws the list again. The card of an open editor stays on the page, and the box that has the focus stays at its height. */
 function drawNotes(){
-  const list=$('#comments'),held=list.contains(document.activeElement)&&document.activeElement,scroll=list.scrollTop,top=held&&held.getBoundingClientRect().top,inside=held&&held.scrollTop;
-  composing=behind=false;fillNotes(list);
+  const list=$('#comments'),held=list.contains(document.activeElement)&&document.activeElement,scroll=list.scrollTop,top=held&&held.getBoundingClientRect().top;
+  arrange(list,listNodes());if(active)highlightActive(currentMs());
   if(!held||!held.isConnected||held.disabled)return;
-  held.focus({preventScroll:true});held.scrollTop=inside;
+  if(document.activeElement!==held)held.focus({preventScroll:true});
   list.scrollTop=scroll;list.scrollTop+=held.getBoundingClientRect().top-top;
 }
-function fillNotes(list){list.replaceChildren();$('#pins').replaceChildren();
-  if(!active){$('#count').textContent='0';$('#countLabel').textContent='comments';return;}
+function listNodes(){$('#pins').replaceChildren();
+  if(!active){$('#count').textContent='0';$('#countLabel').textContent='comments';return [];}
   const all=mine(),label=labelFilter.value;
   const listed=all.filter(n=>n.status===filter&&(!label||n.labels?.includes(label)));
   // An open editor stays in sight, whatever the filters say and also when another tab deleted their comment.
@@ -269,9 +269,9 @@ function fillNotes(list){list.replaceChildren();$('#pins').replaceChildren();
   $('#count').textContent=listed.length;
   $('#countLabel').textContent=listed.length===1?'comment':'comments';
   drawPins(all);
-  if(!shown.length&&label){list.append(el('div','empty','No '+label+' comments'));return;}
-  if(!shown.length){const e=el('div','empty');const art=el('div','empty-art');art.append(el('span'),el('span'));e.append(art,el('strong',null,filter==='done'?'Nothing resolved yet':'No comments… yet'));const hint=el('p');if(filter==='done')hint.textContent='Comments you or the AI resolve show up here.';else hint.append('Hit ',el('kbd',null,'C'),' to comment on the current frame.');e.append(hint);list.append(e);return;}
-  for(const n of shown)list.append(card(n));highlightActive(currentMs());}
+  if(!shown.length&&label)return [el('div','empty','No '+label+' comments')];
+  if(!shown.length){const e=el('div','empty');const art=el('div','empty-art');art.append(el('span'),el('span'));e.append(art,el('strong',null,filter==='done'?'Nothing resolved yet':'No comments… yet'));const hint=el('p');if(filter==='done')hint.textContent='Comments you or the AI resolve show up here.';else hint.append('Hit ',el('kbd',null,'C'),' to comment on the current frame.');e.append(hint);return [e];}
+  return shown.map(card);}
 const WHO={you:['Y','You',''],ai:['AI','AI editor',' ai']};
 function person(author){const [initials,name,cls]=WHO[author]||WHO.you;return [el('span','avatar'+cls,initials),name];}
 // The small editors in the list, by comment id: an edit, a reply or the labels. Each keeps its own box while the list is
@@ -346,7 +346,7 @@ function editorRefused(d,error,text){
 function showClash(d,now){
   d.base=now;d.clash??=el('div','clash');
   const said=el('p','edit-error',RULES.messages.textChanged);said.setAttribute('role','alert');
-  d.clash.replaceChildren(said,el('b',null,'Saved now'),el('p','saved-now',now),el('b',null,'Your words'));
+  d.clash.replaceChildren(said,el('b',null,'Saved now'),Object.assign(el('p','saved-now',now),{tabIndex:0}),el('b',null,'Your words'));
   if(d.nodes[0]!==d.clash)d.nodes.unshift(d.clash);
   d.save.textContent='Save your words';d.cancel.textContent='Keep the saved text';d.error.textContent='';
   drawNotes();d.clash.scrollIntoView({block:'nearest'}); // On a phone the list is low, and the saved text sits above the box.
@@ -361,20 +361,29 @@ function showNoteClash(id,text,now){
   if(d!==open||!hasWords(d)||d.box.value===d.fromNote)d.box.value=d.fromNote=text;
   editors.set(id,d);panels.show('comments');revealComment(n.status,n.labels);showClash(d,now);return true;
 }
-function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));c.dataset.id=n.id;c.dataset.start=n.startMs;c.dataset.end=n.endMs??n.startMs;const author=n.author||'you',[avatar,name]=person(author);
-  const main=el('div','comment-main'),meta=el('div','comment-meta');const time=el('button','ts',n.endMs!==null?`${short(n.startMs)} – ${short(n.endMs)}`:short(n.startMs));time.title=`${timecode(n.startMs)}${n.endMs!==null?' → '+timecode(n.endMs):''} · frame ${frameOf(n.startMs)}`;time.onclick=()=>focusNote(n);meta.append(el('b',null,name),time);if(n.editRequest?.type==='change')meta.append(el('span','ask-badge','For agent'));meta.append(el('span','ago',ago(n.createdAt)));
-  const resolve=el('button','resolve');resolve.title=n.status==='done'?'Reopen':'Resolve';resolve.setAttribute('aria-label',resolve.title);resolve.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';resolve.onclick=()=>update(n,{status:n.status==='done'?'open':'done'});meta.append(resolve);main.append(meta);
-  const editor=editors.get(n.id);if(editor)editor.note=n;
-  if(editor?.mode==='edit')main.append(...editor.nodes);else main.append(el('p','text',n.text));
-  if(n.editRequest?.type==='change'){const r=n.editRequest,frames=r.endFrame!=null?`frames ${r.startFrame}–${r.endFrame}`:`frame ${r.startFrame}`;main.append(el('p','ask-where',r.quote?`On “${r.quote}” · ${frames}`:`On ${frames}`));}
-  if(editor?.mode==='labels')main.append(...editor.nodes);
-  else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
-  for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);main.append(reply);}
-  if(editor?.mode==='reply'){const wrap=el('div','reply-box');wrap.append(...editor.nodes);main.append(wrap);}
+/** An editor nobody typed or chose anything in follows what is saved now. */
+function followSaved(d,n){
+  if(d.mode==='edit'&&!hasWords(d)&&n.text!==d.base)d.box.value=d.base=n.text;
+  const labels=n.labels??[];
+  if(d.mode==='labels'&&!d.sent&&String(labels)!==String(d.labelsWere)&&String(chosenLabels(d.options))===String(d.labelsWere)){
+    d.labelsWere=labels;for(const button of d.options.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
+  }
+}
+function card(n){
+  const editor=editors.get(n.id);if(editor){editor.note=n;followSaved(editor,n);editor.card??=[el('article'),el('div','comment-main'),el('div','reply-box')];}
+  const [c,main,wrap]=editor?.card??[el('article'),el('div','comment-main')],parts=[];c.className='comment'+(n.status==='done'?' done':'');c.dataset.id=n.id;c.dataset.start=n.startMs;c.dataset.end=n.endMs??n.startMs;const author=n.author||'you',[avatar,name]=person(author);
+  const meta=el('div','comment-meta');const time=el('button','ts',n.endMs!==null?`${short(n.startMs)} – ${short(n.endMs)}`:short(n.startMs));time.title=`${timecode(n.startMs)}${n.endMs!==null?' → '+timecode(n.endMs):''} · frame ${frameOf(n.startMs)}`;time.onclick=()=>focusNote(n);meta.append(el('b',null,name),time);if(n.editRequest?.type==='change')meta.append(el('span','ask-badge','For agent'));meta.append(el('span','ago',ago(n.createdAt)));
+  const resolve=el('button','resolve');resolve.title=n.status==='done'?'Reopen':'Resolve';resolve.setAttribute('aria-label',resolve.title);resolve.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';resolve.onclick=()=>update(n,{status:n.status==='done'?'open':'done'});meta.append(resolve);parts.push(meta);
+  if(editor?.mode==='edit')parts.push(...editor.nodes);else parts.push(el('p','text',n.text));
+  if(n.editRequest?.type==='change'){const r=n.editRequest,frames=r.endFrame!=null?`frames ${r.startFrame}–${r.endFrame}`:`frame ${r.startFrame}`;parts.push(el('p','ask-where',r.quote?`On “${r.quote}” · ${frames}`:`On ${frames}`));}
+  if(editor?.mode==='labels')parts.push(...editor.nodes);
+  else if(n.labels?.length)parts.push(el('div','comment-labels',n.labels.join(' · ')));
+  for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);parts.push(reply);}
+  if(editor?.mode==='reply'){arrange(wrap,editor.nodes);parts.push(wrap);}
   else if(!editor){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>openEditor(n,'reply');del.onclick=()=>remove(n);const labels=el('button','link edit-labels','Labels');
     labels.onclick=()=>openEditor(n,'labels');
-    actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>openEditor(n,'edit');actions.append(edit);}actions.append(del);main.append(actions);}
-  c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
+    actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>openEditor(n,'edit');actions.append(edit);}actions.append(del);parts.push(actions);}
+  arrange(main,parts);arrange(c,[avatar,main]);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
 async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
 // A marker or an agent may point to a comment outside the current filters.
@@ -414,7 +423,7 @@ async function refreshNotes(){
   if(viewStale)reportView();
   try{
     const list=await backend.refresh();syncVideos();await reloadIfChanged();
-    if(composing)behind=true;else showChanges(list);
+    showChanges(list);
     reviewStale=false;
   }catch{reviewStale=true;}
   renderSyncState();
