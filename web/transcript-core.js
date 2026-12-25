@@ -65,7 +65,9 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
     // transcript, so newer joins or labels stay as they are.
     if(!Array.isArray(data?.words))throw Error('A word-timed transcript is required');
     const saved=state.transcripts?.[video.id];
-    if(!sameWords(saved,data)||data.onVersion!=null&&data.onVersion!==versionNumber(state.videos,video))throw Error(RULES.messages.transcriptChanged);
+    const version=versionNumber(state.videos,video);
+    if(!sameWords(saved,data)||data.onVersion!=null&&data.onVersion!==version)throw Error(RULES.messages.transcriptChanged);
+    if(data.onVersion==null&&version>1)throw Error(RULES.messages.oldPage); // A page from before that field cannot say which version its cuts are for.
     // The reviewer went on cutting the same words the agent sent again, so these cuts are the newer ones.
     if(sameWords(video.outgoing?.transcript,data))delete video.outgoing;
     return state.transcripts[video.id]={...saved,draftEdits:onNewestCuts(data,normalizeTranscript(data,video.durationMs,video.fps).draftEdits,normalizeDraftEdits(saved.draftEdits||[]),video)};

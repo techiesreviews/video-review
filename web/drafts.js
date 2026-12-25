@@ -25,15 +25,16 @@ export function keptDrafts(storage,key,locks){
   let last,tab;
   const read=()=>{try{return JSON.parse(storage.getItem(key))??{};}catch{return {};}}; // Unreadable: as if nothing was kept.
   /** True once the lock is this page's, for as long as the page lives; false when another page keeps it. */
-  const hold=(id,options={})=>new Promise(done=>{locks.request(`${key}:${id}`,options,()=>{done(true);return new Promise(()=>{});}).catch(error=>done(error.name==='TimeoutError'?false:null));});
+  const hold=(id,options={})=>new Promise(done=>{locks.request(`${key}:${id}`,options,lock=>{done(!!lock);return lock&&new Promise(()=>{});}).catch(error=>done(error.name==='TimeoutError'?false:null));});
   return {
     read,
     /** The kept words, when they are this tab's own: loaded again, or opened again after it was closed. The page before a
-     *  reload lets go of its lock as it leaves, so that is waited for; a lock that stays taken is the original's of
-     *  this duplicate, which starts empty. Without locks nobody can tell, and the words come back. */
-    async claim(){
+     *  reload lets go of its lock as it leaves, so that is waited for. Any other page asks once and never queues: a
+     *  duplicate that waited would get the words when the original loads again. A lock that stays taken is the
+     *  original's of this duplicate, which starts empty. Without locks nobody can tell, and the words come back. */
+    async claim(reloaded=false){
       const kept=read();if(!locks)return kept;
-      const mine=kept.tab?await hold(kept.tab,{signal:AbortSignal.timeout(2000)}):null;
+      const mine=kept.tab?await hold(kept.tab,reloaded?{signal:AbortSignal.timeout(2000)}:{ifAvailable:true}):null;
       if(mine){tab=kept.tab;return kept;}
       tab=crypto.randomUUID();hold(tab);
       if(mine===false){storage.removeItem(key);return {};}

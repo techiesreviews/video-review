@@ -752,7 +752,7 @@ function startSuite(){
 async function init(){
   try{
     document.querySelectorAll('[data-demo]').forEach(el=>el.hidden=!inDemo);$('#openDemo').hidden=inDemo;
-    const keptWords=await draftStore.claim(); // First, so nothing shows or saves while it waits.
+    const keptWords=await draftStore.claim(performance.getEntriesByType('navigation')[0]?.type==='reload'); // First, so nothing shows or saves while it waits.
     backend=inDemo?demoBackend(settingsStore,{onOpenVideo:openFromAgent}):await openBackend({onExternalChange:()=>{loadNotes().catch(()=>{});},onViewStatus:ok=>{viewStale=!ok;renderSyncState();},onAgentStatus:renderAgent,onOpenVideo:openFromAgent,onMediaNotice:message=>toast(message)}); // Refresh handles known read failures and displays stale state; this event callback has no awaiting caller.
     document.body.dataset.mode=backend.mode;
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
@@ -763,6 +763,7 @@ async function init(){
     draftsBack=true;syncVideos(); // This shows a video, so what was typed is back by then.
     if(!videos.length)showEmpty();
     else selectVideo(videos.some(v=>v.id===saved)?saved:newestVideos(videos)[0].id);
+    $('#composer').inert=false; // From here on what is typed is kept, and showing the first video no longer clears it.
     setSaveState(savedLabel());
   }catch(e){
     if(e.code==='LOCAL_UNAVAILABLE'){

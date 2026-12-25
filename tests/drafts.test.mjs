@@ -30,12 +30,16 @@ test('kept words come back when their tab is free, and stay with the original wh
   const start=answer=>{
     const items=new Map([['d',JSON.stringify({comments:[{videoId:'v'}],tab:'one'})]]),asked=[];
     const storage={getItem:key=>items.get(key)??null,setItem:(key,value)=>items.set(key,value),removeItem:key=>items.delete(key)};
-    const locks={request:async(name,options,run)=>{asked.push(name);if(name==='d:one'&&answer)throw Object.assign(Error('No lock'),{name:answer});return run();}};
+    // As the browser does it: a lock that stays taken gives null at once with ifAvailable, and ends in a time-out without.
+    const locks={request:async(name,options,run)=>{asked.push([name,options.ifAvailable?'at once':options.signal?'waits':'']);if(name==='d:one'&&answer==='taken'&&options.ifAvailable)return run(null);if(name==='d:one'&&answer)throw Object.assign(Error('No lock'),{name:answer==='taken'?'TimeoutError':answer});return run({name});}};
     return {items,asked,drafts:keptDrafts(storage,'d',locks)};
   };
   const tabOf=({items,drafts})=>{drafts.save({comments:[{videoId:'w'}]});return JSON.parse(items.get('d')).tab;};
   const free=start(null);assert.equal((await free.drafts.claim()).comments.length,1);assert.equal(tabOf(free),'one');
-  const duplicate=start('TimeoutError');assert.deepEqual(await duplicate.drafts.claim(),{});assert.equal(duplicate.items.size,0);
-  assert.notEqual(tabOf(duplicate),'one');assert.equal(duplicate.asked.length,2,'it holds a lock of its own');
+  for(const reloaded of [false,true]){
+    const duplicate=start('taken');assert.deepEqual(await duplicate.drafts.claim(reloaded),{});assert.equal(duplicate.items.size,0);
+    assert.notEqual(tabOf(duplicate),'one');assert.equal(duplicate.asked.length,2,'it holds a lock of its own');
+    assert.equal(duplicate.asked[0][1],reloaded?'waits':'at once','only a page that loads again waits, for the page it was');
+  }
   assert.equal((await start('SecurityError').drafts.claim()).comments.length,1,'locks that do not work cost no words');
 });

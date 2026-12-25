@@ -52,6 +52,7 @@
     "videoIdTaken": "That id already exists; use a new id for a new cut",
     "fps": "fps must be a positive number",
     "transcriptChanged": "The transcript changed while this was saving (a new render or an import), so this edit was not saved. Check the new transcript and try again.",
+    "oldPage": "Video Review was updated while this page was open, so this edit was not saved. Reload the page, then make the edit again.",
     "cutsChanged": "The preview cuts changed elsewhere while this was saving, so this edit was not saved. Check them and try again.",
     "cutsKept": "Not saved: this transcript would remove or change preview cuts that are saved now. Leave its cuts (draftEdits) out to keep them."
   }
