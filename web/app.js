@@ -503,12 +503,14 @@ async function selectVideo(id){turn++;keepComposer();closeIdle();video.pause();a
   libraryPanel.setActive(active);
   showWords();
   video.removeAttribute('src');$('#loading').textContent='Loading your video…';$('#loading').style.display='grid';pendingSeek=null;reportView();
-  const media=await backend.media(active);if(active.id!==id)return;
+  const media=await backend.media(active);if(active?.id!==id)return;
   if(media.url)return play(media.url,{replacement:false});
   offerMedia(active,media);}
+// The person may go on to another video while the browser asks about a file or reads it: the answer is then kept for its own
+// video, and changes nothing on screen.
 function offerMedia(v,media){const name=v.fileName||'the video file';
   if(v.versionOf&&!media.needsPermission)return gate(`Open version ${v.version}`,'Choose the file of this version. It may have a new name since the next version came in.','Choose video…',()=>attachFile(v));
-  if(media.needsPermission)gate('Open the video again',`Allow this page to read ${name} from your computer again.`,'Open video',async()=>{try{play((await media.grant()).url);}catch(e){gate('Choose the updated video',`This review uses ${name}. ${e.message}`,'Choose updated video…',()=>attachFile(v));}});
+  if(media.needsPermission)gate('Open the video again',`Allow this page to read ${name} from your computer again.`,'Open video',async()=>{try{const {url}=await media.grant();if(active?.id===v.id)play(url);}catch(e){if(active?.id===v.id)gate('Choose the updated video',`This review uses ${name}. ${e.message}`,'Choose updated video…',()=>attachFile(v));}});
   else gate(media.newRender||v.addedBy==='ai'?'Updated cut ready':'Open the video',`Choose ${name} once. This browser will remember the review copy for next time.`,'Choose video…',()=>attachFile(v));}
 // Tells the agent which version is open and where the playhead is.
 function reportView(){backend?.setView?.({videoId:active?.id??null,playheadMs:active?currentMs():null});}
@@ -551,11 +553,11 @@ async function showForAgent({videoId,atMs=null,commentId=null}){
   toast(`The AI opened ${v.title}${atMs!==null?' at '+short(atMs):''}.`);
 }
 // The agent replaced the open video's file under the same name: play the new render from the same moment.
-async function reloadIfChanged(){if(!active)return;const id=active.id,media=await backend.media(active);if(active.id!==id)return;
+async function reloadIfChanged(){if(!active)return;const id=active.id,media=await backend.media(active);if(active?.id!==id)return;
   if(!media.url){if(media.newRender&&video.getAttribute('src')){video.pause();video.removeAttribute('src');video.load();offerMedia(active,media);}return;}if(media.url===video.getAttribute('src'))return;
   pendingSeek=currentMs();$('#loading').textContent='Loading the new render…';$('#loading').style.display='grid';announceReload=true;forceWords(active);play(media.url);}
 function play(url,{replacement=true}={}){if(active&&replacement)transcriptPanel.mediaReplaced(active);$('#gate').hidden=true;panels.need(null);setVideoSource(video,url);video.load();$('#bigPlay').hidden=false;}
-async function attachFile(v){try{const {file,handle}=await pickVideoFile();if(v.fileName&&!v.versionOf&&file.name!==v.fileName&&!confirm(`You picked ${file.name}, but this version is ${v.fileName}. Use it anyway?`))return;const media=await backend.attach(v,file,handle);if(active?.id===v.id)play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}catch(e){if(e.name!=='AbortError')showToastError(e.message);}}
+async function attachFile(v,pick=pickVideoFile){try{const {file,handle}=await pick();if(v.fileName&&!v.versionOf&&file.name!==v.fileName&&!confirm(`You picked ${file.name}, but this version is ${v.fileName}. Use it anyway?`))return;const media=await backend.attach(v,file,handle);if(active?.id!==v.id)return;play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}catch(e){if(e.name!=='AbortError'&&active?.id===v.id)showToastError(e.message);}}
 
 // Adding a video: read its duration and estimate its frame rate from the frames the browser presents.
 function probe(file){return new Promise((resolve,reject)=>{const v=Object.assign(document.createElement('video'),{muted:true,playsInline:true,preload:'auto'}),stream=typeof file==='string',url=stream?file:URL.createObjectURL(file);setVideoSource(v,url);
@@ -680,8 +682,8 @@ let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});
 document.addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('#dropHint').hidden=true;}});
 document.addEventListener('dragover',e=>{if(backend?.mode==='browser')e.preventDefault();});
-document.addEventListener('drop',async e=>{if(backend?.mode!=='browser')return;e.preventDefault();dragDepth=0;$('#dropHint').hidden=true;const item=[...e.dataTransfer.items].find(i=>i.kind==='file');if(!item)return;const handle=item.getAsFileSystemHandle?await item.getAsFileSystemHandle():null;const file=handle?await handle.getFile():item.getAsFile();
-  const waiting=active&&!video.getAttribute('src')&&!$('#gate').hidden&&active.fileName===file.name;if(waiting){const media=await backend.attach(active,file,handle);play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}else addFile({file,handle});});
+document.addEventListener('drop',async e=>{if(backend?.mode!=='browser')return;e.preventDefault();dragDepth=0;$('#dropHint').hidden=true;const item=[...e.dataTransfer.items].find(i=>i.kind==='file');if(!item)return;const asks=active&&!video.getAttribute('src')&&!$('#gate').hidden?active:null,handle=item.getAsFileSystemHandle?await item.getAsFileSystemHandle():null;const file=handle?await handle.getFile():item.getAsFile();
+  if(asks?.fileName===file.name)attachFile(asks,async()=>({file,handle}));else addFile({file,handle});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&backend)loadNotes().catch(()=>{});});
 setInterval(()=>{if(!document.hidden&&backend?.mode==='local')loadNotes().catch(()=>{});},4000);
 setInterval(()=>document.querySelectorAll('.comment').forEach(c=>{const n=notes.find(x=>x.id===c.dataset.id);const a=c.querySelector('.ago');if(n&&a)a.textContent=ago(n.createdAt);}),60000);

@@ -226,6 +226,7 @@ Must always hold: the player never shows another version's file.
 | any | a video is chosen | loading | an answer for another video is dropped |
 | loading | the file is found | playing | — |
 | loading | no file, or no permission | needs file or needs permission | — |
+| needs file, needs permission | the file is given | playing | the answer for a video that is no longer open is kept for it and shows nothing |
 | playing | the length does not fit the review | wrong length | a margin of 60 ms or one frame |
 | playing | a new render comes in | loading | an answer for another video is dropped |
 
