@@ -48,14 +48,15 @@ function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeo
 /**
  * saveTranscript(video, transcript, {editsOnly:true}) saves the preview cuts and returns the saved transcript; the store
  * refuses it when its words are no longer the ones the cuts were made on; request(selection) adds a comment and
- * returns it; updateRequest(id, text, was) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
+ * returns it; updateRequest(id, text, was, maybe) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
  * and takes {id} or {videoId,createdAt,text} for one that may be closed already or was never saved.
  * An error marked retry is a save that got no readable answer; unsure when it may have landed all the same. A request's
  * has asked ({videoId,createdAt,text}) to find its comment by later. waiting keeps the notes still to close
  * (waitingNotes in save-answer.js).
+ * keepNote(note, text, error) takes the words of a note that closed before they could be saved.
  * onError(error) hears about a note saved in the background that failed. schedule(run, ms) returns a cancel function.
  */
-export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},onError=()=>{},onLoudnessChange=()=>{},waiting=waitingNotes(null),schedule=afterTimer}){
+export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},onError=()=>{},onLoudnessChange=()=>{},waiting=waitingNotes(null),schedule=afterTimer}){
   let transcript=null,video=null,selection=null,anchor=null,sourceAnchor=null;
   // A new transcript (another video, a new render, an agent's import) starts a new generation; a save begun in an
   // older one must not land on the new words.
@@ -143,20 +144,38 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     const pending=pendingNote;pendingNote=null;
     if(pending)saveNote(pending.note,pending.text).catch(onError);
   }
+  /** True while the open note holds words that no save has confirmed. */
+  const noteUnsaved=()=>!!note.id&&note.typed!=null&&note.typed!==(note.saved??note.was);
+  /** The note closes: words whose save failed are tried once more, and go to keepNote when that fails too. */
+  function leaveNote(){flushNote();if(noteUnsaved()&&note.flying!==note.typed)saveNote(note,note.typed).catch(onError);}
   /** Saves a comment's text. was: the text it is based on, so a text saved elsewhere since is not replaced (updateRequest
    *  then answers null and shows both); such saves run one after the other, each based on the one before it. */
   function saveNote(own,text){
-    const save=async()=>{const saved=await updateRequest(own.id,text,own.was);if(saved&&own.was!==undefined)own.was=text;return saved;};
+    own.flying=text;
+    const save=async()=>{
+      try{
+        const saved=await updateRequest(own.id,text,own.was,own.maybe);
+        if(saved){own.saved=text;if(own.was!==undefined)own.was=text;}
+        else if(own.typed===text)own.typed=null; // Another text was saved since: the comment's own editor shows both.
+        return saved;
+      }catch(error){
+        if(error.unsure)own.maybe=text; // It may be there now, and is then this person's own.
+        if(own!==note&&own.typed===text)keepNote(own,text,error);
+        throw error;
+      }finally{if(own.flying===text)own.flying=null;}
+    };
     return own.saving=own.saving&&own.was!==undefined?own.saving.catch(()=>{}).then(save):save(); // The save before this one reported its own error.
   }
-  function editNote(id=null,base='',was=undefined){flushNote();if(id&&id===note.id&&base===note.base)note.was=was;else note={id,base,was};}
+  function editNote(id=null,base='',was=undefined){leaveNote();if(id&&id===note.id&&base===note.base)note.was=was;else note={id,base,was};}
   /** Opens the same note again, with what is known of its saves, after new words closed it. */
-  function resumeNote(own){flushNote();note=own;}
+  function resumeNote(own){leaveNote();note=own;}
   function noteTyped(text){
     cancelNoteTimer?.();cancelNoteTimer=null;
     const typed=String(text).trim();
     // While Enter is still saving the note, new letters start the next note instead.
-    pendingNote=note.id&&typed&&!sending?{note,text:note.base?`${note.base} — ${typed}`:typed}:null;
+    const full=note.id&&typed&&!sending?(note.base?`${note.base} — ${typed}`:typed):null;
+    if(!sending)note.typed=full;
+    pendingNote=full?{note,text:full}:null;
     if(pendingNote)cancelNoteTimer=schedule(flushNote,NOTE_PAUSE_MS);
   }
 
@@ -572,6 +591,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get sending(){return sending;},
     get noteId(){return note.id;},
     get openNote(){return note;},
+    get noteUnsaved(){return noteUnsaved();},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
     setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,resumeNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,
