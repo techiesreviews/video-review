@@ -213,7 +213,7 @@ await check('Undo keeps an agent’s reply this tab had not heard of yet',[mine]
   const agent=await watched(page,context);
   const other=await open(context,()=>{throw Error('A second tab must not connect');},{deaf:true});await showComments(other);
   const reply={action:'reply',id:'mine',author:'ai',text:'Fixed in the new cut',status:'done'};
-  assert.equal((await agent.send('op1',reply)).ok,true);
+  const first=await agent.send('op1',reply);assert.equal(first.ok,true);
   assert.equal(await card(other,'mine').locator('.reply').count(),0,'The other tab has not heard of the reply');
   const box=card(other,'mine');
   await box.hover();await button(box,'Delete').click();await box.waitFor({state:'detached'});
@@ -222,7 +222,7 @@ await check('Undo keeps an agent’s reply this tab had not heard of yet',[mine]
   await other.locator('[data-filter=done]').click();
   await box.waitFor();assert.deepEqual(await box.locator('.reply p').allTextContents(),['Fixed in the new cut']);
   // The tab that holds the connection did not hear of the Undo either: the next change there keeps everything too.
-  assert.equal((await agent.send('op1',reply)).result.note,'Already applied');
+  assert.deepEqual(await agent.send('op1',reply),first,'delivered twice, applied once');
   assert.equal((await agent.send('op2',{...reply,text:'Second'})).ok,true);
   await other.reload();await showComments(other);await other.locator('[data-filter=done]').click();
   await box.waitFor();assert.deepEqual(await box.locator('.reply p').allTextContents(),['Fixed in the new cut','Second']);

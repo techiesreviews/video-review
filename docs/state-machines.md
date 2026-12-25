@@ -163,7 +163,7 @@ Must always hold:
 | words with cuts | words come in for the same render and mapping, without cuts | words with cuts | — |
 | words with cuts | words come in with a cut list | words, or words with cuts | refused (`cutsKept`) when a saved cut would go or change and the list does not say what it replaces |
 | any | words come in for a new render | words | the version rules decide which version keeps the earlier words and cuts. A render that kept its length shows the earlier words and cuts until its own words come in (`carried`); then the earlier cuts stay with the earlier version, and cuts made since stay here |
-| words with cuts | words come in while nobody can tell whether the file changed | words with cuts | `keptCuts`: a new render that turns up later starts without them |
+| words with cuts | words come in while nobody can tell whether the file changed | words with cuts | `keptCuts`: a new render that turns up later starts without them, and gets the cuts made since |
 | behind | refresh | words | waits while a drag or a save is going on; what this tab saved itself is not drawn again |
 
 Tests: `tests/fixtures/cut-merge-cases.json`, run by `tests/transcript-cuts.test.mjs` and `tests/test_transcript_cuts.py`; `tests/transcript.test.mjs`, `tests/test_transcript_review.py`, `tests/save-answer-browser.mjs`, `tests/cuts-stay-browser.mjs`.

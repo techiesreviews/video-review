@@ -24,7 +24,7 @@ const sameMapping=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const spoken=t=>JSON.stringify([(t?.words||[]).map(w=>[w.id,w.text,w.startMs,w.endMs]),t?.cuts||[],t?.keepRanges??null]);
 /** The words now on a video, as a new render gets them: without cuts that belong to the version before it (keptCuts,
  * see storeTranscript). */
-const forRender=(video,transcript)=>transcript&&video.outgoing?.keptCuts?{...transcript,draftEdits:[]}:transcript;
+const forRender=(video,transcript)=>transcript&&video.outgoing?.keptCuts?{...transcript,draftEdits:(transcript.draftEdits||[]).filter(e=>!video.outgoing.keptCuts.includes(e.id))}:transcript;
 /** Whether everything timed in a transcript lies inside a cut of this length. */
 function fits(transcript,durationMs,fps){
   const {words,cuts,draftEdits,keepRanges}=transcript??{},inside=edit=>edit.endMs<=durationMs&&(edit.takenIn||[]).every(inside);
