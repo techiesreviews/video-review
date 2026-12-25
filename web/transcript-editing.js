@@ -48,19 +48,23 @@ function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeo
 /**
  * saveTranscript(video, transcript, {editsOnly:true}) saves the preview cuts and returns the saved transcript; the store
  * refuses it when its words are no longer the ones the cuts were made on; request(selection) adds a comment and
- * returns it; updateRequest(id, text, was, maybe) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
+ * returns it; updateRequest(id, text, was, maybe, note) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
  * and takes {id} or {videoId,createdAt,text} for one that may be closed already or was never saved.
  * An error marked retry is a save that got no readable answer; unsure when it may have landed all the same. A request's
  * has asked ({videoId,createdAt,text}) to find its comment by later. waiting keeps the notes still to close
  * (waitingNotes in save-answer.js).
- * keepNote(note, text, error) takes the words of a note that closed before they could be saved.
+ * keepNote(note, text, error) takes the words of a note that closed before they could be saved. landed(asked) looks whether
+ * a request whose answer was lost was saved after all.
  * onError(error) hears about a note saved in the background that failed. schedule(run, ms) returns a cancel function.
  */
-export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},onError=()=>{},onLoudnessChange=()=>{},waiting=waitingNotes(null),schedule=afterTimer}){
+export function createTranscriptEditing({saveTranscript,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},landed=async()=>false,onError=()=>{},onLoudnessChange=()=>{},waiting=waitingNotes(null),schedule=afterTimer}){
   let transcript=null,video=null,selection=null,anchor=null,sourceAnchor=null;
   // A new transcript (another video, a new render, an agent's import) starts a new generation; a save begun in an
   // older one must not land on the new words.
-  let generation=0,busy=false,sending=false;
+  let generation=0,busy=false;
+  // sending: the note Enter is saving, or null. tried: the last new request, kept for a retry: a try whose answer was lost
+  // has the stamp of the first (createdAt), so the store saves it once. lost says how to find it (error.asked).
+  let sending=null,tried=null;
   // The comment the note box is editing (opened from the comment list), and its typing not yet saved.
   let note={id:null,base:'',was:undefined},pendingNote=null,cancelNoteTimer=null;
   // Notes typed with a Delete, by comment id: Undo hands them back to the box.
@@ -154,7 +158,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     own.flying=text;
     const save=async()=>{
       try{
-        const saved=await updateRequest(own.id,text,own.was,own.maybe);
+        const saved=await updateRequest(own.id,text,own.was,own.maybe,own);
         if(saved){own.saved=text;if(own.was!==undefined)own.was=text;}
         else if(own.typed===text)own.typed=null; // Another text was saved since: the comment's own editor shows both.
         return saved;
@@ -173,8 +177,8 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     cancelNoteTimer?.();cancelNoteTimer=null;
     const typed=String(text).trim();
     // While Enter is still saving the note, new letters start the next note instead.
-    const full=note.id&&typed&&!sending?(note.base?`${note.base} — ${typed}`:typed):null;
-    if(!sending)note.typed=full;
+    const full=note.id&&typed&&sending!==note?(note.base?`${note.base} — ${typed}`:typed):null;
+    if(sending!==note)note.typed=full;
     pendingNote=full?{note,text:full}:null;
     if(pendingNote)cancelNoteTimer=schedule(flushNote,NOTE_PAUSE_MS);
   }
@@ -531,22 +535,32 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
    *  same selection is still chosen, so the box may be emptied. Null while another note is sending, or for a new note
    *  on a join that moved or went since it was chosen. */
   async function send(text){
-    const said=String(text).trim();
+    let said=String(text).trim();
     if(!said||!selection||sending)return null;
     // A join that moved or went since it was chosen (an Undo or Restore loaded another editor's change, and may still
     // be closing its cut's note): a new note must not ask about its old time. The panel closes the bar when it draws
     // the joins again, and keeps the typed note for the next selection.
     if(!note.id&&selection.cutId!=null&&transcript.cuts?.find(c=>c.id===selection.cutId)?.atMs!==selection.atMs)return null;
-    sending=true;cancelNoteTimer?.();cancelNoteTimer=null;pendingNote=null;
+    sending=note;cancelNoteTimer?.();cancelNoteTimer=null;pendingNote=null;
     const chosen=selection;
     try{
       if(note.id){
         const saved=await saveNote(note,note.base?`${note.base} — ${said}`:said);
         return {kind:'updated',current:selection===chosen&&!!saved};
       }
-      await request({...chosen,endMs:chosen.endMs==null?null:Math.min(chosen.endMs,video.durationMs),text:said,editRequest:changeAsk(chosen)});
+      const ask={...chosen,endMs:chosen.endMs==null?null:Math.min(chosen.endMs,video.durationMs),editRequest:changeAsk(chosen)},place=JSON.stringify([video.id,ask.startMs,ask.endMs]);
+      const lost=tried?.lost;
+      if(lost&&lost.videoId===video.id&&tried.place!==place&&(said===lost.text||said.startsWith(lost.text+' '))){
+        // The words moved on to another selection. When they did land on the first one, only what is newer is sent.
+        if(await landed(lost))said=said.slice(lost.text.length).trim();
+        tried=null;if(!said)return {kind:'sent',current:selection===chosen};
+      }
+      const same=JSON.stringify([place,said,ask.editRequest]);
+      if(tried?.same!==same)tried={same,place,createdAt:new Date().toISOString()};
+      try{await request({...ask,text:said,createdAt:tried.createdAt});tried=null;}
+      catch(error){if(error.unsure&&tried)tried.lost=error.asked;throw error;}
       return {kind:'sent',current:selection===chosen};
-    }finally{sending=false;}
+    }finally{sending=null;}
   }
 
   /** True when an open request already asks for this stretch of the original recording back. */
@@ -588,7 +602,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get anchor(){return anchor;},
     set anchor(index){anchor=index;},
     get busy(){return busy;},
-    get sending(){return sending;},
+    get sending(){return !!sending;},
     get noteId(){return note.id;},
     get openNote(){return note;},
     get noteUnsaved(){return noteUnsaved();},

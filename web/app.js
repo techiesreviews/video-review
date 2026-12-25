@@ -29,26 +29,33 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 let previewStop=null;
+/** Finds a comment by what its save sent, for one whose answer was lost. */
+const sameComment=asked=>n=>n.videoId===asked.videoId&&n.createdAt===asked.createdAt&&n.text===asked.text;
 /** Saves the words of the text panel's note box. textWas: the text they are based on; when another text is there now, the
  *  comment's own editor shows both. maybe: a text whose save got no answer; when that is there now, it is this person's own. */
-async function updateNote(id,text,textWas,maybe){
+async function updateNote(id,text,textWas,maybe,own){
   try{const list=await backend.apply({action:'update',id,text,...(textWas===undefined?{}:{textWas})});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);}
   catch(error){
-    if(error.now!==undefined&&error.now===maybe)return updateNote(id,text,maybe);
-    if(error.now===undefined||!showNoteClash(id,text,error.now))throw error;return null;
+    if(error.now!==undefined&&error.now===maybe)return updateNote(id,text,maybe,undefined,own);
+    if(error.now===undefined||!showNoteClash(id,text,error.now,own))throw error;return null;
   }
 }
 const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.readyState>=1)seek(ms);else pendingSeek=ms;},pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,notify:text=>toast(text),togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
-  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');if(error.retry)error.asked={videoId,createdAt,text:selection.text};throw error;}},
+  request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=selection.createdAt??new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');if(error.retry)error.asked={videoId,createdAt,text:selection.text};throw error;}},
   updateRequest:updateNote,
   // A note that closed before its words were saved: they wait in the comment's own editor.
-  keepNote(own,text,error){const note=notes.find(n=>n.id===own.id);if(note){strayNotes.set(own.id,{note,text,base:own.was,maybe:own.maybe,message:error.message});drawNotes();}},
+  keepNote(own,text,error){
+    const note=notes.find(n=>n.id===own.id),kept=strayNotes.find(s=>s.own===own),stray={own,note,text,base:own.was,maybe:own.maybe,message:error.message};if(!note)return;
+    if(kept)Object.assign(kept,stray);else strayNotes.push(stray);
+    drawNotes();
+  },
+  landed:async asked=>(await backend.refresh()).some(sameComment(asked)),
   // which: a comment's id, or a description of one that may never have been saved or may be closed already ({id}, or
   // {videoId,createdAt,text}), which is looked up first.
   cancelRequest:async(which,reason)=>{
     let id=which;
     if(typeof which==='object'){
-      const list=await backend.refresh(),found=list.find(n=>which.id?n.id===which.id:n.videoId===which.videoId&&n.createdAt===which.createdAt&&n.text===which.text);
+      const list=await backend.refresh(),found=list.find(which.id?n=>n.id===which.id:sameComment(which));
       setNotes(list);if(!found||found.status==='done')return;id=found.id;
     }
     setNotes(await backend.apply({action:'reply',id,author:'you',text:reason?.text||'Undid this preview removal; keep the passage.',status:'done'}));
@@ -134,7 +141,7 @@ function renderStamp(){
 }
 function openComposer(){if(!active)return;panels.show('comments');video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
 // What the composer keeps besides its boxes. sent: the words on their way to the store. tried: the stamp of a try that
-// got no answer, so the next one is the same comment. timeChosen: a time was set after the words were sent. kept: the
+// got no answer, so the next one is the same comment. lost: such words, now joined with newer ones. timeChosen: a time was set after the words were sent. kept: the
 // words, labels and time of a video version that is not open now; they come back with it.
 const newComposer=()=>({sent:null,tried:null,timeChosen:false,kept:null}),composers=new Map();
 let composer=newComposer();
@@ -163,7 +170,7 @@ function showComposer(){
 /** The comment is saved: only what was sent leaves its box. */
 function composerSaved(own,videoId){
   const {sent,timeChosen,kept}=own,rest=labels=>labels.filter(label=>!sent.labels.includes(label));
-  Object.assign(own,{sent:null,tried:null});
+  Object.assign(own,{sent:null,tried:null,lost:null});
   if(own!==composer){
     Object.assign(kept,{text:newer(sent,kept.text),labels:rest(kept.labels),error:''},timeChosen?{}:{start:null,end:null,ranged:false});
     if(!kept.text.trim()&&!kept.labels.length&&kept.start===null)composers.delete(videoId);
@@ -176,9 +183,15 @@ function composerSaved(own,videoId){
   if(!timeChosen){pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;}
   autosize();renderStamp();
 }
+/** Words whose save may have landed, joined with newer ones by giveBack: when they did land, only the newer ones are sent. */
+async function withoutLanded(own,value){
+  const {lost}=own;if(!lost||!value.startsWith(lost.value+'\n'))return value;
+  return (await backend.refresh()).some(lost.found)?value.slice(lost.value.length+1):value;
+}
 /** The comment is not saved: its words, and the moment they are about, stay for the next try. */
-function composerRefused(own,message){
-  const {sent,timeChosen,kept}=own;own.sent=null;
+function composerRefused(own,{message,unsure},videoId){
+  const {sent,timeChosen,kept}=own,typedNow=own===composer?$('#noteText').value:kept.text;own.sent=null;
+  if(unsure&&giveBack(sent,typedNow)!==typedNow)own.lost={value:sent.value,found:sameComment({videoId,createdAt:own.tried.createdAt,text:sent.text})};
   if(own!==composer){Object.assign(kept,{text:giveBack(sent,kept.text),error:message},timeChosen?{}:{start:sent.start,end:sent.end});showToastError(message);return;}
   $('#noteText').value=giveBack(sent,$('#noteText').value);$('#composer').classList.add('open');
   if(!timeChosen&&sent.file===JSON.stringify(reviewStamp(active))){pinnedStart=sent.start;pinnedEnd=sent.end;}
@@ -210,10 +223,11 @@ async function submit(e,askAgent=false){
     if(own.tried?.same!==same)own.tried={same,createdAt:new Date().toISOString()};
     own.sent={...sending(value),labels,start,end,file:JSON.stringify(reviewStamp(active))};own.timeChosen=false;
     updateSend();setSaveState('Saving…');
-    const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:start,endMs:end,text,labels,editRequest,createdAt:own.tried.createdAt});
+    own.sent.text=(await withoutLanded(own,value)).trim();
+    const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:start,endMs:end,text:own.sent.text,labels,editRequest,createdAt:own.tried.createdAt});
     composerSaved(own,videoId);setNotes(list);setSaveState(savedLabel());
     if(active?.id===videoId){revealComment('open',labels);if(transcriptPanel.selection===chosen&&!transcriptPanel.hasNote)transcriptPanel.reset();}
-  }catch(err){if(own.sent)composerRefused(own,err.message);else showError(err.message);setSaveState('Not saved');}
+  }catch(err){if(own.sent)composerRefused(own,err,videoId);else showError(err.message);setSaveState('Not saved');}
   finally{updateSend();}
 }
 
@@ -327,7 +341,7 @@ async function saveEditor(d,keyboard=false){
   const held=document.activeElement===d.save;
   d.sent=sending(d.box?.value??'');d.save.disabled=true;d.error.textContent='';setSaveState('Saving…');
   let list;
-  try{list=await backend.apply(cmd);}
+  try{if(cmd.replyId)cmd.text=(await withoutLanded(d,d.box.value)).trim();list=await backend.apply(cmd);}
   catch(error){editorRefused(d,error,text);if(held&&document.activeElement===document.body)d.save.focus({preventScroll:true});return;}
   editorSaved(d,text,labels);
   setNotes(list);setSaveState(savedLabel());
@@ -338,14 +352,18 @@ function editorSaved(d,text,labels){
   const {sent}=d;d.sent=null;d.save.disabled=false;
   if(editors.get(d.id)!==d)return; // cancelled while it was saving
   const left=d.mode==='reply'?newer(sent,d.box.value):'';
-  if(left.trim()){d.tried=null;leaveNewer(d.box,left);}
+  if(left.trim()){d.tried=d.lost=null;leaveNewer(d.box,left);}
   else if(d.mode==='edit'&&d.box.value!==sent.value){d.base=text;endClash(d);}
   else if(labels&&String(chosenLabels(d.options))!==String(labels))d.labelsWere=labels;
   else editors.delete(d.id);
 }
 function editorRefused(d,error,text){
   const {sent}=d;d.sent=null;d.save.disabled=false;setSaveState('Not saved');
-  if(d.mode==='reply')d.box.value=giveBack(sent,d.box.value);
+  if(d.mode==='reply'){
+    const back=giveBack(sent,d.box.value),{replyId}=d.tried;
+    if(error.unsure&&back!==d.box.value)d.lost={value:sent.value,found:n=>!!n.replies?.some(r=>r.id===replyId)};
+    d.box.value=back;
+  }
   // The text that is there now may be this person's own, from a try whose answer was lost.
   if(error.now!==undefined&&error.now===d.maybe){d.base=error.now;d.maybe=undefined;return void saveEditor(d);}
   if(error.unsure)d.maybe=text;
@@ -365,19 +383,21 @@ function showClash(d,now){
 }
 function endClash(d){if(d.nodes[0]!==d.clash)return;d.nodes.shift();d.save.textContent='Save';d.cancel.textContent='Cancel';}
 /** The transcript's note box edits a comment too. Its words go to that comment's editor, next to the text saved now. */
-function showNoteClash(id,text,now){
-  const n=notes.find(x=>x.id===id),open=editors.get(id);
-  if(!n||open&&open.mode!=='edit'&&hasWords(open))return false;
+function showNoteClash(id,text,now,own){
+  const n=notes.find(x=>x.id===id),open=editors.get(id),before=open?.fromNote;
+  // An editor that holds other words keeps them. The note keeps its own, and passes them on when it closes (keepNote).
+  if(!n||hasWords(open)&&!(open.mode==='edit'&&(open.box.value===text||before?.own===own&&before.text===open.box.value)))return false;
   const d=open?.mode==='edit'?open:makeEditor(n,'edit');
-  if(d!==open||!hasWords(d)||d.box.value===d.fromNote)d.box.value=d.fromNote=text;
+  d.box.value=text;d.fromNote={own,text};
   editors.set(id,d);panels.show('comments');revealComment(n.status,n.labels);showClash(d,now);return true;
 }
-// Words from the text panel's note box that could not be saved before the note closed, by comment id. They go to the
-// comment's own editor, as soon as no other box with words is open there.
-const strayNotes=new Map();
-function placeStrayNotes(){for(const [id,{note,text,base,maybe,message}] of strayNotes){
+// Words from the text panel's note box that could not be saved before the note closed. They go to the comment's own
+// editor, one after the other, as soon as no other box with words is open there.
+const strayNotes=[];
+function placeStrayNotes(){for(const stray of [...strayNotes]){
+  const {note,text,base,maybe,message}=stray,id=note.id;
   if(hasWords(editors.get(id)))continue;
-  strayNotes.delete(id);const d=makeEditor(note,'edit');d.base=base??note.text;d.box.value=text;d.maybe=maybe;d.error.textContent=message;editors.set(id,d);
+  strayNotes.splice(strayNotes.indexOf(stray),1);const d=makeEditor(note,'edit');d.base=base??note.text;d.box.value=text;d.maybe=maybe;d.error.textContent=message;editors.set(id,d);
 }}
 /** An editor nobody typed or chose anything in follows what is saved now. */
 function followSaved(d,n){
@@ -498,7 +518,7 @@ let wanted=null,asked=0,turn=0;
 const editorHolds=mode=>[...editors.values()].some(d=>d.mode===mode&&d.note.videoId===active.id&&hasWords(d));
 // What each box (BOXES in drafts.js) holds of the open video that is not saved yet.
 const holding={
-  comment:composerHolds,edit:()=>editorHolds('edit')||[...strayNotes.values()].some(s=>s.note.videoId===active.id),reply:()=>editorHolds('reply'),labels:()=>editorHolds('labels'),
+  comment:composerHolds,edit:()=>editorHolds('edit')||strayNotes.some(s=>s.note.videoId===active.id),reply:()=>editorHolds('reply'),labels:()=>editorHolds('labels'),
   note:()=>transcriptPanel.holds('note'),request:()=>transcriptPanel.holds('request')};
 const unsaved=()=>!!active&&BOXES.some(box=>holding[box]());
 // asked counts the agent's requests. turn counts what was put on screen, by the person or an agent: after a wait, only

@@ -425,6 +425,94 @@ check('a request whose video is still loading leaves the video the person opened
   assert.equal(await page.evaluate(()=>window.said),'','Nothing says that the agent opened a video');
 });
 
+// Two boxes at once: words in the first on their way, then words in the second.
+const openNote=async(page,width,id)=>{await showPanel(page,width,'comments');await card(page,id).locator('.ts').click();await showPanel(page,width,'text');await noteText(page).waitFor();};
+const openTitle=(page,title)=>page.waitForFunction(value=>document.querySelector('#videoTitle').textContent===value,title);
+check('words in a second note are kept while the first note is still being saved',[local],async({page,hold,saved,ask},width)=>{
+  const line=await hold();await openNote(page,width,'mine');await noteText(page).fill('First note');await noteText(page).press('Enter');await until('the save is sent',()=>line.sent()===1);
+  await openNote(page,width,'second');await noteText(page).fill('Second note');line.go();
+  await until('the first is saved',async()=>(await saved())[0].text==='First note');
+  await ask({videoId:'w'});await until('the agent’s video opens or waits',async()=>await wants(page).isVisible()||await page.locator('#videoTitle').textContent()==='Another video');
+  if(await wants(page).isVisible())await button(wants(page),'Open').click();
+  await openTitle(page,'Another video');await until('the second is saved',async()=>(await saved())[1].text==='Second note');
+});
+check('a note whose comment has an edit with other words waits beside it, and so does a second one',[local],async({page,hold,saved,change},width)=>{
+  await (await openBox(page,'mine','Edit')).locator('.edit-box').fill('Words of the edit');
+  await change(all=>{all.find(c=>c.id==='mine').text='Changed elsewhere';});
+  const said=()=>page.getByText('This comment changed while you were editing it.').first().waitFor();
+  await openNote(page,width,'mine');await noteText(page).fill('Words of the note');await said();
+  // Each opens after the words before it lost their box.
+  await openNote(page,width,'second');await pause(300);const line=await hold({fail:true});
+  await openNote(page,width,'mine');await noteText(page).fill('Words of another note');await until('a save is sent',()=>line.sent()>0);line.go();await openNote(page,width,'second');await pause(300);await line.stop();
+  await showPanel(page,width,'comments');const seen=[];
+  for(let i=0;i<3;i++){await inCard(page).waitFor();seen.push(await inCard(page).inputValue());await card(page,'mine').locator('.edit-row .link').click();await pause(100);}
+  assert.deepEqual(seen,['Words of the edit','Words of the note','Words of another note']);assert.equal(await inCard(page).count(),0);
+  assert.equal((await saved())[0].text,'Changed elsewhere');
+});
+check('a new request sent again after a lost answer is saved once, and the same words later are a new one',[local],async({page,hold,saved},width)=>{
+  const line=await hold({lose:true}),count=async()=>boxes.request.stored(await saved());await boxes.request.type(page,width);await boxes.request.save(page);await until('the save is sent',()=>line.sent()===1);
+  line.go();await page.locator('#toast').getByText('may not be saved').waitFor();await line.stop();assert.equal(await count(),1);
+  await noteText(page).press('Enter');await until('the box is empty',async()=>await noteText(page).inputValue()==='');assert.equal(await count(),1);
+  await noteText(page).fill(T);await noteText(page).press('Enter');await until('the second is saved',async()=>await count()===2);
+});
+for(const box of ['comment','reply'])check(`words typed over a ${box} whose answer is lost are saved, and the lost ones once`,[local],async({page,hold,saved},width)=>{
+  const typing=box==='comment'?composer(page):inCard(page),line=await hold({lose:true});
+  await pairBoxes[box].type(page,width,'mine','Alpha');await pairBoxes[box].save(page,'mine');await until('the save is sent',()=>line.sent()===1);
+  await typing.fill('Bravo');line.go();await until('both are in the box',async()=>await typing.inputValue()==='Alpha\nBravo');await line.stop();
+  await pairBoxes[box].save(page,'mine');await until('the box is empty',async()=>!await typing.count()||await typing.inputValue()==='');
+  const all=await saved(),texts=box==='comment'?all.map(c=>c.text):all[0].replies.map(r=>r.text);
+  assert.deepEqual(texts.filter(text=>/Alpha|Bravo/.test(text)),['Alpha','Bravo']);
+});
+check('a half-typed request goes along to the words clicked next, and waits while a comment is open',[local],async({page,saved},width)=>{
+  await showPanel(page,width,'text');const word=i=>page.locator('.transcript-word').nth(i);
+  await word(1).click();await noteText(page).fill('Half a request');await word(3).click();
+  assert.equal(await noteText(page).inputValue(),'Half a request');assert.equal(await page.locator('#selectionQuote').textContent(),'word3');
+  await openNote(page,width,'mine');assert.equal(await noteText(page).inputValue(),'Mine');
+  await word(2).click();assert.equal(await noteText(page).inputValue(),'Half a request');
+  await noteText(page).press('Enter');await until('it is saved',async()=>(await saved()).some(c=>c.text==='Half a request'&&c.startMs===2050));
+});
+const pairBoxes={
+  comment:{type:async(page,width,id,text)=>{await showPanel(page,width,'comments');await composer(page).fill(text);},save:page=>composer(page).press('Enter')},
+  edit:{type:async(page,width,id,text)=>{await showPanel(page,width,'comments');await (await openBox(page,id,'Edit')).locator('.edit-box').fill(text);},save:(page,id)=>button(card(page,id),'Save').click()},
+  reply:{type:async(page,width,id,text)=>{await showPanel(page,width,'comments');await (await openBox(page,id,'Reply')).locator('.edit-box').fill(text);},save:(page,id)=>button(card(page,id).locator('.reply-box'),'Reply').click()},
+  labels:{type:async(page,width,id,text)=>{await showPanel(page,width,'comments');await card(page,id).hover();await button(card(page,id),'Labels').click();await button(card(page,id),text).click();},save:(page,id)=>button(card(page,id),'Save').click()},
+  note:{type:async(page,width,id,text)=>{await openNote(page,width,id);await noteText(page).fill(text);},save:page=>noteText(page).press('Enter')},
+  request:{type:async(page,width,id,text,turn)=>{await showPanel(page,width,'text');await page.locator('.transcript-word').nth(turn).click();await noteText(page).fill(text);},save:page=>noteText(page).press('Enter')},
+};
+assert.deepEqual(Object.keys(pairBoxes).sort(),[...BOXES].sort());
+const onComment=['edit','reply','labels','note'];let pairs=0;
+for(const first of BOXES)for(const next of BOXES)for(const id of ['second',...(onComment.includes(first)&&onComment.includes(next)&&(first==='note'||next==='note')?['mine']:[])])for(const [end,how] of [['saved',{}],['failed',{fail:true}],['lost',{lose:true}]]){
+  const name=`pair: ${first} ${end}, then ${next} on ${id==='mine'?'the same':'another'} comment`;if(process.env.TYPED_FILTER&&!name.includes(process.env.TYPED_FILTER))continue;
+  // Every pair at one width, in turn.
+  jobs.push({name,mode:local,width:pairs++%2?390:1440,run:async({page,ask,hold,saved},width)=>{
+    const texts=[first==='labels'?'Music':'Alpha words',next==='labels'?'SFX':'Bravo words'];
+    const count=async text=>(await saved()).reduce((sum,c)=>sum+c.text.includes(text)+(c.labels??[]).includes(text)+c.replies.filter(r=>r.text.includes(text)).length,0);
+    const inBoxes=async()=>[await composer(page).inputValue(),...await page.locator('.comment .edit-box').evaluateAll(all=>all.map(n=>n.value)),...await page.locator('.label-options [aria-pressed=true]').allTextContents(),await valueOf(noteText(page))].join('\n');
+    const line=await hold(how);await pairBoxes[first].type(page,width,'mine',texts[0],1);await pairBoxes[first].save(page,'mine');await until('the save is sent',()=>line.sent()>0);
+    await pairBoxes[next].type(page,width,id,texts[1],3);line.go();await pause(250);
+    await ask({videoId:'w'});const there=async()=>await page.locator('#videoTitle').textContent()==='Another video';
+    await until('the agent’s video opens or waits',async()=>await wants(page).isVisible()||await there());
+    if(await there())assert.equal(await count(texts[1]),1,'The screen changed over words that are not saved');else await button(wants(page),'Open').click();
+    await openTitle(page,'Another video');await pause(150);await line.stop();await goTo(page,'v');
+    const back=await Promise.all(texts.map(count));
+    // Words chosen in the text panel bring back the ones that waited; then everything left is saved.
+    await showPanel(page,width,'text');await page.locator('.transcript-word').nth(2).click();
+    let seen=await inBoxes();
+    if((await noteText(page).inputValue()).trim()){await noteText(page).press('Enter');await until('the request is sent',async()=>!await noteText(page).inputValue());}
+    await showPanel(page,width,'comments');seen+=await inBoxes();
+    if(await composer(page).inputValue()){await composer(page).press('Enter');await until('the comment is sent',async()=>!await composer(page).inputValue());}
+    const saves=page.locator('.comment .edit-row .primary');
+    for(let i=0;i<8&&await saves.count();i++){await saves.first().click();await pause(120);seen+=await inBoxes();}
+    assert.equal(await saves.count(),0,'Everything can be saved');
+    for(const text of texts){
+      const times=await count(text);assert.ok(times<=1,`“${text}” is stored ${times} times`);
+      assert.ok(back[texts.indexOf(text)]||times||seen.includes(text),`“${text}” is lost`);
+      // Two texts for one comment: the person chose the last.
+      if(!(id==='mine'&&[first,next].every(box=>box==='edit'||box==='note')))assert.equal(times,1,`“${text}” is not stored`);
+    }
+  }});
+}
+
 let failed=0;
 async function work(){for(let job;job=jobs.shift();){
   const {name,mode,width,run}=job,label=`${name}, ${mode===hosted?'hosted':'on this computer'}, at ${width}`;let review;
@@ -432,8 +520,8 @@ async function work(){for(let job;job=jobs.shift();){
   catch(error){failed++;console.log(`FAIL ${label}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
   finally{await review?.close();}
 }}
-// Each review has its own browser context and its own server, so four run beside each other.
-await Promise.all([1,2,3,4].map(work));
+// Each review has its own browser context and its own server, so they run beside each other.
+await Promise.all(Array.from({length:8},work));
 await browser.close();await rm(temp,{recursive:true,force:true});
 console.log(`RESULT: ${failed?'FAILED':'ok'} typed-words-browser ${failed} failed`);
 process.exitCode=failed?1:0;
