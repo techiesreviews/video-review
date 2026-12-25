@@ -74,3 +74,10 @@ test('a change answered in time leaves no notice, and Disconnect forgets the res
   await says({type:'disconnect'});assert.equal(stored.has('changes'),false);
   await finish(ops[1],{ok:false,error:'Late'});assert.equal(stored.get('changes')?.length??0,0);
 });
+
+test('a late answer that is too long to keep still says that the change was applied',async t=>{
+  const {ops,slow,call,finish}=await setup(t),{changeId}=(await slow('get_transcript',{videoId:'v'})).json;
+  await finish(ops[0],{ok:true,result:{videoId:'v',transcript:{words:'w'.repeat(9000)}}});
+  const {status,note,transcript}=(await call('get_change',{changeId})).json;
+  assert.equal(status,'applied');assert.match(note,/too long to keep/);assert.equal(transcript,undefined);
+});

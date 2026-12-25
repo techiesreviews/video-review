@@ -67,7 +67,6 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
     if(!sameWords(saved,data))throw Error(RULES.messages.transcriptChanged);
     // The reviewer went on cutting the same words the agent sent again, so these cuts are the newer ones.
     if(sameWords(video.outgoing?.transcript,data))delete video.outgoing;
-    if(video.outgoing)delete video.outgoing.keptCuts;
     return state.transcripts[video.id]={...saved,draftEdits:onNewestCuts(data,normalizeTranscript(data,video.durationMs,video.fps).draftEdits,normalizeDraftEdits(saved.draftEdits||[]),video)};
   }
   const transcript=normalizeTranscript(data,video.durationMs,video.fps);
@@ -86,8 +85,8 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
   }
   if(newFile){applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile,stamp,transcript});return transcript;}
   const kept=!waits&&keepCuts(state,saved,transcript,data,video);
-  // keptCuts: the cuts on these words are the reviewed version's, so words that turn out to be a new render's lose them.
-  const outgoing=video.outgoing??(newFile===null&&(kept||JSON.stringify(saved)!==JSON.stringify(transcript))?{transcript:saved,keepRanges:video.keepRanges,...(kept?{keptCuts:true}:{})}:undefined);
+  // keptCuts: the ids of the cuts that are the reviewed version's. Words that turn out to be a new render's lose those.
+  const outgoing=video.outgoing??(newFile===null&&(kept||JSON.stringify(saved)!==JSON.stringify(transcript))?{transcript:saved,keepRanges:video.keepRanges,...(kept?{keptCuts:transcript.draftEdits.map(e=>e.id)}:{})}:undefined);
   applyRender(state,video.id,{keepRanges:transcript.keepRanges},{newFile:false,stamp});
   if(outgoing&&!waits)video.outgoing=outgoing;
   (state.transcripts||(state.transcripts={}))[video.id]=transcript;return transcript;
