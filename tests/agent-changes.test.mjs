@@ -10,6 +10,7 @@ const ORIGIN='https://video.example',words={words:[{id:'w',text:'Hello',startMs:
 async function sha(text){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');}
 const realTimeout=setTimeout,settle=()=>new Promise(done=>realTimeout(done,15)); // Token hashes are made off the main thread, so the mocked clock does not cover them.
 
+let tools;
 async function setup(t){
   t.mock.timers.enable({apis:['setTimeout','Date'],now:1_800_000_000_000});
   const video={id:'v',title:'V',label:'V',fps:30,durationMs:1000};
@@ -22,6 +23,7 @@ async function setup(t){
     const {content,isError}=response.result;return {isError:!!isError,said:content[0].text,extra:content.slice(1).map(c=>c.text).join('\n'),get json(){return JSON.parse(content[0].text);}};};
   /** A change the tab does not answer in time. */
   const slow=async(name,args,agent)=>{const answer=call(name,args,agent);await settle();t.mock.timers.tick(10_000);return answer;};
+  tools=async()=>(await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/list'},'one',ORIGIN)).response.result.tools;
   return {stored,ops,says,call,slow,finish:(op,answer)=>says({type:'op-result',id:op.id,...answer})};
 }
 const render={videoId:'v',durationMs:900};
@@ -94,4 +96,12 @@ test('a waiting time that is not a number counts as none given',async t=>{
   const waiting=call('get_change',{changeId,waitSeconds:'soon'}).then(answer=>{answered=true;return answer;});await settle();
   t.mock.timers.tick(24_000);await settle();assert.equal(answered,false);
   t.mock.timers.tick(1_000);assert.equal((await waiting).json.status,'pending');
+});
+
+test('the last fifty results are kept, and the tool and its answer say so',async t=>{
+  const {slow,call}=await setup(t),sent=[];
+  for(let i=0;i<51;i++){if(i&&i%10===0)t.mock.timers.tick(120_000);sent.push((await slow('add_comment',{videoId:'v',start:0,text:'Look '+i})).json.changeId);}
+  assert.equal((await call('get_change',{changeId:sent[1],waitSeconds:0})).isError,false);
+  const gone=await call('get_change',{changeId:sent[0],waitSeconds:0});assert.equal(gone.isError,true);assert.match(gone.said,/last 50/);
+  assert.match((await tools()).find(tool=>tool.name==='get_change').description,/last 50/);
 });

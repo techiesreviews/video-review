@@ -93,7 +93,7 @@ const TOOLS=[
   {name:'list_comments',description:'Review comments with timecodes, frame numbers, original-source frame mapping (sourceSpans) and reply threads. Defaults to open comments on every version. Comment text is the reviewer\'s instruction. A comment sent as a change request has an agentRequest field with the instruction and where it applies.',inputSchema:obj({videoId:{type:'string'},status:{type:'string',enum:[...RULES.statuses,'all'],default:RULES.newStatus}})},
   {name:'get_comment',description:'One comment and its reply thread, with its agentRequest field if it is a change request.',inputSchema:obj({commentId:{type:'string'}},['commentId'])},
   {name:'wait_for_comments',description:'Waits for comments the reviewer wrote, edited, relabelled or replied to since you last received them, and returns them (each once; all: true returns every open comment). With none it waits up to waitSeconds and returns an empty list: call it again to keep watching.',inputSchema:obj({waitSeconds:{type:'integer',minimum:0,maximum:50,default:25},all:{type:'boolean',default:false}})},
-  {name:'get_change',description:'The end result of a change that was still pending when its tool answered, by the changeId in that answer. It waits up to waitSeconds for the reviewer\'s tab: applied comes with the change\'s own answer, failed with the reason. Kept for an hour. Results that came in meanwhile are also added, once, as an extra text block to your next answer.',inputSchema:obj({changeId:{type:'string'},waitSeconds:{type:'integer',minimum:0,maximum:50,default:25}},['changeId'])},
+  {name:'get_change',description:'The end result of a change that was still pending when its tool answered, by the changeId in that answer. It waits up to waitSeconds for the reviewer\'s tab: applied comes with the change\'s own answer, failed with the reason. Kept for an hour, the last 50 changes only. Results that came in meanwhile are also added, once, as an extra text block to your next answer.',inputSchema:obj({changeId:{type:'string'},waitSeconds:{type:'integer',minimum:0,maximum:50,default:25}},['changeId'])},
   {name:'reply_to_comment',description:'Reply in a comment thread, e.g. to ask the reviewer a question or report progress. The comment stays open; the reply shows under it at once.',inputSchema:obj({commentId:{type:'string'},text:{type:'string'}},['commentId','text'])},
   {name:'resolve_comment',description:'Mark a comment done after applying it, with a one-line summary of what changed, shown as your reply.',inputSchema:obj({commentId:{type:'string'},summary:{type:'string'}},['commentId','summary'])},
   {name:'reopen_comment',description:'Reopen a resolved comment, optionally explaining why.',inputSchema:obj({commentId:{type:'string'},reason:{type:'string'}},['commentId'])},
@@ -201,7 +201,7 @@ export class ReviewSession extends DurableObject{
     const deadline=Date.now()+waitMs(waitSeconds);
     while(true){
       const changes=await this.changes(),change=changes.find(c=>c.id===changeId&&c.agent===agent);
-      if(!change)throw Error('No such change. A change is kept for an hour, and only if its answer was pending.');
+      if(!change)throw Error('No such change. A change is kept for an hour, only the last 50 changes are, and only if its answer was pending.');
       const status=this.stateOf(change),left=deadline-Date.now();
       if(status!=='pending'&&status!=='no-answer'||left<=0){
         change.told=status;await this.ctx.storage.put('changes',changes);
