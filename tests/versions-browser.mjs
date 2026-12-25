@@ -227,6 +227,35 @@ try{
       const state=await app.state();assert.equal(state.videos.length,1,'confirmation of the reviewed file leaves the new render waiting');assert.deepEqual(state.transcripts.demo.draftEdits.map(c=>c.id),['legacy-cut']);assert.equal(state.videos[0].incoming.transcript.words[0].text,'WaitingWords');assert.ok(state.videos[0].identityCorrections.length);
       await app.context.close();console.log('PASS ambiguous legacy agent updates do not split versions; confirmed current file leaves waiting render separate');
     }
+    if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='order'){
+      // The agent does not wait for its new render before it sends the words of it.
+      const app=await begin(),{page}=app;await app.put('edit.wav',second);
+      const together=cmds=>page.evaluate(async cmds=>{await Promise.all(cmds.map(([id,cmd])=>relay.onmessage({data:JSON.stringify({type:'op',op:{id,cmd}})})));return cmds.map(([id])=>relay.sent.filter(m=>m.type==='op-result'&&m.id===id));},cmds);
+      const newWords={words:[{id:'next',text:'NewWords',startMs:0,endMs:700}]},open={action:'open-video',videoId:'demo',render};
+      let answers=await together([['order-1',open],['order-2',{action:'set-transcript',videoId:'demo',transcript:newWords}]]);
+      assert.deepEqual(answers.map(([a])=>[a.ok,a.error]),[[true,undefined],[true,undefined]],'the words wait for the render that came before them');
+      await page.locator('.transcript-word',{hasText:'NewWords'}).waitFor();let state=await app.state();
+      assert.equal(state.transcripts.demo.words[0].text,'NewWords');assert.equal(state.transcripts[state.videos.find(v=>v.versionOf).id].words[0].text,'Welcome','the older version keeps its own words');
+
+      // Words that waited behind a render that did not open are not put on the version before it.
+      answers=await together([['order-3',{...open,render:{keepRanges:[[60,0]]}}],['order-4',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'lost',text:'Misplaced',startMs:0,endMs:700}]}}]]);
+      assert.equal(answers[0][0].ok,false);assert.equal(answers[1][0].ok,false);assert.match(answers[1][0].error,/render before it did not open/);
+      assert.equal((await app.state()).transcripts.demo.words[0].text,'NewWords');
+      answers=await together([['order-5',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'later',text:'Later',startMs:0,endMs:700}]}}]]);assert.equal(answers[0][0].ok,true,'later words are not held to that failure');
+
+      // The same change delivered twice while it runs is applied once, and both deliveries get its own answer.
+      answers=await together([['order-6',{action:'get-transcript',videoId:'demo'}],['order-6',{action:'get-transcript',videoId:'demo'}]]);
+      for(const answer of answers[0])assert.equal(answer.result.transcript?.words[0].text,'Later');
+
+      // An answer that is ready while the connection is down goes out once the server knows this tab again.
+      const late=await page.evaluate(async()=>{const before=relay,running=before.onmessage({data:JSON.stringify({type:'op',op:{id:'order-7',cmd:{action:'reply',id:'open-late',author:'ai',text:'Working on it'}}})});
+        before.readyState=3;before.onclose();await running;const down=before.sent.some(m=>m.id==='order-7');
+        for(let i=0;i<50&&relay===before;i++)await new Promise(done=>setTimeout(done,100));
+        const early=relay.sent.some(m=>m.id==='order-7');relay.onmessage({data:JSON.stringify({type:'status',connected:true,agents:[],waiting:false})});
+        return {down,early,sent:relay.sent.filter(m=>m.id==='order-7').map(m=>m.ok)};});
+      assert.deepEqual(late,{down:false,early:false,sent:[true]});
+      assert.deepEqual(app.errors,[]);await app.context.close();console.log('PASS changes on one video run in order, and every one gets its own answer');
+    }
     if(!process.env.VERSIONS_P2_CASE||process.env.VERSIONS_P2_CASE==='permission'){
       const app=await begin(),{page}=app;await app.locked();await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
       await page.locator('#gateBtn').click();await length(page,8);let state=await app.state();assert.equal(state.videos[0].announced,undefined,'granting permission does not choose another file');assert.equal(state.videos[0].fileUnsure,undefined);
