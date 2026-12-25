@@ -7,7 +7,7 @@ import { announceRender, applyRender, lengthMargin, newestVideos, versionNumber,
 import { landedCuts, normalizeTranscript, sameWords, searchLibrary, storeTranscript } from './transcript-core.js';
 import { commentLanded, NOT_LOADED_TEXT, NOT_SAVED_TEXT, retryError, UNSURE_TEXT } from './save-answer.js';
 import { envelopeFromBytes } from './cut-boundary.js';
-import { fileSha256 } from './sha256.js';
+import { fileSha256, readInTime } from './sha256.js';
 import {createFileIdentityCache} from './file-identity.js';
 import {createHelperClient, DEFAULT_HELPER_URL, SIX_DIRS} from './suite/video-folder.js';
 
@@ -179,7 +179,7 @@ async function changeReview(edit){
 
 async function sha256(data){const bytes=typeof data==='string'?new TextEncoder().encode(data):data;return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');}
 /** sha256 over "<size>:" + the first and last MiB: identifies a file without reading all of it. */
-export async function sampledFingerprint(file){const MiB=1<<20,head=await file.slice(0,MiB).arrayBuffer(),tail=file.size>MiB?await file.slice(Math.max(MiB,file.size-MiB)).arrayBuffer():new ArrayBuffer(0);return 'sample-sha256:'+await sha256(await new Blob([`${file.size}:`,head,tail]).arrayBuffer());}
+export async function sampledFingerprint(file){const MiB=1<<20,head=await readInTime(file.slice(0,MiB).arrayBuffer()),tail=file.size>MiB?await readInTime(file.slice(Math.max(MiB,file.size-MiB)).arrayBuffer()):new ArrayBuffer(0);return 'sample-sha256:'+await sha256(await new Blob([`${file.size}:`,head,tail]).arrayBuffer());}
 function randomKey(){const bytes=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 
 const mediaKey=video=>video.mediaRevision||'duration:'+video.durationMs;
@@ -318,7 +318,7 @@ async function browserBackend(events){
         if(match===true&&longer)return {newFile:true};
         return {newFile:match===null?null:!match,fingerprint,fileSize:file.size};
       }
-    }catch{} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now.
+    }catch(error){if(error.stuck)throw error;} // An unreadable handle leaves file identity unknown; a cached File cannot prove what is on disk now. A read that never ended fails the change, so the agent hears it.
     // Never opened here: a transcript is for the version that waits for its file, and a new mapping corrects a first one.
     const only=versionsOf(state.videos,v.id).length===1;
     if(!v.fingerprint&&(v.addedBy===RULES.agentAuthor||!only)&&(opening?only&&!longer:only||!state.transcripts?.[v.id]))return {newFile:false};
@@ -457,7 +457,7 @@ async function browserBackend(events){
       const handle=await idbGet('handle:'+v.id);
       const cached=await idbGet('media:'+v.id),old=files.get(v.id),key=mediaKey(v);let staleHandle=false;
       if(handle){try{if(await handle.queryPermission({mode:'read'})==='granted'){
-        const file=await handle.getFile(),previous=old?.file||cached?.file;
+        const file=await readInTime(handle.getFile()),previous=old?.file||cached?.file;
         const same=previous&&file.size===previous.size&&file.lastModified===previous.lastModified;
         if((!old||old.key===key)&&(!cached||cached.key===key)||!same){
           if(same&&old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
