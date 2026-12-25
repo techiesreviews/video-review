@@ -22,9 +22,11 @@ export const lengthMargin=video=>Math.max(60,1000/video.fps);
 const sameMapping=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /** The words, joins and mapping of a transcript as text to compare, without the reviewer's own preview cuts. */
 const spoken=t=>JSON.stringify([(t?.words||[]).map(w=>[w.id,w.text,w.startMs,w.endMs]),t?.cuts||[],t?.keepRanges??null]);
+/** Which cut it is and what it covers, as text. A cut that was shortened or joined since has another place. */
+export const cutPlace=({id,kind,startMs,endMs})=>JSON.stringify([id,kind,startMs,endMs]);
 /** The words now on a video, as a new render gets them: without cuts that belong to the version before it (keptCuts,
  * see storeTranscript). */
-const forRender=(video,transcript)=>transcript&&video.outgoing?.keptCuts?{...transcript,draftEdits:(transcript.draftEdits||[]).filter(e=>!video.outgoing.keptCuts.includes(e.id))}:transcript;
+const forRender=(video,transcript)=>transcript&&video.outgoing?.keptCuts?{...transcript,draftEdits:(transcript.draftEdits||[]).filter(e=>!video.outgoing.keptCuts.includes(cutPlace(e)))}:transcript;
 /** Whether everything timed in a transcript lies inside a cut of this length. */
 function fits(transcript,durationMs,fps){
   const {words,cuts,draftEdits,keepRanges}=transcript??{},inside=edit=>edit.endMs<=durationMs&&(edit.takenIn||[]).every(inside);
