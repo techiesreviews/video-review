@@ -29,6 +29,9 @@
     {"name": "the saved cut with one more", "send": {"draftEdits": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]]}, "saved": ["a", "b"]},
     {"name": "a clear that says what it replaces", "send": {"draftEdits": [], "draftEditsWas": [["a", 0, 900, ["W0"]]]}, "saved": []},
     {"name": "a clear of a cut that has changed since", "send": {"draftEdits": [], "draftEditsWas": [["a", 0, 700, ["W0"]]]}, "refused": "cutsChanged"},
+    {"name": "a cut that was undone since does not come back", "now": [], "send": {"draftEdits": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]], "draftEditsWas": [["a", 0, 900, ["W0"]]]}, "saved": ["b"]},
+    {"name": "a change to a cut that was undone since", "now": [], "send": {"draftEdits": [["a", 0, 700, ["W0"]]], "draftEditsWas": [["a", 0, 900, ["W0"]]]}, "refused": "cutsChanged"},
+    {"name": "the first cuts, from an agent that does not say what they replace", "now": [], "send": {"draftEdits": [["a", 0, 900, ["W0"]]]}, "saved": ["a"]},
     {"name": "another mapping keeps its own rules", "send": {"keepRanges": [[100, 200]], "fps": 25}, "saved": []}
   ]
 }

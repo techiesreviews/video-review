@@ -1,6 +1,6 @@
 import {mergeCuts,normalizeDraftEdits} from './cut-core.js';
 import {reviewMsAt,RULES} from './review-core.js';
-import {applyRender,announceRender,cutPlace,versionsOf} from './versions.js';
+import {applyRender,announceRender,cutPlace,versionNumber,versionsOf} from './versions.js';
 // Word timings are navigation/review anchors, never a claim that a cut sounds right.
 export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
   let input=Array.isArray(data)?data:(data?.words??data?.transcript??data?.paragraphs);
@@ -49,7 +49,8 @@ export function normalizeTranscript(data, durationMs=Infinity, videoFps=null) {
 /** Saves a transcript in the browser's review state. A new source mapping in it moves the video's comments to their
  * places in the new mapping, as saving a transcript in the local app does. editsOnly: a save of its preview cuts only,
  * applied to the newest cuts on the saved transcript, and refused when the saved words are no longer the ones they were
- * made on (a new render or an import came in). Without editsOnly the reviewer's cuts stay too, as long as the render and
+ * made on (a new render or an import came in), or when data.onVersion, the version they were made on, is no longer this
+ * one (a new render with the same words). Without editsOnly the reviewer's cuts stay too, as long as the render and
  * its mapping are the same (keepCuts). newFile and stamp are applyRender's: a transcript alone corrects the version it is for, so
  * it makes a new version only when the video's file is known to have changed. With newFile null nobody can tell yet: the
  * video then remembers the transcript and mapping it had (outgoing), for the older version if a new file does turn up.
@@ -64,7 +65,7 @@ export function storeTranscript(state,videoId,data,{editsOnly=false,newFile=fals
     // transcript, so newer joins or labels stay as they are.
     if(!Array.isArray(data?.words))throw Error('A word-timed transcript is required');
     const saved=state.transcripts?.[video.id];
-    if(!sameWords(saved,data))throw Error(RULES.messages.transcriptChanged);
+    if(!sameWords(saved,data)||data.onVersion!=null&&data.onVersion!==versionNumber(state.videos,video))throw Error(RULES.messages.transcriptChanged);
     // The reviewer went on cutting the same words the agent sent again, so these cuts are the newer ones.
     if(sameWords(video.outgoing?.transcript,data))delete video.outgoing;
     return state.transcripts[video.id]={...saved,draftEdits:onNewestCuts(data,normalizeTranscript(data,video.durationMs,video.fps).draftEdits,normalizeDraftEdits(saved.draftEdits||[]),video)};
@@ -106,22 +107,22 @@ export function landedCuts(data,saved,video){
   return JSON.stringify(mergeCuts(list(data.draftEditsWas),list(data.draftEdits),now,video.durationMs,video.fps))===there;
 }
 /** Words sent again for the same render and mapping keep the reviewer's cuts. draftEdits next to them may add cuts, and
- *  may only change or clear saved ones when draftEditsWas says which cuts it replaces. The first words of a new render
- *  that had the earlier ones until now (carried) leave the cuts of that version there. True when saved cuts stay. */
+ *  may only change or clear saved ones when draftEditsWas says which cuts it replaces: a cut undone since stays undone.
+ *  The first words of a new render that had the earlier ones until now (carried) leave the cuts of that version there. True when saved cuts stay. */
 function keepCuts(state,saved,transcript,data,video){
   const mapping=t=>JSON.stringify(t.keepRanges??video.keepRanges??null);
-  if(!saved?.draftEdits?.length||mapping(saved)!==mapping(transcript))return false;
-  let own=normalizeDraftEdits(saved.draftEdits);
+  if(!saved||mapping(saved)!==mapping(transcript))return false;
+  let own=normalizeDraftEdits(saved.draftEdits||[]);const onWords=edits=>cutsOnWords(edits,saved.words,transcript.words);
+  if(data.draftEdits!=null&&data.draftEditsWas){
+    transcript.draftEdits=onNewestCuts(data,transcript.draftEdits,onWords(own),video,onWords(normalizeDraftEdits(data.draftEditsWas)));return false;
+  }
   if(saved.carried&&!sameWords(saved,{...transcript,keepRanges:saved.keepRanges})){
     const list=versionsOf(state.videos,video.id),older=state.transcripts[list[list.indexOf(video)+1]?.id];
     const there=new Set(normalizeDraftEdits(older?.draftEdits||[]).map(e=>JSON.stringify(e)));own=own.filter(e=>!there.has(JSON.stringify(e)));
   }
-  const now=cutsOnWords(own,saved.words,transcript.words);if(!now.length)return false;
+  const now=onWords(own);if(!now.length)return false;
   if(data.draftEdits==null){transcript.draftEdits=now;return true;}
-  if(data.draftEditsWas){
-    const was=cutsOnWords(normalizeDraftEdits(data.draftEditsWas),saved.words,transcript.words);
-    transcript.draftEdits=onNewestCuts(data,transcript.draftEdits,now,video,was);
-  }else if(!now.every(e=>transcript.draftEdits.some(x=>JSON.stringify(x)===JSON.stringify(e))))throw Error(RULES.messages.cutsKept);
+  if(!now.every(e=>transcript.draftEdits.some(x=>JSON.stringify(x)===JSON.stringify(e))))throw Error(RULES.messages.cutsKept);
   return false;
 }
 /** The same cuts on corrected words of the same render: a cut keeps its times, and holds the words spoken in them. */

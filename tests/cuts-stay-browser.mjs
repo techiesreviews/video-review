@@ -61,6 +61,17 @@ check('a transcript file without cuts leaves the ones made here, and one that wo
   assert.deepEqual(await held(review),['W1']);await shows(page,'word1!');
 });
 
+check('a cut or an Undo made while a new render with the same words came in is not saved on it, and the page says so',both,async(review,width)=>{
+  const behind=await review.other({deaf:true}),refused=behind.getByText('Not saved: the words changed elsewhere. Try again.');await showText(behind,width);
+  await cutWord(behind,0);await shows(behind,'word0');await review.newRender();
+  await behind.keyboard.press('Control+z');await refused.waitFor();await shot(behind,'new-render',width);
+  assert.deepEqual(await held(review),['W0']);await shows(behind,'word0');
+  await behind.keyboard.press('Control+z');await shows(behind);assert.deepEqual(await held(review),[]);
+  if(review.mode==='local')return; // There the note of a cut is refused first, with words of its own.
+  await review.newRender();await cutWord(behind,1);await refused.waitFor();assert.deepEqual(await held(review),[]);
+  await behind.locator('.bar-delete').click();await shows(behind,'word1');assert.deepEqual(await held(review),['W1']);
+});
+
 let failed=0;
 async function work(){for(let job;job=jobs.shift();){
   const {name,mode,width,run}=job,label=`${name}, ${mode===hosted?'hosted':'on this computer'}, at ${width}`;let review;
