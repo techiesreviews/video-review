@@ -266,7 +266,7 @@ Must always hold: all versions move together, and no comments or words are lost.
 | listed | remove | removed | the local app writes the archive first, under a file lock |
 | removed | restore | listed | a version that is already listed is skipped |
 
-Tests: `tests/test_server.py`, `tests/backend.test.mjs`, `tests/sync-browser.mjs`.
+Tests: `tests/test_transcript_review.py`, `tests/test_versions.py`, `tests/backend-browser.mjs`, `tests/sync-browser.mjs`.
 
 ## Telling the local agent what is on screen
 
