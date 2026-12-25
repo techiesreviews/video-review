@@ -131,7 +131,7 @@ function openComposer(){if(!active)return;panels.show('comments');video.pause();
 // words, labels and time of a video version that is not open now; they come back with it.
 const newComposer=()=>({sent:null,tried:null,timeChosen:false,kept:null}),composers=new Map();
 let composer=newComposer();
-function pin(start,end){pinnedStart=start;pinnedEnd=end;composer.timeChosen=true;}
+function pin(start,end){composer.timeChosen||=start!==null||pinnedStart!==null;pinnedStart=start;pinnedEnd=end;}
 function keepComposer(){
   if(!active)return;
   const text=$('#noteText').value;
@@ -212,8 +212,12 @@ function showError(text){$('#error').textContent=text;}
 function setSaveState(text){$('#saveState').textContent=text;}
 const SAVED={local:'Saved on this computer',browser:'Saved in this browser',demo:'Saved in this tab'},savedLabel=()=>SAVED[backend.mode];
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
-/** The same for a change the reader did not ask for here: it waits while an editor is open, and closeEditor shows it after. */
-function showNotes(list){if(!editorOpen())setNotes(list);}
+// A change the reader did not ask for here waits while a word is being composed in an editor (an accent, a phone's
+// suggestion), because drawing the list again would break that word off.
+let composing=false,behind=false;
+$('#comments').addEventListener('compositionstart',()=>{composing=true;});
+$('#comments').addEventListener('compositionend',()=>{composing=false;setTimeout(()=>{if(behind&&!composing)showList();});});
+function showNotes(list){if(composing)behind=true;else setNotes(list);}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
 const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;$('#dock').append(markerMenu);
 function openMarkerMenu(event,pin){
@@ -248,14 +252,20 @@ function drawPins(all){
   }
   spreadPins(pins);
 }
-/** Draws the list again. An open editor keeps its own box, with the words, the caret and the focus. */
-function drawNotes(){const list=$('#comments'),held=list.contains(document.activeElement)&&document.activeElement,scroll=list.scrollTop;fillNotes(list);if(held&&held.isConnected&&!held.disabled){held.focus({preventScroll:true});list.scrollTop=scroll;}}
+/** Draws the list again. An open editor keeps its own box, with the words, the caret and the focus, at the same height. */
+function drawNotes(){
+  const list=$('#comments'),held=list.contains(document.activeElement)&&document.activeElement,scroll=list.scrollTop,top=held&&held.getBoundingClientRect().top,inside=held&&held.scrollTop;
+  composing=behind=false;fillNotes(list);
+  if(!held||!held.isConnected||held.disabled)return;
+  held.focus({preventScroll:true});held.scrollTop=inside;
+  list.scrollTop=scroll;list.scrollTop+=held.getBoundingClientRect().top-top;
+}
 function fillNotes(list){list.replaceChildren();$('#pins').replaceChildren();
   if(!active){$('#count').textContent='0';$('#countLabel').textContent='comments';return;}
   const all=mine(),label=labelFilter.value;
   const listed=all.filter(n=>n.status===filter&&(!label||n.labels?.includes(label)));
-  // Words that are not saved stay in sight, whatever the filters say and also when another tab deleted their comment.
-  const shown=[...all,...[...editors.values()].filter(d=>d.note.videoId===active.id&&!notes.some(n=>n.id===d.id)).map(d=>d.note)].filter(n=>listed.includes(n)||hasWords(editors.get(n.id)));
+  // An open editor stays in sight, whatever the filters say and also when another tab deleted their comment.
+  const shown=[...all,...[...editors.values()].filter(d=>d.note.videoId===active.id&&!notes.some(n=>n.id===d.id)).map(d=>d.note)].filter(n=>listed.includes(n)||editors.has(n.id));
   $('#count').textContent=listed.length;
   $('#countLabel').textContent=listed.length===1?'comment':'comments';
   drawPins(all);
@@ -268,7 +278,6 @@ function person(author){const [initials,name,cls]=WHO[author]||WHO.you;return [e
 // drawn again, and one with words that are not saved stays until the person saves or cancels it, also behind another video.
 const editors=new Map();
 const hasWords=d=>!!d&&(!!d.sent||(d.mode==='reply'?!!d.box.value.trim():d.mode==='edit'&&d.box.value!==d.base));
-const editorOpen=()=>[...editors.values()].some(d=>d.note.videoId===active?.id);
 /** Closes the editors that hold no words of the person's own. */
 function closeIdle(){for(const d of editors.values())if(!hasWords(d))editors.delete(d.id);}
 function makeEditor(n,mode){
@@ -392,7 +401,7 @@ function loadNotes(){
 function showChanges(list){if(JSON.stringify(list)===lastSnapshot)return false;const before=notes,first=!before.length&&!lastSnapshot;setNotes(list);if(!first)aiActivity(before,list);return true;}
 // Leaves an edit, a reply or the labels without saving, and shows what changed elsewhere in the meantime.
 function closeEditor(d){editors.delete(d.id);showList();}
-function showList(){if(editorOpen()||!showChanges(backend.comments()))drawNotes();}
+function showList(){if(!showChanges(backend.comments()))drawNotes();}
 // The list was drawn again, so a key press on Save or Cancel lost its place: back to this comment's Labels button, or to
 // the filter that now hides the comment. A keyboard click has no detail; after a pointer the focus is left alone.
 function focusLabels(id){if(document.activeElement===document.body)(document.querySelector(`.comment[data-id="${id}"] .edit-labels`)??labelFilter).focus();}
@@ -405,7 +414,7 @@ async function refreshNotes(){
   if(viewStale)reportView();
   try{
     const list=await backend.refresh();syncVideos();await reloadIfChanged();
-    if(!editorOpen())showChanges(list);
+    if(composing)behind=true;else showChanges(list);
     reviewStale=false;
   }catch{reviewStale=true;}
   renderSyncState();
@@ -443,7 +452,7 @@ function renderVersions(){const list=active?versionsOf(videos,active.id):[],rows
 function gate(title,text,button,action,{demo=false}={}){$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#gateDemo').hidden=!demo;$('#loading').style.display='none';$('#bigPlay').hidden=true;panels.need('video',{choices:demo?2:1});}
 function showEmpty(){keepComposer();closeIdle();active=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend,{demo:true});}
-async function selectVideo(id){keepComposer();closeIdle();if(wanted?.videoId===id)showWanted(null);video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.versionOf??active.id;renderVersions();renderDuration();$('#gate').hidden=true;panels.need(null);showComposer();try{settingsStore?.setItem('techies-review-video',id);}catch{}drawNotes();renderTime(); // Blocked storage leaves the selected version usable without remembering it.
+async function selectVideo(id){keepComposer();closeIdle();video.pause();announceReload=false;active=videos.find(v=>v.id===id);showWanted(wanted?.videoId===id?null:wanted);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.versionOf??active.id;renderVersions();renderDuration();$('#gate').hidden=true;panels.need(null);showComposer();try{settingsStore?.setItem('techies-review-video',id);}catch{}drawNotes();renderTime(); // Blocked storage leaves the selected version usable without remembering it.
   libraryPanel.setActive(active);
   showWords();
   video.removeAttribute('src');$('#loading').textContent='Loading your video…';$('#loading').style.display='grid';pendingSeek=null;reportView();
@@ -461,14 +470,15 @@ function reportView(){backend?.setView?.({videoId:active?.id??null,playheadMs:ac
 let wanted=null;
 const unsaved=()=>!!active&&(!!$('#noteText').value.trim()||!!composer.sent||transcriptPanel.hasNote||[...editors.values()].some(d=>d.note.videoId===active.id&&hasWords(d)));
 function showWanted(request){
-  wanted=request;$('#agentWants').hidden=!request;if(!request)return;
-  const v=videos.find(x=>x.id===request.videoId),name=versionsOf(videos,v.id).length>1?`${v.title}, version ${versionNumber(videos,v)}`:v.title;
+  const v=request&&videos.find(x=>x.id===request.videoId);
+  wanted=v?request:null;$('#agentWants').hidden=!v;if(!v)return;
+  const name=versionsOf(videos,v.id).length>1?`${v.title}, version ${versionNumber(videos,v)}`:v.title;
   $('#agentWantsText').textContent=`The AI wants to ${v.id===active.id?'show':'open'} ${name}${request.atMs!=null?` at ${short(request.atMs)}`:''}.`;
 }
 $('#agentWantsNo').onclick=()=>showWanted(null);
 $('#agentWantsOpen').onclick=()=>{const request=wanted;showWanted(null);if(!videos.some(v=>v.id===request.videoId))return showToastError('That video is no longer in the library.');
   // A comment being typed is about the moment it was typed at.
-  if(active?.id===request.videoId&&pinnedStart===null&&$('#noteText').value.trim()){pinnedStart=currentMs();renderStamp();}
+  if(active?.id===request.videoId&&pinnedStart===null&&$('#noteText').value.trim()){pin(currentMs(),pinnedEnd);renderStamp();}
   showForAgent(request).catch(error=>showToastError(error.message));};
 async function openFromAgent(request){
   syncVideos();const v=videos.find(x=>x.id===request.videoId);if(!v)return;

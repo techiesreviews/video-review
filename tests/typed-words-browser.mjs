@@ -133,6 +133,23 @@ check('an agent opens a video at once when nothing is typed, and Not now keeps t
   if(answer.result)assert.equal(answer.result.opened,'Other');
 });
 
+check('a time chosen on another render is dropped, and the words and labels stay',[hosted],async({page,ask},width)=>{
+  await composer(page).fill('About this cut');await button(page.locator('#composer'),'Music').click();
+  await page.locator('#stamp').click();await page.locator('#noteStart').fill('1');await page.locator('#noteEnd').fill('3');await page.locator('#noteEnd').press('Enter');
+  assert.equal(await page.locator('#stamp').textContent(),'0:01.000 – 0:03.000');
+  await page.locator('#videoSelect').evaluate(n=>{n.value='w';n.onchange({target:n});});
+  await ask({videoId:'v',render:{durationMs:6000,keepRanges:[[0,180]]}});
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');await showComments(page,width);
+  assert.equal(await composer(page).inputValue(),'About this cut');
+  assert.deepEqual(await page.locator('#draftLabels [aria-pressed=true]').allTextContents(),['Music']);
+  assert.equal(await page.locator('#stamp').textContent(),'0:00.000');
+});
+check('a waiting request says open once its video is no longer the one on screen',both,async({page,ask},width)=>{
+  await composer(page).fill('Words');await ask({videoId:'v',atMs:5000});await wants(page).getByText('The AI wants to show Review at 0:05.').waitFor();
+  await page.locator('#videoSelect').evaluate(n=>{n.value='w';n.onchange({target:n});});
+  await wants(page).getByText('The AI wants to open Review at 0:05.').waitFor();
+});
+
 // B. Reply saves once, and its words stay until they are saved.
 const enterTwice=box=>box.evaluate(n=>{for(let i=0;i<2;i++)n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
 check('Enter pressed twice on Reply saves one reply',both,async({page,saved})=>{
@@ -167,6 +184,19 @@ check('a late save does not close another box, and letters typed after Enter sta
   assert.equal(await later.locator('.edit-box').inputValue(),'Second, longer');
   await button(first,'Reply').click();await until('both replies are saved',async()=>(await saved())[0].replies.length===2);
   assert.deepEqual((await saved())[0].replies.map(r=>r.text),['One','and two']);
+});
+
+check('what changes elsewhere shows around a reply being typed, but not in the middle of a composed word',[local],async({page,change})=>{
+  const typing=(await openBox(page,'mine','Reply')).locator('.edit-box');
+  await until('the box takes the focus',()=>typing.evaluate(n=>document.activeElement===n));await typing.fill('Half a reply');await typing.evaluate(n=>n.setSelectionRange(5,6));
+  const look=()=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange'))),answer=text=>change(all=>{all.find(c=>c.id==='second').replies.push({id:text,author:'ai',text,createdAt:'2026-01-02T00:00:00Z'});});
+  const kept=async()=>assert.deepEqual(await typing.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,document.activeElement===n]),['Half a reply',5,6,true]);
+  await answer('First answer');await look();await card(page,'second').getByText('First answer').waitFor();await kept();
+  await typing.dispatchEvent('compositionstart',{bubbles:true});
+  await answer('Second answer');await look();await pause(500);
+  assert.equal(await card(page,'second').getByText('Second answer').count(),0,'The word is finished first');
+  await typing.dispatchEvent('compositionend',{bubbles:true});
+  await card(page,'second').getByText('Second answer').waitFor();await kept();
 });
 
 // C. Words typed while a comment is being saved.
@@ -242,6 +272,28 @@ check('an edit of a comment that changed elsewhere shows both texts and saves th
   await theirs.locator('.edit-box').fill('Never mind');await button(theirs,'Save').click();
   await button(theirs,'Keep the saved text').click();await theirs.locator('.edit-box').waitFor({state:'detached'});
   assert.equal(await text(),'Third');
+});
+check('an edit whose answer was lost saves the next words without asking about its own first try',[local],async({page,saved,hold})=>{
+  const box=await openBox(page,'mine','Edit'),typing=box.locator('.edit-box');await typing.fill('A');
+  const line=await hold({lose:true});await button(box,'Save').click();await until('the save is sent',()=>line.sent()===1);
+  line.go();await box.getByText('may not be saved').waitFor();await line.stop();
+  assert.equal((await saved())[0].text,'A','The first try had landed');
+  await page.evaluate(()=>{window.asked=0;new MutationObserver(()=>{if(document.querySelector('.saved-now'))window.asked++;}).observe(document.querySelector('#comments'),{childList:true,subtree:true});});
+  await typing.fill('AB');await button(box,'Save').click();await until('it is saved',async()=>(await saved())[0].text==='AB');
+  await typing.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>window.asked),0);
+});
+check('a refused note does not take the place of a reply being typed',[local],async({page,saved,change},width)=>{
+  await (await openBox(page,'mine','Reply')).locator('.edit-box').fill('Half a reply');
+  await card(page,'mine').locator('.ts').click();
+  if(width===390)await page.locator('.panel[data-on] [data-tab=text]').click();
+  const note=page.locator('#transcriptNote');await note.waitFor();
+  await change(all=>{all.find(c=>c.id==='mine').text='Changed elsewhere';});
+  await note.press('End');await note.pressSequentially(' and more');
+  await page.getByText('This comment changed while you were editing it.').first().waitFor();
+  assert.equal((await saved())[0].text,'Changed elsewhere');
+  assert.equal(await note.inputValue(),'Mine and more','The note keeps its words');
+  assert.equal(await card(page,'mine').locator('.edit-box').inputValue(),'Half a reply');
+  assert.equal(await card(page,'mine').locator('.clash').count(),0);
 });
 check('a comment changed from the transcript’s note box does not replace newer text',[local],async({page,saved,change},width)=>{
   await card(page,'mine').locator('.ts').click();
