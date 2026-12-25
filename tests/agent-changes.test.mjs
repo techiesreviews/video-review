@@ -81,3 +81,17 @@ test('a late answer that is too long to keep still says that the change was appl
   const {status,note,transcript}=(await call('get_change',{changeId})).json;
   assert.equal(status,'applied');assert.match(note,/too long to keep/);assert.equal(transcript,undefined);
 });
+
+test('the machine connection hears how its change ended after its token was renewed',async t=>{
+  const {stored,ops,slow,call,finish}=await setup(t);stored.set('machine',{hash:await sha('old'),usedAt:1,lastSeen:Date.now()});
+  const {changeId}=(await slow('open_video',render,'old')).json;stored.set('machine',{hash:await sha('new'),usedAt:1,lastSeen:Date.now()});
+  await finish(ops[0],{ok:false,error:'The file is another video.'});
+  assert.match((await call('list_videos',{},'new')).extra,/The file is another video\./);assert.equal((await call('get_change',{changeId},'new')).json.status,'failed');
+});
+
+test('a waiting time that is not a number counts as none given',async t=>{
+  const {slow,call}=await setup(t),{changeId}=(await slow('open_video',render)).json;let answered=false;
+  const waiting=call('get_change',{changeId,waitSeconds:'soon'}).then(answer=>{answered=true;return answer;});await settle();
+  t.mock.timers.tick(24_000);await settle();assert.equal(answered,false);
+  t.mock.timers.tick(1_000);assert.equal((await waiting).json.status,'pending');
+});

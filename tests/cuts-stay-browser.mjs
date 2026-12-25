@@ -53,6 +53,14 @@ check('an agent that sends the same words again leaves the cuts',both,async(revi
   await shows(page);assert.deepEqual(await held(review),[]);
 });
 
+check('a transcript file without cuts leaves the ones made here, and one that would remove them says so',both,async(review,width)=>{
+  const {page}=review;await cutWord(page,1);await shows(page,'word1');
+  const bring=async transcript=>{const chooser=page.waitForEvent('filechooser');await page.locator('#importTranscript').evaluate(n=>n.click());await (await chooser).setFiles({name:'words.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(transcript))});};
+  await bring({words:words.map(w=>({...w,text:w.text+'!'})),cuts:[],revision:'file'});await shows(page,'word1!');assert.deepEqual(await held(review),['W1']);
+  await bring({words,cuts:[],revision:'cleared',draftEdits:[]});await page.locator('#toast.error.show').getByText('This file would remove cuts made here.').waitFor();await shot(page,'import-refused',width);
+  assert.deepEqual(await held(review),['W1']);await shows(page,'word1!');
+});
+
 let failed=0;
 async function work(){for(let job;job=jobs.shift();){
   const {name,mode,width,run}=job,label=`${name}, ${mode===hosted?'hosted':'on this computer'}, at ${width}`;let review;

@@ -355,16 +355,16 @@ async function browserBackend(events){
   }
 
   // Changes on one video (all its versions) run one after another, in the order they came: words sent right after a render
-  // must find that render in place. A line holds its last change, which ends with why a render in it did not open, if so.
+  // must find that render in place. A line holds its last change, which ends with the render in it that did not open, if any.
   const lines=new Map(),answers=new Map();
   function runAgentOp(op){
     if(answers.has(op.id))return answers.get(op.id); // Delivered twice, e.g. after a reconnection.
     const {action,videoId,id,render,video}=op.cmd,about=videoId??video?.id??state.comments.find(c=>c.id===id)?.videoId,line=state.videos.find(v=>v.id===about)?.versionOf??about;
     const before=lines.get(line),answer=(async()=>{
       const failed=await before;
-      return failed&&action==='set-transcript'?{ok:false,error:`Not attached: the render before it did not open (${failed}) Call open_video again, then send these words again.`}:applyAgentOp(op);
+      return action==='set-transcript'&&failed?.videoId===videoId?{ok:false,error:`Not attached: the render before it did not open (${failed.error}) Call open_video again, then send these words again.`}:applyAgentOp(op);
     })();
-    const last=answer.then(async result=>action==='open-video'&&Object.keys(render||{}).length?result.error:await before);
+    const last=answer.then(async result=>action==='open-video'&&Object.keys(render||{}).length?(result.ok?null:{videoId,error:result.error}):await before);
     lines.set(line,last);last.then(()=>{if(lines.get(line)===last)lines.delete(line);});
     answers.set(op.id,answer);if(answers.size>20)answers.delete(answers.keys().next().value);
     return answer;

@@ -51,6 +51,10 @@ test('a cut made after such words is never lost when a render that does not fit 
   applyRender(state,'v',{durationMs:2000,keepRanges:[[0,50]]},{newFile:true});
   assert.deepEqual(ids(state.transcripts['v.v1']),['a','c']);
 });
+for(const {name,send,saved} of cases.carried)test('the first words of a render that still shows the earlier cuts: '+name,()=>{
+  const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';applyRender(state,'v',{},{newFile:true});
+  assert.deepEqual(ids(storeTranscript(state,'v',sent({text:'Its own',...send}))),saved);assert.deepEqual(ids(state.transcripts['v.v1']),['a']);
+});
 test('after such words, a render of the same length gets the cut made since, and the earlier one stays with its version',()=>{
   const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
   storeTranscript(state,'v',sent({text:'Corrected'}),{newFile:null});const now=state.transcripts.v;
