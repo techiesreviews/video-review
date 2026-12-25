@@ -58,13 +58,15 @@ class TranscriptReviewTests(unittest.TestCase):
         inner={'id':'in','startMs':250,'endMs':450,'wordIds':['a'],'quote':'one','kind':'words','commentId':'c1'}
         t={'words':[{'id':'a','text':'one','startMs':100,'endMs':600}],
            'draftEdits':[{'id':'cut','startMs':200,'endMs':500,'wordIds':['a'],'quote':'one','takenIn':[inner]}]}
-        saved=store.save_transcript(self.data,'v',t)['draftEdits'][0]
+        # Each save says which cuts it replaces.
+        def save(t):return store.save_transcript(self.data,'v',{**t,'draftEditsWas':(store.get_transcript(self.data,'v') or {}).get('draftEdits')})
+        saved=save(t)['draftEdits'][0]
         self.assertEqual(saved['takenIn'],[inner])
-        self.assertNotIn('takenIn',store.save_transcript(self.data,'v',{**t,'draftEdits':[{**t['draftEdits'][0],'takenIn':[]}]})['draftEdits'][0])
+        self.assertNotIn('takenIn',save({**t,'draftEdits':[{**t['draftEdits'][0],'takenIn':[]}]})['draftEdits'][0])
         # A taken-in cut keeps its old place in the list (at) only when it is a whole number in range.
         for at,kept in [(2,2),(True,None),(-1,None),(5001,None),(1.5,None)]:
             with self.subTest(at=at):
-                got=store.save_transcript(self.data,'v',{**t,'draftEdits':[{**t['draftEdits'][0],'takenIn':[{**inner,'at':at}]}]})['draftEdits'][0]['takenIn'][0]
+                got=save({**t,'draftEdits':[{**t['draftEdits'][0],'takenIn':[{**inner,'at':at}]}]})['draftEdits'][0]['takenIn'][0]
                 self.assertEqual(got.get('at'),kept)
         for bad in [{**inner,'endMs':3000},'x']:
             with self.subTest(bad=bad),self.assertRaises(ValueError):

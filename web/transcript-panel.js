@@ -2,7 +2,7 @@ import {normalizeTranscript,activeWordIndex,originalOmissions} from './transcrip
 import {skipRemoved,previewDuration,exportCut,removedRanges,playbackRemovals} from './cut-core.js';
 import {createWaveform} from './waveform-panel.js';
 import {barKey,suggestion,recentNotes,afterDelete,broughtBackLine,sentLine,barSpotOffWords,deletedIds,pauseOfCut} from './edit-bar-core.js';
-import {createTranscriptEditing,LOADING_TEXT,REFUSED_TEXT,REMOVED_TEXT} from './transcript-editing.js';
+import {createTranscriptEditing,LOADING_TEXT,CUTS_REFUSED_TEXT,REFUSED_TEXT,REMOVED_TEXT} from './transcript-editing.js';
 import {clock} from './time-format.js';
 import {pageStorage} from './demo.js';
 import {waitingNotes} from './save-answer.js';
@@ -291,7 +291,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // An edit saved while a new transcript came in: the panel loads it again, so it shows what was saved. Saved on a
   // video no longer open: that video shows it when opened, and nothing is said over this one.
   function failed(error){
-    if(error.refused){if(error.videoId===videoRef?.id)reloadRefused();return;}
+    if(error.refused){if(error.videoId===videoRef?.id)reloadRefused(error.cuts?CUTS_REFUSED_TEXT:REFUSED_TEXT);return;}
     // A save that worked before a later step failed (closing a note) has already dropped the selection; the view follows.
     if(!editing.selection)clearView();
     if(error.saved&&error.videoId!==videoRef?.id)return;
@@ -301,13 +301,13 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // A save the store refused because the words changed elsewhere (an agent, another tab): this video's newer words are
   // loaded, the selection comes back on them with the typed note, the text keeps its scroll, and a short line says so,
   // so the edit can be made again. Nothing is saved, so the newer words stay as they are.
-  function reloadRefused(){const exact=!!reloading;return renewing(()=>loadRefused(exact));}
-  async function loadRefused(exact){
+  function reloadRefused(text){const exact=!!reloading;return renewing(()=>loadRefused(exact,text));}
+  async function loadRefused(exact,text){
     const token=++loadToken,v=videoRef,backend=backendRef;
     let transcript;
     try{const data=await backend.transcript(v);if(token!==loadToken)return;transcript=data?normalizeTranscript(data,v.durationMs):null;}
     catch(error){if(token===loadToken)showError(error.message);return;}
-    showKept(transcript,v,{text:transcript?REFUSED_TEXT:REMOVED_TEXT,exact});
+    showKept(transcript,v,{text:transcript?text:REMOVED_TEXT,exact});
   }
   /** Shows these words with the selection and the typed note kept, and `text` beside them. A note whose words are gone
    *  waits for the next selection; with exact, so does one whose words, pause or join are not the same any more. */
@@ -518,12 +518,14 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       return renewing(()=>reloadWords(v,backend,{dropSelection}));
     },
     /** Loads the open video's newer words in place: the text keeps its scroll, and a waiting note or line stays. False when
-     *  they are not shown: something is selected or being saved, or another load took over. */
+     *  they are not shown: something is selected or being saved, or another load took over. What this page saved itself is
+     *  on screen already, so nothing is drawn again for it. */
     async refresh(v){
       if(v.id!==videoId||inUse()||reloading)return false;
-      const token=++loadToken,data=await backendRef.transcript(v);
-      if(token!==loadToken||inUse())return false;
+      const token=++loadToken,shown=editing.transcript,data=await backendRef.transcript(v);
+      if(token!==loadToken||inUse()||editing.transcript!==shown)return false;
       const transcript=data?normalizeTranscript(data,v.durationMs):null;
+      if(shown&&transcript&&JSON.stringify(normalizeTranscript(shown,v.durationMs))===JSON.stringify(transcript)){videoRef=v;return true;}
       videoRef=v;showKept(transcript,v,{exact:true});focusPending();return true;
     },
     /** The open video plays another file now (a new render): the waveform and the loudness that cuts snap to follow it. What
@@ -531,7 +533,9 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     mediaReplaced(v){if(v.id!==videoId)return;videoRef=v;waveform.renew(v);if(backendRef.loudness)editing.setLoudness(v.id,backendRef.loudness(v));},
     async import(v,backend,file){
       if(!v)throw Error('Open a video first.');if(file.size>8*1024*1024)throw Error('Transcript files must be under 8 MB.');
-      const parsed=normalizeTranscript(JSON.parse(await file.text()),v.durationMs,v.fps);await backend.saveTranscript(v,parsed);if(videoId===v.id)await this.load(v,backend);
+      const json=JSON.parse(await file.text()),parsed=normalizeTranscript(json,v.durationMs,v.fps);
+      if(json.draftEdits==null)delete parsed.draftEdits; // A file without cuts leaves the ones made here alone.
+      await backend.saveTranscript(v,parsed);if(videoId===v.id)await this.load(v,backend);
     },
     tick,
     reflow,placeBar,

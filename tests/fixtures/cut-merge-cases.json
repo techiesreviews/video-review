@@ -1,0 +1,29 @@
+{
+  "about": "Preview cuts saved from two places. web/transcript-core.js (tests/transcript-cuts.test.mjs) and review_store.py (tests/test_transcript_cuts.py) must both answer these the same way. Every cut is [id, startMs, endMs, word ids, cuts it took in]. The video is 4000 ms at 25 fps with words W0 to W3 of 800 ms, one a second.",
+  "merge": [
+    {"name": "a cut from another tab stays beside this one", "was": [], "mine": [["b", 2000, 2900, ["W2"]]], "now": [["a", 0, 900, ["W0"]]], "saved": ["a", "b"]},
+    {"name": "nothing changed elsewhere", "was": [["a", 0, 900, ["W0"]]], "mine": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]], "now": [["a", 0, 900, ["W0"]]], "saved": ["a", "b"]},
+    {"name": "Undo here keeps the cut made elsewhere", "was": [["a", 0, 900, ["W0"]]], "mine": [], "now": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]], "saved": ["b"]},
+    {"name": "a cut undone elsewhere does not come back", "was": [["a", 0, 900, ["W0"]]], "mine": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]], "now": [], "saved": ["b"]},
+    {"name": "undone in both places", "was": [["a", 0, 900, ["W0"]]], "mine": [], "now": [], "saved": []},
+    {"name": "the same save sent twice", "was": [["a", 0, 900, ["W0"]]], "mine": [["ab", 0, 1900, ["W0", "W1"], [["a", 0, 900, ["W0"]]]]], "now": [["ab", 0, 1900, ["W0", "W1"], [["a", 0, 900, ["W0"]]]], ["c", 3000, 3900, ["W3"]]], "saved": ["ab", "c"]},
+    {"name": "the pieces of a split cut stay side by side", "was": [["a", 0, 2900, ["W0", "W1", "W2"]]], "mine": [["a", 0, 900, ["W0"]], ["a2", 2000, 2900, ["W2"]]], "now": [["a", 0, 2900, ["W0", "W1", "W2"]], ["c", 3000, 3900, ["W3"]]], "saved": ["a", "a2", "c"]},
+    {"name": "the same words cut in both places", "was": [], "mine": [["b", 0, 900, ["W0"]]], "now": [["a", 0, 900, ["W0"]]], "saved": null},
+    {"name": "both took the same cut into a longer one", "was": [["b", 1000, 1900, ["W1"]]], "mine": [["ab", 0, 1900, ["W0", "W1"], [["b", 1000, 1900, ["W1"]]]]], "now": [["bc", 1000, 2900, ["W1", "W2"], [["b", 1000, 1900, ["W1"]]]]], "saved": null},
+    {"name": "undone here, made longer elsewhere", "was": [["b", 1000, 1900, ["W1"]]], "mine": [], "now": [["bc", 1000, 2900, ["W1", "W2"], [["b", 1000, 1900, ["W1"]]]]], "saved": null},
+    {"name": "together they would leave nothing", "was": [], "mine": [["b", 2000, 4000, ["W2", "W3"]]], "now": [["a", 0, 2000, ["W0", "W1"]]], "saved": null},
+    {"name": "a page from before this rule names no earlier cuts", "was": null, "mine": [["b", 2000, 2900, ["W2"]]], "now": [["a", 0, 900, ["W0"]]], "saved": ["b"]}
+  ],
+  "resend": [
+    {"name": "the same words again", "send": {}, "saved": ["a"]},
+    {"name": "the same words with the video's own mapping spelled out", "send": {"keepRanges": [[0, 100]], "fps": 25}, "saved": ["a"]},
+    {"name": "corrected words for the same render", "send": {"text": "Corrected"}, "saved": ["a"], "words": ["W0"]},
+    {"name": "new word ids for the same render", "send": {"ids": "N"}, "saved": ["a"], "words": ["N0"]},
+    {"name": "an empty list that does not say what it replaces", "send": {"draftEdits": []}, "refused": "cutsKept"},
+    {"name": "a list that leaves the saved cut out", "send": {"draftEdits": [["b", 2000, 2900, ["W2"]]]}, "refused": "cutsKept"},
+    {"name": "the saved cut with one more", "send": {"draftEdits": [["a", 0, 900, ["W0"]], ["b", 2000, 2900, ["W2"]]]}, "saved": ["a", "b"]},
+    {"name": "a clear that says what it replaces", "send": {"draftEdits": [], "draftEditsWas": [["a", 0, 900, ["W0"]]]}, "saved": []},
+    {"name": "a clear of a cut that has changed since", "send": {"draftEdits": [], "draftEditsWas": [["a", 0, 700, ["W0"]]]}, "refused": "cutsChanged"},
+    {"name": "another mapping keeps its own rules", "send": {"keepRanges": [[100, 200]], "fps": 25}, "saved": []}
+  ]
+}

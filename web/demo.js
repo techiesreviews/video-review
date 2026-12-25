@@ -49,7 +49,7 @@ export function demoBackend(storage,{onOpenVideo}={}){
       if(text){delete state.elsewhere[cmd.id];applyChange(state,{action:'update',id:cmd.id,text});save();}
       applyChange(state,{...cmd,author:RULES.pageAuthor});save();return state.comments;
     },
-    wordsVersion(v){const {draftEdits,...words}=state.transcripts[v.id]??{};return words.words?JSON.stringify(words):null;},
+    wordsVersion(v){const saved=state.transcripts[v.id];return saved?.words?JSON.stringify(saved):null;},
     async transcript(v){return state.transcripts[v.id]??null;},
     async saveTranscript(v,data,options){const transcript=storeTranscript(state,v.id,data,options);save();return transcript;},
     async searchVideos(query){return searchLibrary(newestVideos(state.videos),state.transcripts,query);},

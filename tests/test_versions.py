@@ -207,15 +207,16 @@ class Versions(unittest.TestCase):
         store.update_render(self.data, 'cut', 3000, [[30, 120]])
         self.assertEqual(self.versions(), [('cut', 2, 'cut.mp4'), ('cut.v1', 1, 'cut-old.mp4')])
 
-    def test_the_words_version_follows_the_words_and_not_the_preview_cuts(self):
+    def test_the_words_version_follows_the_words_and_the_preview_cuts(self):
         self.assertIsNone(store.words_version(self.data, 'cut'))
         store.save_transcript(self.data, 'cut', dict(WORDS))
         first = store.words_version(self.data, 'cut')
         store.save_transcript(self.data, 'cut', {**WORDS, 'draftEdits': [
             {'id': 'E1', 'startMs': 0, 'endMs': 500, 'wordIds': ['W1'], 'quote': 'hello', 'kind': 'cut'}]}, True)
-        self.assertEqual(store.words_version(self.data, 'cut'), first)
+        cut = store.words_version(self.data, 'cut')
+        self.assertNotEqual(cut, first)
         store.save_transcript(self.data, 'cut', {**WORDS, 'revision': 'second'})
-        self.assertNotEqual(store.words_version(self.data, 'cut'), first)
+        self.assertNotIn(store.words_version(self.data, 'cut'), (first, cut))
 
     def test_the_library_lists_a_video_once_and_removes_and_restores_it_whole(self):
         self.render(b'second render')
