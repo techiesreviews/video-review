@@ -203,7 +203,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .edit-row{display:flex;justify-content:flex-end;align-items:center;gap:14px;margin-top:8px}
 /* A comment that changed elsewhere during an edit: the saved text above the person's own words. */
 .clash b{display:block;margin-block:10px 2px;font-size:12px;font-weight:600;color:var(--muted)}
-.clash .saved-now{margin:0;padding:8px 10px;border-radius:10px;background:var(--canvas);white-space:pre-wrap;overflow-wrap:anywhere}
+.clash .saved-now{max-block-size:12em;overflow:auto;margin:0;padding:8px 10px;border-radius:10px;background:var(--canvas);white-space:pre-wrap;overflow-wrap:anywhere}
 .clash~.edit-row{flex-wrap:wrap}
 .empty{text-align:center;padding:48px 24px;color:var(--muted)}
 .empty-art{position:relative;width:170px;height:118px;margin:0 auto 22px}

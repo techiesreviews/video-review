@@ -69,7 +69,7 @@ Must always hold:
 | kept | its version opens again | writing or saving | — |
 | kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
 
-Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words" and "a comment saved after the person left the video".
+Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video" and "a time chosen on another render is dropped".
 
 ## Editors in the comment list
 
@@ -94,9 +94,9 @@ Must always hold:
 | clash | Keep the saved text | closed | — |
 | open, refused or clash | Cancel or Escape | closed | — |
 | closed or open | the transcript's note box is refused | clash | not over a reply that is being typed |
-| open | the list changes elsewhere | open | the list waits until the editors of this version are closed |
+| open | the list changes elsewhere | open | the list is drawn again around the box; it waits only while a word is being composed |
 
-Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay", "Enter pressed twice on Reply saves one reply", "a reply whose save fails keeps its words", "a late save does not close another box", "an edit of a comment that changed elsewhere shows both texts" and "a comment changed from the transcript’s note box"; `tests/comment-fixes-browser.mjs`, `tests/comment-labels-browser.mjs` and `tests/sync-browser.mjs` for labels and refreshes.
+Tests: in `tests/typed-words-browser.mjs` "a reply and an edit being typed stay", "Enter pressed twice on Reply saves one reply", "a reply whose save fails keeps its words", "a late save does not close another box", "what changes elsewhere shows around a reply being typed", "an edit of a comment that changed elsewhere shows both texts", "an edit whose answer was lost", "a comment changed from the transcript’s note box" and "a refused note does not take the place of a reply being typed"; `tests/comment-fixes-browser.mjs`, `tests/comment-labels-browser.mjs` and `tests/sync-browser.mjs` for labels and refreshes.
 
 ## An agent's request to open a video
 
@@ -117,7 +117,7 @@ Must always hold:
 | waiting | Open | nothing asked, video open | the words stay with their version |
 | waiting | Not now, or the person opens that video | nothing asked | — |
 
-Tests: in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "a reply and an edit being typed stay" and "an agent opens a video at once when nothing is typed"; `tests/demo-browser.mjs`.
+Tests: in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "a reply and an edit being typed stay", "a waiting request says open once its video is no longer the one on screen" and "an agent opens a video at once when nothing is typed"; `tests/demo-browser.mjs`.
 
 ## Preview cuts and saved words
 
