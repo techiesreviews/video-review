@@ -249,6 +249,13 @@ try{
       answers=await together([['order-8',{...open,render:{keepRanges:[[60,0]]}}],['order-9',{action:'reply',id:'open-late',author:'ai',text:'On it'}],['order-10',{action:'set-transcript',videoId:'demo',transcript:newWords}]]);
       assert.deepEqual(answers.map(([a])=>a.ok),[false,true,false]);assert.match(answers[2][0].error,/render before it did not open/);
 
+      // A file that is never read to its end holds nothing up for ever, and writes nothing when it is read after all.
+      await page.evaluate(()=>{const real=window.setTimeout,get=FileSystemFileHandle.prototype.getFile;window.setTimeout=(run,ms,...rest)=>real(run,ms===60_000?500:ms,...rest);
+        const held=[];FileSystemFileHandle.prototype.getFile=function(){return new Promise(done=>held.push(()=>done(get.call(this))));};window.letGo=()=>{window.setTimeout=real;FileSystemFileHandle.prototype.getFile=get;for(const go of held)go();};});
+      answers=await Promise.race([together([['order-13',{action:'set-transcript',videoId:'demo',transcript:{words:[{id:'stuck',text:'Stuck',startMs:0,endMs:700}]}}],['order-14',{action:'reply',id:'open-late',author:'ai',text:'Next one'}]]),page.waitForTimeout(8000)]);
+      assert.ok(answers,'the change after it goes on');assert.deepEqual(answers.map(([a])=>a.ok),[false,true]);assert.match(answers[0][0].error,/could not be read/);
+      const now=await app.state();await page.evaluate(()=>window.letGo());await page.waitForTimeout(500); // Give a wrongly accepted late read time to write.
+      assert.deepEqual((await app.state()).transcripts,now.transcripts);assert.equal(now.transcripts.demo.words[0].text,'Later');
       // The same change delivered twice while it runs is applied once, and both deliveries get its own answer.
       answers=await together([['order-6',{action:'get-transcript',videoId:'demo'}],['order-6',{action:'get-transcript',videoId:'demo'}]]);
       for(const answer of answers[0])assert.equal(answer.result.transcript?.words[0].text,'Later');
