@@ -213,6 +213,12 @@ check('an edit box and labels nobody touched yet follow what changes elsewhere',
   await change(all=>{all.find(c=>c.id==='mine').labels=['Music'];});await look(page);
   await card(page,'mine').locator('.label-options [aria-pressed=true]').getByText('Music').waitFor();
 });
+check('labels a person has chosen do not follow a change made elsewhere',[local],async({page,saved,change})=>{
+  const box=card(page,'mine');await box.hover();await button(box,'Labels').click();await button(box,'Music').click();
+  await change(all=>{all.find(c=>c.id==='mine').labels=['SFX'];all.find(c=>c.id==='second').text='Drawn again';});await look(page);await card(page,'second').getByText('Drawn again').waitFor();
+  assert.deepEqual(await box.locator('.label-options [aria-pressed=true]').allTextContents(),['Music']);
+  await button(box,'Save').click();await until('both labels are saved',async()=>String([...(await saved())[0].labels].sort())==='Music,SFX');
+});
 
 // C. Words typed while a comment is being saved.
 check('letters, a label and a time chosen while a comment is saving stay',[local],async({page,saved,hold},width)=>{
@@ -413,10 +419,10 @@ check('a request whose video is still loading leaves the video the person opened
   const asked=ask({videoId:'w',atMs:5000});await page.waitForFunction(()=>window.held>0);
   await page.locator('#videoSelect').evaluate(n=>{n.value='x';n.onchange({target:n});});await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Third video');
   await page.evaluate(()=>{window.said='';new MutationObserver(()=>window.said+=document.querySelector('#toastText').textContent).observe(document.querySelector('#toastText'),{childList:true});window.letGo();});
-  await asked;await pause(300);
+  const answer=await asked;await pause(300);
+  assert.equal(answer.result.opened,null,'The agent is not told that it is open');assert.match(answer.result.note,/^Not shown:/);
   assert.equal(await page.locator('#videoTitle').textContent(),'Third video');
   assert.equal(await page.evaluate(()=>window.said),'','Nothing says that the agent opened a video');
-  await page.locator('#gateBtn').isVisible();
 });
 
 let failed=0;

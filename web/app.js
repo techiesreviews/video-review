@@ -153,10 +153,11 @@ function showComposer(){
   if(!own)return;
   composer=own;composers.set(active.id,own);
   const {text,labels,start,end,ranged,leftAt,file,error}=own.kept;own.kept=null;
-  $('#noteText').value=text;$('#composer').classList.toggle('open',!!text.trim()||!!labels.length||start!==null);
+  $('#noteText').value=text;
   for(const button of draftLabels.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
   // A time chosen on another render does not fit this one.
   if(file===JSON.stringify(reviewStamp(active))){pinnedStart=start??(text.trim()?leftAt:null);pinnedEnd=end;$('#rangeEditor').hidden=!ranged;}
+  $('#composer').classList.toggle('open',!!text.trim()||!!labels.length||pinnedStart!==null);
   autosize();updateSend();showError(error);renderStamp();
 }
 /** The comment is saved: only what was sent leaves its box. */
@@ -491,7 +492,7 @@ function offerMedia(v,media){const name=v.fileName||'the video file';
   else gate(media.newRender||v.addedBy==='ai'?'Updated cut ready':'Open the video',`Choose ${name} once. This browser will remember the review copy for next time.`,'Choose video…',()=>attachFile(v));}
 // Tells the agent which version is open and where the playhead is.
 function reportView(){backend?.setView?.({videoId:active?.id??null,playheadMs:active?currentMs():null});}
-// The agent asked to show a version, optionally at a time or on a comment. Words that are not saved keep the screen: then
+// The agent asked to show a version, optionally at a time or on a comment. What is typed or chosen and not saved keeps the screen: then
 // the request waits above the panels, and the answer 'waiting' tells the agent so.
 let wanted=null,asked=0,turn=0;
 const editorHolds=mode=>[...editors.values()].some(d=>d.mode===mode&&d.note.videoId===active.id&&hasWords(d));
@@ -516,14 +517,14 @@ $('#agentWantsOpen').onclick=()=>{const request=wanted;showWanted(null);if(!vide
 async function openFromAgent(request){
   syncVideos();const v=videos.find(x=>x.id===request.videoId);if(!v)return;
   const here=active?.id===v.id,mine=++asked;showWanted(null); // The newest request takes the place of one that waits.
-  if(unsaved()&&(!here||request.atMs!=null||request.commentId)){if(here)await showRender();if(mine===asked)showWanted(request);return 'waiting';}
-  await showForAgent(request);
+  if(unsaved()&&(!here||request.atMs!=null||request.commentId)){if(here)await showRender();if(mine!==asked)return 'moved';showWanted(request);return 'waiting';}
+  return showForAgent(request);
 }
 async function showRender(){renderDuration();drawNotes();await reloadIfChanged();}
 async function showForAgent({videoId,atMs=null,commentId=null}){
   const v=videos.find(x=>x.id===videoId);
   turn++;const going=active?.id!==videoId?selectVideo(videoId):showRender(),mine=turn;
-  await going;if(mine!==turn||active?.id!==videoId)return;
+  await going;if(mine!==turn||active?.id!==videoId)return 'moved'; // The person, or a newer request, opened something else.
   if(atMs!==null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}
   const n=commentId&&notes.find(x=>x.id===commentId);
   if(n){panels.show('comments');revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}

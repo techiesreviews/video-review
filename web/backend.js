@@ -368,7 +368,7 @@ async function browserBackend(events){
       });
       if(again)return {ok:true,result};
       if(effect?.settle)await settleVersion(videoId,effect.previousKey);
-      if(action==='open-video'){const waiting=await events.onOpenVideo?.(op.cmd)==='waiting',v=current(videoId),fileOpen=fileIsOpen(v);result={opened:waiting?null:v.label,...(waiting?{waiting:v.label}:{}),at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:waiting?'Not shown yet: the reviewer is typing. They see your request and choose when to open it.':fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
+      if(action==='open-video'){const outcome=await events.onOpenVideo?.(op.cmd),waiting=outcome==='waiting',moved=outcome==='moved',v=current(videoId),fileOpen=fileIsOpen(v);result={opened:waiting||moved?null:v.label,...(waiting?{waiting:v.label}:{}),at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:moved?'Not shown: the reviewer opened another video, or a newer request came. list_videos says which one is open.':waiting?'Not shown yet: the reviewer has something typed or chosen that is not saved. They see your request and choose when to open it.':fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
       events.onExternalChange?.('agent',op.cmd);return {ok:true,result};
     }catch(e){return {ok:false,error:e.message};}
   }
