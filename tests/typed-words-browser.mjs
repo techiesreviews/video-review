@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {BOXES} from '../web/drafts.js';
-import {button,card,closeAll,composer,hosted,local,mine,openBox,pause,until,wants} from './review-pages.mjs';
+import {second,video,button,card,closeAll,composer,hosted,local,mine,openBox,pause,until,wants} from './review-pages.mjs';
 
 const shots=process.env.TYPED_SHOTS;
 if(shots)await mkdir(shots,{recursive:true});
