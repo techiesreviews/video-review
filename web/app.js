@@ -11,10 +11,11 @@ import { speedLabel, arrowStep, playerTime, readSettings, saveSettings } from '.
 import { createPanels } from './panels.js';
 import { spreadPins } from './pin-layout.js';
 import { demoBackend, inDemo, pageStorage } from './demo.js';
+import { giveBack, newer, sending, typed } from './drafts.js';
 import './suite/suite-dropdown.js';
 
 const $=s=>document.querySelector(s), video=$('#video');
-let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, saving=false, pinnedStart=null, pinnedEnd=null, editing=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false;
+let backend=null, videos=[], notes=[], active=null, filter='open', presented=0, explicitTime=null, pinnedStart=null, pinnedEnd=null, lastSnapshot='', toastTimer=null, pendingAdd=null, pendingSeek=null, reloadTimer=null, announceReload=false;
 const PLAY='M8 5v14l11-7z', PAUSE='M7 5h4v14H7zM13 5h4v14h-4z', FPS=[23.976,24,25,29.97,30,48,50,59.94,60];
 
 // Time formats (web/time-format.js): full for exports, precise while composing, short in the list.
@@ -30,7 +31,11 @@ function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{
 let previewStop=null;
 const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.readyState>=1)seek(ms);else pendingSeek=ms;},pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,notify:text=>toast(text),togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
   request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');if(error.retry)error.asked={videoId,createdAt,text:selection.text};throw error;}},
-  updateRequest:async(id,text)=>{const list=await backend.apply({action:'update',id,text});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);},
+  // textWas: the text the note box started from. When another text is there now, the comment's own editor shows both.
+  updateRequest:async(id,text,textWas)=>{
+    try{const list=await backend.apply({action:'update',id,text,...(textWas===undefined?{}:{textWas})});setNotes(list);setSaveState(savedLabel());return list.find(n=>n.id===id);}
+    catch(error){if(error.now===undefined||!showNoteClash(id,text,error.now))throw error;return null;}
+  },
   // which: a comment's id, or a description of one that may never have been saved or may be closed already ({id}, or
   // {videoId,createdAt,text}), which is looked up first.
   cancelRequest:async(which,reason)=>{
@@ -121,29 +126,85 @@ function renderStamp(){
   if(!editor.hidden&&!editor.contains(document.activeElement)){$('#noteStart').value=precise(start);$('#noteEnd').value=pinnedEnd===null?'':precise(pinnedEnd);}
 }
 function openComposer(){if(!active)return;panels.show('comments');video.pause();$('#composer').classList.add('open');$('#noteText').focus();renderStamp();}
+// What the composer keeps besides its boxes. sent: the words on their way to the store. tried: the stamp of a try that
+// got no answer, so the next one is the same comment. timeChosen: a time was set after the words were sent. kept: the
+// words, labels and time of a video version that is not open now; they come back with it.
+const newComposer=()=>({sent:null,tried:null,timeChosen:false,kept:null}),composers=new Map();
+let composer=newComposer();
+function pin(start,end){pinnedStart=start;pinnedEnd=end;composer.timeChosen=true;}
+function keepComposer(){
+  if(!active)return;
+  const text=$('#noteText').value;
+  if(!text.trim()&&!composer.sent){composers.delete(active.id);return;}
+  composer.kept={text,labels:chosenLabels(draftLabels),start:pinnedStart,end:pinnedEnd,ranged:!$('#rangeEditor').hidden,leftAt:currentMs(),file:JSON.stringify(reviewStamp(active)),error:$('#error').textContent};
+  composers.set(active.id,composer);
+}
+function showComposer(){
+  const own=composers.get(active.id);resetComposer();
+  if(!own)return;
+  composer=own;composers.set(active.id,own);
+  const {text,labels,start,end,ranged,leftAt,file,error}=own.kept;own.kept=null;
+  $('#noteText').value=text;$('#composer').classList.toggle('open',!!text.trim());
+  for(const button of draftLabels.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
+  // A time chosen on another render does not fit this one.
+  if(file===JSON.stringify(reviewStamp(active))){pinnedStart=start??(text.trim()?leftAt:null);pinnedEnd=end;$('#rangeEditor').hidden=!ranged;}
+  autosize();updateSend();showError(error);renderStamp();
+}
+/** The comment is saved: only what was sent leaves its box. */
+function composerSaved(own,videoId){
+  const {sent,timeChosen,kept}=own,rest=labels=>labels.filter(label=>!sent.labels.includes(label));
+  Object.assign(own,{sent:null,tried:null});
+  if(own!==composer){
+    Object.assign(kept,{text:newer(sent,kept.text),labels:rest(kept.labels),error:''},timeChosen?{}:{start:null,end:null,ranged:false});
+    if(!kept.text.trim())composers.delete(videoId);
+    return;
+  }
+  const box=$('#noteText'),text=newer(sent,box.value),labels=rest(chosenLabels(draftLabels));
+  if(!text.trim()&&!labels.length&&!timeChosen){resetComposer();box.blur();return;}
+  leaveNewer(box,text);
+  for(const button of draftLabels.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
+  if(!timeChosen){pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;}
+  autosize();renderStamp();
+}
+/** The comment is not saved: its words, and the moment they are about, stay for the next try. */
+function composerRefused(own,message){
+  const {sent,timeChosen,kept}=own;own.sent=null;
+  if(own!==composer){Object.assign(kept,{text:giveBack(sent,kept.text),error:message},timeChosen?{}:{start:sent.start,end:sent.end});showToastError(message);return;}
+  $('#noteText').value=giveBack(sent,$('#noteText').value);$('#composer').classList.add('open');
+  if(!timeChosen&&sent.file===JSON.stringify(reviewStamp(active))){pinnedStart=sent.start;pinnedEnd=sent.end;}
+  autosize();renderStamp();showError(message);
+}
+/** Puts the words typed since a save back in the box, with the caret or selection where it was. */
+function leaveNewer(box,text){const gone=box.value.length-text.length,at=[box.selectionStart,box.selectionEnd].map(n=>Math.max(0,n-gone));box.value=text;if(document.activeElement===box)box.setSelectionRange(...at);}
 function resetComposer(){
+  composer=newComposer();if(active)composers.delete(active.id);
   for(const button of draftLabels.children)button.setAttribute('aria-pressed','false');
   $('#noteText').value='';pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
 function autosize(){const t=$('#noteText');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';}
-function updateSend(){for(const button of draftLabels.children)button.disabled=saving;const off=saving||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
-function markStart(){video.pause();pinnedStart=currentMs();if(pinnedEnd!==null&&pinnedEnd<=pinnedStart)pinnedEnd=null;renderStamp();toast(`Start set at ${precise(pinnedStart)} · press O to set the end`);}
-function markEnd(){video.pause();const ms=currentMs();if(pinnedStart===null||ms<=pinnedStart){showToastError('Set the start with I first, then move past it and press O.');return;}pinnedEnd=ms;renderStamp();openComposer();}
-function readRangeEditor(){const start=parse($('#noteStart').value),end=parse($('#noteEnd').value);if(start===null||start<0||start>active.durationMs)throw Error('Start must be inside the video.');if(end!==null&&(end<=start||end>active.durationMs))throw Error('End must be after the start and inside the video.');pinnedStart=start;pinnedEnd=end;}
+function updateSend(){const off=!!composer.sent||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
+function markStart(){video.pause();const ms=currentMs();pin(ms,pinnedEnd!==null&&pinnedEnd<=ms?null:pinnedEnd);renderStamp();toast(`Start set at ${precise(pinnedStart)} · press O to set the end`);}
+function markEnd(){video.pause();const ms=currentMs();if(pinnedStart===null||ms<=pinnedStart){showToastError('Set the start with I first, then move past it and press O.');return;}pin(pinnedStart,ms);renderStamp();openComposer();}
+function readRangeEditor(){const start=parse($('#noteStart').value),end=parse($('#noteEnd').value);if(start===null||start<0||start>active.durationMs)throw Error('Start must be inside the video.');if(end!==null&&(end<=start||end>active.durationMs))throw Error('End must be after the start and inside the video.');pin(start,end);}
 async function submit(e,askAgent=false){
   e?.preventDefault();
-  if(saving||!active)return;
-  const text=$('#noteText').value.trim(),labels=chosenLabels(draftLabels);
+  const own=composer,videoId=active?.id;
+  if(own.sent||!active)return;
+  const value=$('#noteText').value,text=value.trim(),labels=chosenLabels(draftLabels),chosen=transcriptPanel.selection;
   if(!text)return;
   try{
     showError('');
     if(!$('#rangeEditor').hidden)readRangeEditor();
-    saving=true;updateSend();setSaveState('Saving…');
-    const editRequest=askAgent?transcriptPanel.changeContext(startMs(),pinnedEnd):null;
-    setNotes(await backend.apply({action:'add',videoId:active.id,...reviewContext(),startMs:startMs(),endMs:pinnedEnd,text,labels,editRequest,createdAt:new Date().toISOString()}));
-    revealComment('open',labels);
-    resetComposer();transcriptPanel.reset();$('#noteText').blur();setSaveState(savedLabel());
-  }catch(err){showError(err.message);setSaveState('Not saved');}
-  finally{saving=false;updateSend();}
+    const start=startMs(),end=pinnedEnd,editRequest=askAgent?transcriptPanel.changeContext(start,end):null;
+    // The same comment sent again after a lost answer keeps its stamp, so the store saves it once.
+    const same=JSON.stringify([text,labels,start,end,editRequest]);
+    if(own.tried?.same!==same)own.tried={same,createdAt:new Date().toISOString()};
+    own.sent={...sending(value),labels,start,end,file:JSON.stringify(reviewStamp(active))};own.timeChosen=false;
+    updateSend();setSaveState('Saving…');
+    const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:start,endMs:end,text,labels,editRequest,createdAt:own.tried.createdAt});
+    composerSaved(own,videoId);setNotes(list);setSaveState(savedLabel());
+    if(active?.id===videoId){revealComment('open',labels);if(transcriptPanel.selection===chosen&&!transcriptPanel.hasNote)transcriptPanel.reset();}
+  }catch(err){if(own.sent)composerRefused(own,err.message);else showError(err.message);setSaveState('Not saved');}
+  finally{updateSend();}
 }
 
 // Comments
@@ -151,8 +212,8 @@ function showError(text){$('#error').textContent=text;}
 function setSaveState(text){$('#saveState').textContent=text;}
 const SAVED={local:'Saved on this computer',browser:'Saved in this browser',demo:'Saved in this tab'},savedLabel=()=>SAVED[backend.mode];
 function setNotes(list){notes=list;lastSnapshot=JSON.stringify(list);drawNotes();}
-/** The same for a change the reader did not ask for here: an edit or a reply being typed stays, and closeEditor shows it after. */
-function showNotes(list){if(!editing)setNotes(list);}
+/** The same for a change the reader did not ask for here: it waits while an editor is open, and closeEditor shows it after. */
+function showNotes(list){if(!editorOpen())setNotes(list);}
 function mine(){return active?notes.filter(n=>n.videoId===active.id).sort((a,b)=>a.startMs-b.startMs):[];}
 const markerMenu=el('div','menu player-menu');markerMenu.id='markerMenu';markerMenu.hidden=true;$('#dock').append(markerMenu);
 function openMarkerMenu(event,pin){
@@ -187,40 +248,122 @@ function drawPins(all){
   }
   spreadPins(pins);
 }
-function drawNotes(){const list=$('#comments');list.replaceChildren();$('#pins').replaceChildren();
+/** Draws the list again. An open editor keeps its own box, with the words, the caret and the focus. */
+function drawNotes(){const list=$('#comments'),held=list.contains(document.activeElement)&&document.activeElement,scroll=list.scrollTop;fillNotes(list);if(held&&held.isConnected&&!held.disabled){held.focus({preventScroll:true});list.scrollTop=scroll;}}
+function fillNotes(list){list.replaceChildren();$('#pins').replaceChildren();
   if(!active){$('#count').textContent='0';$('#countLabel').textContent='comments';return;}
   const all=mine(),label=labelFilter.value;
-  const shown=all.filter(n=>n.status===filter&&(!label||n.labels?.includes(label)));
-  $('#count').textContent=shown.length;
-  $('#countLabel').textContent=shown.length===1?'comment':'comments';
+  const listed=all.filter(n=>n.status===filter&&(!label||n.labels?.includes(label)));
+  // Words that are not saved stay in sight, whatever the filters say and also when another tab deleted their comment.
+  const shown=[...all,...[...editors.values()].filter(d=>d.note.videoId===active.id&&!notes.some(n=>n.id===d.id)).map(d=>d.note)].filter(n=>listed.includes(n)||hasWords(editors.get(n.id)));
+  $('#count').textContent=listed.length;
+  $('#countLabel').textContent=listed.length===1?'comment':'comments';
   drawPins(all);
   if(!shown.length&&label){list.append(el('div','empty','No '+label+' comments'));return;}
   if(!shown.length){const e=el('div','empty');const art=el('div','empty-art');art.append(el('span'),el('span'));e.append(art,el('strong',null,filter==='done'?'Nothing resolved yet':'No comments… yet'));const hint=el('p');if(filter==='done')hint.textContent='Comments you or the AI resolve show up here.';else hint.append('Hit ',el('kbd',null,'C'),' to comment on the current frame.');e.append(hint);list.append(e);return;}
   for(const n of shown)list.append(card(n));highlightActive(currentMs());}
 const WHO={you:['Y','You',''],ai:['AI','AI editor',' ai']};
 function person(author){const [initials,name,cls]=WHO[author]||WHO.you;return [el('span','avatar'+cls,initials),name];}
-function inlineBox(value,placeholder,label,onSave){const box=el('textarea','edit-box');box.value=value;box.rows=value?3:2;box.placeholder=placeholder;const save=el('button','primary small',label),cancel=el('button','link','Cancel');const done=closeEditor;save.onclick=async()=>{const text=box.value.trim();if(text){editing=null;await onSave(text);}};cancel.onclick=done;box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();save.click();}if(e.key==='Escape')done();};const row=el('div','edit-row');row.append(cancel,save);setTimeout(()=>{box.focus();box.setSelectionRange(box.value.length,box.value.length);});return [box,row];}
+// The small editors in the list, by comment id: an edit, a reply or the labels. Each keeps its own box while the list is
+// drawn again, and one with words that are not saved stays until the person saves or cancels it, also behind another video.
+const editors=new Map();
+const hasWords=d=>!!d&&(!!d.sent||(d.mode==='reply'?!!d.box.value.trim():d.mode==='edit'&&d.box.value!==d.base));
+const editorOpen=()=>[...editors.values()].some(d=>d.note.videoId===active?.id);
+/** Closes the editors that hold no words of the person's own. */
+function closeIdle(){for(const d of editors.values())if(!hasWords(d))editors.delete(d.id);}
+function makeEditor(n,mode){
+  const d={id:n.id,note:n,mode,base:n.text,labelsWere:n.labels??[],sent:null,tried:null,save:el('button','primary small',mode==='reply'?'Reply':'Save'),cancel:el('button','link','Cancel'),error:el('p','edit-error')};
+  const row=el('div','edit-row');row.append(d.cancel,d.save);d.error.setAttribute('role','alert');
+  d.save.onclick=e=>saveEditor(d,!e.detail);
+  d.cancel.onclick=e=>{closeEditor(d);if(mode==='labels'&&!e.detail)focusLabels(d.id);};
+  if(mode==='labels'){
+    d.options=el('div','label-options');labelOptions(d.options,d.labelsWere);
+    d.options.onkeydown=row.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();d.cancel.click();}};
+    d.nodes=[d.options,row,d.error];
+  }else{
+    d.box=el('textarea','edit-box');d.box.value=mode==='edit'?n.text:'';d.box.rows=mode==='edit'?3:2;d.box.placeholder=mode==='edit'?'':'Reply…';d.box.setAttribute('aria-label',mode==='edit'?'Your words':'Reply');
+    d.box.oninput=()=>{typed(d.sent,d.box.value);backend.typing?.(d.id);};
+    d.box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();saveEditor(d);}if(e.key==='Escape')closeEditor(d);};
+    d.nodes=[d.box,d.error,row];
+  }
+  return d;
+}
+function openEditor(n,mode){
+  closeIdle();const d=makeEditor(n,mode);editors.set(n.id,d);drawNotes();
+  if(d.options)d.options.querySelector('button').focus();
+  else setTimeout(()=>{d.box.focus();d.box.setSelectionRange(d.box.value.length,d.box.value.length);});
+}
+async function saveEditor(d,keyboard=false){
+  const text=d.box?.value.trim(),labels=d.options&&chosenLabels(d.options);
+  if(d.sent||d.box&&!text)return;
+  let cmd;
+  if(d.mode==='edit')cmd={action:'update',id:d.id,text,textWas:d.base};
+  else if(labels)cmd={action:'update',id:d.id,labels,labelsWere:d.labelsWere};
+  else{
+    // The same reply sent again after a lost answer keeps its id, so the store saves it once.
+    if(d.tried?.text!==text)d.tried={text,replyId:crypto.randomUUID()};
+    cmd={action:'reply',id:d.id,...d.tried};
+  }
+  const held=document.activeElement===d.save;
+  d.sent=sending(d.box?.value??'');d.save.disabled=true;d.error.textContent='';setSaveState('Saving…');
+  let list;
+  try{list=await backend.apply(cmd);}
+  catch(error){editorRefused(d,error,text);if(held&&document.activeElement===document.body)d.save.focus();return;}
+  editorSaved(d,text,labels);
+  setNotes(list);setSaveState(savedLabel());
+  if(keyboard&&labels)focusLabels(d.id);
+}
+/** Saved: the editor closes, unless more was typed or chosen in the meantime. */
+function editorSaved(d,text,labels){
+  const {sent}=d;d.sent=null;d.save.disabled=false;
+  if(editors.get(d.id)!==d)return; // cancelled while it was saving
+  const left=d.mode==='reply'?newer(sent,d.box.value):'';
+  if(left.trim()){d.tried=null;leaveNewer(d.box,left);}
+  else if(d.mode==='edit'&&d.box.value!==sent.value){d.base=text;endClash(d);}
+  else if(labels&&String(chosenLabels(d.options))!==String(labels))d.labelsWere=labels;
+  else editors.delete(d.id);
+}
+function editorRefused(d,error,text){
+  const {sent}=d;d.sent=null;d.save.disabled=false;setSaveState('Not saved');
+  if(d.mode==='reply')d.box.value=giveBack(sent,d.box.value);
+  // The text that is there now may be this person's own, from a try whose answer was lost.
+  if(error.now!==undefined&&error.now===d.maybe){d.base=error.now;d.maybe=undefined;return void saveEditor(d);}
+  if(error.unsure)d.maybe=text;
+  if(error.now!==undefined&&editors.get(d.id)===d){showClash(d,error.now);return;}
+  d.error.textContent=error.message;
+  if(!d.error.isConnected)showToastError(error.message);
+}
+/** Someone else saved this comment since the edit began: both texts show, and the person chooses. */
+function showClash(d,now){
+  d.base=now;d.clash??=el('div','clash');
+  const said=el('p','edit-error',RULES.messages.textChanged);said.setAttribute('role','alert');
+  d.clash.replaceChildren(said,el('b',null,'Saved now'),el('p','saved-now',now),el('b',null,'Your words'));
+  if(d.nodes[0]!==d.clash)d.nodes.unshift(d.clash);
+  d.save.textContent='Save your words';d.cancel.textContent='Keep the saved text';d.error.textContent='';
+  drawNotes();loadNotes().catch(()=>{}); // The next refresh shows its own failure.
+}
+function endClash(d){if(d.nodes[0]!==d.clash)return;d.nodes.shift();d.save.textContent='Save';d.cancel.textContent='Cancel';}
+/** The transcript's note box edits a comment too. Its words go to that comment's editor, next to the text saved now. */
+function showNoteClash(id,text,now){
+  const n=notes.find(x=>x.id===id),open=editors.get(id);
+  if(!n||open&&open.mode!=='edit'&&hasWords(open))return false;
+  const d=open?.mode==='edit'?open:makeEditor(n,'edit');
+  if(d!==open||!hasWords(d)||d.box.value===d.fromNote)d.box.value=d.fromNote=text;
+  editors.set(id,d);panels.show('comments');revealComment(n.status,n.labels);showClash(d,now);return true;
+}
 function card(n){const c=el('article','comment'+(n.status==='done'?' done':''));c.dataset.id=n.id;c.dataset.start=n.startMs;c.dataset.end=n.endMs??n.startMs;const author=n.author||'you',[avatar,name]=person(author);
   const main=el('div','comment-main'),meta=el('div','comment-meta');const time=el('button','ts',n.endMs!==null?`${short(n.startMs)} – ${short(n.endMs)}`:short(n.startMs));time.title=`${timecode(n.startMs)}${n.endMs!==null?' → '+timecode(n.endMs):''} · frame ${frameOf(n.startMs)}`;time.onclick=()=>focusNote(n);meta.append(el('b',null,name),time);if(n.editRequest?.type==='change')meta.append(el('span','ask-badge','For agent'));meta.append(el('span','ago',ago(n.createdAt)));
   const resolve=el('button','resolve');resolve.title=n.status==='done'?'Reopen':'Resolve';resolve.setAttribute('aria-label',resolve.title);resolve.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';resolve.onclick=()=>update(n,{status:n.status==='done'?'open':'done'});meta.append(resolve);main.append(meta);
-  if(editing?.id===n.id&&editing.mode==='edit')main.append(...inlineBox(n.text,'','Save',text=>update(n,{text})));else main.append(el('p','text',n.text));
+  const editor=editors.get(n.id);if(editor)editor.note=n;
+  if(editor?.mode==='edit')main.append(...editor.nodes);else main.append(el('p','text',n.text));
   if(n.editRequest?.type==='change'){const r=n.editRequest,frames=r.endFrame!=null?`frames ${r.startFrame}–${r.endFrame}`:`frame ${r.startFrame}`;main.append(el('p','ask-where',r.quote?`On “${r.quote}” · ${frames}`:`On ${frames}`));}
-  if(editing?.id===n.id&&editing.mode==='labels'){
-    const options=el('div','label-options'),row=el('div','edit-row');
-    const cancel=el('button','link','Cancel'),save=el('button','primary small','Save');
-    const labelsWere=n.labels??[];labelOptions(options,labelsWere);
-    cancel.onclick=e=>{closeEditor();if(!e.detail)focusLabels(n.id);};
-    options.onkeydown=row.onkeydown=e=>{
-      if(e.key==='Escape'){e.preventDefault();cancel.click();}
-    };
-    save.onclick=async e=>{editing=null;await update(n,{labels:chosenLabels(options),labelsWere});if(!e.detail)focusLabels(n.id);};
-    row.append(cancel,save);main.append(options,row);
-  }else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
+  if(editor?.mode==='labels')main.append(...editor.nodes);
+  else if(n.labels?.length)main.append(el('div','comment-labels',n.labels.join(' · ')));
   for(const r of thread(n)){const reply=el('div','reply'),body=el('div'),[ra,rname]=person(r.author),head=el('div','reply-meta');head.append(el('b',null,rname),el('span','ago',ago(r.createdAt)));body.append(head,el('p',null,r.text));reply.append(ra,body);main.append(reply);}
-  if(editing?.id===n.id&&editing.mode==='reply'){const wrap=el('div','reply-box');wrap.append(...inlineBox('','Reply…','Reply',text=>reply(n,text)));main.append(wrap);}
-  else if(editing?.id!==n.id){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>{editing={id:n.id,mode:'reply'};drawNotes();};del.onclick=()=>remove(n);const labels=el('button','link edit-labels','Labels');
-    labels.onclick=()=>{editing={id:n.id,mode:'labels'};drawNotes();$('.comment .label-options button')?.focus();};
-    actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>{editing={id:n.id,mode:'edit'};drawNotes();};actions.append(edit);}actions.append(del);main.append(actions);}
+  if(editor?.mode==='reply'){const wrap=el('div','reply-box');wrap.append(...editor.nodes);main.append(wrap);}
+  else if(!editor){const actions=el('div','comment-actions');const answer=el('button','link','Reply'),del=el('button','link','Delete');answer.onclick=()=>openEditor(n,'reply');del.onclick=()=>remove(n);const labels=el('button','link edit-labels','Labels');
+    labels.onclick=()=>openEditor(n,'labels');
+    actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>openEditor(n,'edit');actions.append(edit);}actions.append(del);main.append(actions);}
   c.append(avatar,main);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
 async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
@@ -230,10 +373,9 @@ function revealComment(status,labels){
   else if(filter===status)return;
   setFilter(status);
 }
-function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));closeEditor();}
+function setFilter(value){filter=value;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x.dataset.filter===value));closeIdle();showList();}
 async function update(n,changes){try{setNotes(await backend.apply({action:'update',id:n.id,...changes}));setSaveState(savedLabel());if(changes.status)toast(changes.status==='done'?'Comment resolved':'Comment reopened');}catch(e){showToastError(e.message);}}
 async function remove(n){try{setNotes(await backend.apply({action:'delete',id:n.id}));toast('Deleted a comment.',async()=>setNotes(await backend.apply({action:'restore',id:n.id})));}catch(e){showToastError(e.message);}}
-async function reply(n,text){try{setNotes(await backend.apply({action:'reply',id:n.id,text}));setSaveState(savedLabel());}catch(e){showToastError(e.message);}}
 // Announces what the AI changed: new replies, resolved comments and its own comments.
 function aiActivity(before,after){const old=new Map(before.map(n=>[n.id,n]));let replies=0,resolved=0,added=0,first=null;for(const n of after){const prev=old.get(n.id);if(!prev){if(n.author==='ai'){added++;first??=n;}continue;}const fresh=thread(n).filter(r=>r.author==='ai').length-thread(prev).filter(r=>r.author==='ai').length;if(fresh>0){replies++;first??=n;}if(prev.status==='open'&&n.status==='done')resolved++;}
   if(!first)return;const count=n=>n+(n===1?' comment':' comments'),parts=[];if(resolved)parts.push('resolved '+count(resolved));if(replies>resolved)parts.push('replied on '+count(replies-resolved));if(added)parts.push('added '+count(added));toast(`AI editor ${parts.join(' and ')}.`,()=>focusNote(first),'Show');}
@@ -248,7 +390,8 @@ function loadNotes(){
 }
 function showChanges(list){if(JSON.stringify(list)===lastSnapshot)return false;const before=notes,first=!before.length&&!lastSnapshot;setNotes(list);if(!first)aiActivity(before,list);return true;}
 // Leaves an edit, a reply or the labels without saving, and shows what changed elsewhere in the meantime.
-function closeEditor(){editing=null;if(!showChanges(backend.comments()))drawNotes();}
+function closeEditor(d){editors.delete(d.id);showList();}
+function showList(){if(editorOpen()||!showChanges(backend.comments()))drawNotes();}
 // The list was drawn again, so a key press on Save or Cancel lost its place: back to this comment's Labels button, or to
 // the filter that now hides the comment. A keyboard click has no detail; after a pointer the focus is left alone.
 function focusLabels(id){if(document.activeElement===document.body)(document.querySelector(`.comment[data-id="${id}"] .edit-labels`)??labelFilter).focus();}
@@ -261,7 +404,7 @@ async function refreshNotes(){
   if(viewStale)reportView();
   try{
     const list=await backend.refresh();syncVideos();await reloadIfChanged();
-    if(!editing)showChanges(list);
+    if(!editorOpen())showChanges(list);
     reviewStale=false;
   }catch{reviewStale=true;}
   renderSyncState();
@@ -297,9 +440,9 @@ function renderVersions(){const list=active?versionsOf(videos,active.id):[],rows
   select.replaceChildren(...rows.map(r=>{const option=new Option(r.name,r.id);option.dataset.detail=r.length;return option;}));select.value=active.id;
   picker.style.setProperty('--short-name',`"v${versionNumber(videos,active)}"`);picker.toggleAttribute('data-older',!!active.versionOf);}
 function gate(title,text,button,action,{demo=false}={}){$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#gateDemo').hidden=!demo;$('#loading').style.display='none';$('#bigPlay').hidden=true;panels.need('video',{choices:demo?2:1});}
-function showEmpty(){editing=null;active=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
+function showEmpty(){keepComposer();closeIdle();active=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend,{demo:true});}
-async function selectVideo(id){editing=null;video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.versionOf??active.id;renderVersions();renderDuration();$('#gate').hidden=true;panels.need(null);resetComposer();try{settingsStore?.setItem('techies-review-video',id);}catch{}drawNotes();renderTime(); // Blocked storage leaves the selected version usable without remembering it.
+async function selectVideo(id){keepComposer();closeIdle();if(wanted?.videoId===id)showWanted(null);video.pause();announceReload=false;active=videos.find(v=>v.id===id);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.versionOf??active.id;renderVersions();renderDuration();$('#gate').hidden=true;panels.need(null);showComposer();try{settingsStore?.setItem('techies-review-video',id);}catch{}drawNotes();renderTime(); // Blocked storage leaves the selected version usable without remembering it.
   libraryPanel.setActive(active);
   showWords();
   video.removeAttribute('src');$('#loading').textContent='Loading your video…';$('#loading').style.display='grid';pendingSeek=null;reportView();
@@ -312,10 +455,30 @@ function offerMedia(v,media){const name=v.fileName||'the video file';
   else gate(media.newRender||v.addedBy==='ai'?'Updated cut ready':'Open the video',`Choose ${name} once. This browser will remember the review copy for next time.`,'Choose video…',()=>attachFile(v));}
 // Tells the agent which version is open and where the playhead is.
 function reportView(){backend?.setView?.({videoId:active?.id??null,playheadMs:active?currentMs():null});}
-// The agent asked to show a version, optionally at a time or on a comment.
-async function openFromAgent({videoId,atMs=null,commentId=null}){
-  syncVideos();const v=videos.find(x=>x.id===videoId);if(!v)return;
-  if(active?.id!==videoId)await selectVideo(videoId);else{renderDuration();drawNotes();await reloadIfChanged();}
+// The agent asked to show a version, optionally at a time or on a comment. Words that are not saved keep the screen: then
+// the request waits above the panels, and the answer 'waiting' tells the agent so.
+let wanted=null;
+const unsaved=()=>!!active&&(!!$('#noteText').value.trim()||!!composer.sent||transcriptPanel.hasNote||[...editors.values()].some(d=>d.note.videoId===active.id&&hasWords(d)));
+function showWanted(request){
+  wanted=request;$('#agentWants').hidden=!request;if(!request)return;
+  const v=videos.find(x=>x.id===request.videoId),name=versionsOf(videos,v.id).length>1?`${v.title}, version ${versionNumber(videos,v)}`:v.title;
+  $('#agentWantsText').textContent=`The AI wants to ${v.id===active.id?'show':'open'} ${name}${request.atMs!=null?` at ${short(request.atMs)}`:''}.`;
+}
+$('#agentWantsNo').onclick=()=>showWanted(null);
+$('#agentWantsOpen').onclick=()=>{const request=wanted;showWanted(null);if(!videos.some(v=>v.id===request.videoId))return showToastError('That video is no longer in the library.');
+  // A comment being typed is about the moment it was typed at.
+  if(active?.id===request.videoId&&pinnedStart===null&&$('#noteText').value.trim()){pinnedStart=currentMs();renderStamp();}
+  showForAgent(request).catch(error=>showToastError(error.message));};
+async function openFromAgent(request){
+  syncVideos();const v=videos.find(x=>x.id===request.videoId);if(!v)return;
+  const here=active?.id===v.id;
+  if(unsaved()&&(!here||request.atMs!=null||request.commentId)){if(here)await showRender();showWanted(request);return 'waiting';}
+  await showForAgent(request);
+}
+async function showRender(){renderDuration();drawNotes();await reloadIfChanged();}
+async function showForAgent({videoId,atMs=null,commentId=null}){
+  const v=videos.find(x=>x.id===videoId);
+  if(active?.id!==videoId)await selectVideo(videoId);else await showRender();
   if(atMs!==null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}
   const n=commentId&&notes.find(x=>x.id===commentId);
   if(n){panels.show('comments');revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
@@ -386,8 +549,8 @@ document.addEventListener('click',e=>{if(!e.target.closest('.menu'))toggleMenu(n
 // Wiring
 $('#composer').onsubmit=submit;
 $('#noteText').addEventListener('focus',()=>{video.pause();$('#composer').classList.add('open');});
-$('#noteText').addEventListener('input',()=>{autosize();updateSend();});
-$('#noteText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}if(e.key==='Escape'){if(!$('#noteText').value.trim())resetComposer();$('#noteText').blur();}});
+$('#noteText').addEventListener('input',()=>{typed(composer.sent,$('#noteText').value);autosize();updateSend();});
+$('#noteText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}if(e.key==='Escape'){if(!$('#noteText').value.trim()&&!composer.sent)resetComposer();$('#noteText').blur();}});
 $('#stamp').onclick=()=>{
   video.pause();
   const editor=$('#rangeEditor');
@@ -395,7 +558,7 @@ $('#stamp').onclick=()=>{
   if(!editor.hidden)$('#noteStart').focus();
 };
 for(const id of ['#noteStart','#noteEnd']){$(id).addEventListener('change',()=>{try{readRangeEditor();showError('');seek(pinnedStart);}catch(e){showError(e.message);}});$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$(id).dispatchEvent(new Event('change'));$('#noteText').focus();}});}
-$('#clearRange').onclick=()=>{pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;renderStamp();};
+$('#clearRange').onclick=()=>{pin(null,null);$('#rangeEditor').hidden=true;renderStamp();};
 $('#importTranscript').onclick=()=>{if(!active)return showToastError('Open a video first.');const selected=active,input=Object.assign(el('input'),{type:'file',accept:'application/json,.json'});input.onchange=async()=>{if(!input.files[0])return;try{await transcriptPanel.import(selected,backend,input.files[0]);await loadNotes();toast('Transcript attached. No transcription credits used.');}catch(error){showToastError(error.message);}};input.click();};
 $('#playCut').onclick=playWholeCut;$('#cutsSwitch').onclick=()=>setCuts(!cutsOn);$('#askAgentNote').onclick=()=>submit(null,true);setCuts(cutsOn);
 $('#play').onclick=togglePlay;$('#bigPlay').onclick=togglePlay;video.onclick=togglePlay;
@@ -445,7 +608,7 @@ $('#importBtn').onclick=()=>{toggleMenu(null,false);const input=Object.assign(el
 $('#removeVideo').onclick=async()=>{toggleMenu(null,false);if(!active||!confirm(`Remove "${active.label}"${versionsOf(videos,active.id).length>1?', all its versions':''} and its comments from this browser? The video file itself is not touched.`))return;await backend.removeVideo(active.id);syncVideos();await loadNotes();};
 $('#addVideo').onclick=chooseNewVideo;
 $('#localVideoForm').onsubmit=async event=>{if(event.submitter?.value!=='add')return;event.preventDefault();$('#localVideoConfirm').disabled=true;try{const added=await backend.addPath($('#localVideoPath').value,$('#localVideoTitle').value);await backend.refresh();syncVideos();await selectVideo(added.id);$('#localVideoDialog').close();toast('Added a reference to the recording.');}catch(error){$('#localVideoError').textContent=error.message;}finally{$('#localVideoConfirm').disabled=false;}};
-document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT','TECHIES-SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pinnedStart=pinnedEnd=null;renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
+document.addEventListener('keydown',e=>{const onWords=e.key===' '&&!e.shiftKey&&(e.target.id==='transcriptText'||e.target.classList.contains('transcript-word'));if(e.defaultPrevented||['INPUT','TEXTAREA','SELECT','TECHIES-SELECT'].includes(e.target.tagName)||(e.key===' '&&e.target.closest('#cutsSwitch,[aria-controls],[aria-haspopup],.panel-bar,#resetLayout,.label-options,.comment-actions,.edit-row,#composer'))||(e.target.closest('dialog,#transcriptText,.menu')&&!onWords)||e.ctrlKey||e.metaKey||e.altKey||!active||!video.getAttribute('src'))return;const actions={' ':togglePlay,k:togglePlay,ArrowLeft:()=>arrow(-1),',':()=>step(-1),ArrowRight:()=>arrow(1),'.':()=>step(1),j:()=>jumpBy(-5000),l:()=>jumpBy(5000),c:openComposer,n:openComposer,i:markStart,o:markEnd,Escape:()=>{pin(null,null);renderStamp();}};const action=actions[e.key.length===1?e.key.toLowerCase():e.key];if(action){e.preventDefault();action();}});
 // Drop a video anywhere to add it (hosted app).
 let dragDepth=0;
 document.addEventListener('dragenter',e=>{if(backend?.mode!=='browser'||!e.dataTransfer.types.includes('Files'))return;dragDepth++;$('#dropHint').hidden=false;});
@@ -481,7 +644,7 @@ function startSuite(){
 async function init(){
   try{
     document.querySelectorAll('[data-demo]').forEach(el=>el.hidden=!inDemo);$('#openDemo').hidden=inDemo;
-    backend=inDemo?demoBackend(settingsStore):await openBackend({onExternalChange:()=>{loadNotes().catch(()=>{});},onViewStatus:ok=>{viewStale=!ok;renderSyncState();},onAgentStatus:renderAgent,onOpenVideo:openFromAgent,onMediaNotice:message=>toast(message)}); // Refresh handles known read failures and displays stale state; this event callback has no awaiting caller.
+    backend=inDemo?demoBackend(settingsStore,{onOpenVideo:openFromAgent}):await openBackend({onExternalChange:()=>{loadNotes().catch(()=>{});},onViewStatus:ok=>{viewStale=!ok;renderSyncState();},onAgentStatus:renderAgent,onOpenVideo:openFromAgent,onMediaNotice:message=>toast(message)}); // Refresh handles known read failures and displays stale state; this event callback has no awaiting caller.
     document.body.dataset.mode=backend.mode;
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
     // Read before the first video shows, which saves itself as the open one.

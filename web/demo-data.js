@@ -54,6 +54,9 @@ export const DEMO={
     {author:'ai',labels:['SFX'],startMs:3300,text:'The circle lands without a sound. Should I add a soft thud?',replies:[{author:'you',text:'Yes, a quiet one.'}]},
     {author:'you',labels:['Graphics'],startMs:5300,endMs:9600,text:'Make the square a bit bigger. It looks lost in all that space.',replies:[{author:'ai',text:'How big? I would make it as tall as the circle.'}]},
     {author:'ai',labels:['Edit'],startMs:um.startMs,endMs:um.endMs,text:'There is an “um” here. I can cut it.'},
+    // elsewhere: what another tab saves on this comment during the first edit. asks: the version the agent wants to open during the first reply.
+    {author:'you',labels:['Edit'],startMs:10300,text:'Edit this comment and save it. Another tab changes it at the same time.',elsewhere:'Edit this comment and save it. Another tab wrote this line.'},
+    {author:'ai',labels:['Edit'],startMs:11300,text:'Type a reply here. While you type, I ask to open version 1.',asks:'demo-shapes.v1'},
     {author:'you',labels:['Music','Important'],startMs:12800,endMs:14600,text:'The music drowns out the words. Bring it down here.'},
     {author:'you',labels:['Graphics'],startMs:15300,text:'The timecode sat on top of the words here.',replies:[{author:'ai',text:'Moved it to the top corner.',status:'done'}]},
   ],

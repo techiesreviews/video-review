@@ -12,7 +12,7 @@ export const retryError=(text,marks={})=>Object.assign(Error(text),{retry:true},
 
 /** Whether a comment command is in these comments: true, false, or null when they cannot tell. */
 export function commentLanded(command,comments){
-  const {action,id,videoId,createdAt,text}=command;
+  const {action,id,videoId,createdAt,text,replyId}=command;
   if(action==='add')return createdAt?comments.some(c=>c.videoId===videoId&&c.createdAt===createdAt&&c.text===String(text).trim()):null;
   const comment=comments.find(c=>c.id===id);
   if(action==='update'&&comment){
@@ -20,6 +20,7 @@ export function commentLanded(command,comments){
     // Labels are merged with changes made elsewhere, so others than asked for say nothing.
     return !('labels' in command)||String(comment.labels||[])===String(command.labels)||null;
   }
+  if(action==='reply'&&replyId)return comment?!!comment.replies?.some(r=>r.id===replyId):null;
   if(action==='reply'&&command.status==='done')return comment?.status==='done';
   return null;
 }

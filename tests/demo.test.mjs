@@ -58,6 +58,16 @@ test('the demo works when the browser keeps nothing',async()=>{
   for(const storage of [null,blocked]){const backend=demoBackend(storage);await backend.apply(note);assert.equal(backend.comments().at(-1).text,note.text);}
 });
 
+test('the demo plays another tab and an agent once: a clash on one comment, a request to open a version on another',async()=>{
+  const asked=[],backend=demoBackend(tab(),{onOpenVideo:request=>asked.push(request)}),find=start=>backend.comments().find(c=>c.text.startsWith(start));
+  const {id,text}=find('Edit this comment'),edit={action:'update',id,text:'Mine',textWas:text},error=await backend.apply(edit).catch(e=>e);
+  assert.equal(error.now,'Edit this comment and save it. Another tab wrote this line.');assert.equal(find('Edit this').text,error.now);
+  await backend.apply({...edit,textWas:error.now});assert.equal(backend.comments().find(c=>c.id===id).text,'Mine');
+  const reply=find('Type a reply');backend.typing(reply.id);backend.typing(reply.id);
+  await new Promise(done=>setTimeout(done,700));
+  assert.deepEqual(asked,[{videoId:DEMO.olderVideo.id}]);
+});
+
 test('a note never waits for an agent',async()=>{
   assert.equal(await demoBackend(tab()).agentConnected(),'demo');
 });

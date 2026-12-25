@@ -42,7 +42,7 @@ function setup({transcript=TRANSCRIPT,onLoudnessChange,state={videos:[{...VIDEO}
       if(fail.ask){const error=fail.ask;delete fail.ask;throw Object.assign(error,{asked:{videoId:VIDEO.id,createdAt,text:selection.text}});}
       return added;
     },
-    async updateRequest(id,text){calls.updates.push([id,text]);return applyChange(state,{action:'update',id,text});},
+    async updateRequest(id,text,was){calls.updates.push([id,text]);return applyChange(state,{action:'update',id,text,...(was===undefined?{}:{textWas:was})});},
     // A description of a note ({id}, or {createdAt,text}) is looked up first, as the page does it.
     async cancelRequest(which,reason){
       if(fail.cancel){const error=fail.cancel;delete fail.cancel;throw error;}
@@ -792,6 +792,17 @@ test('the typing in a note opened from a comment is saved to that comment after 
   editing.noteTyped('more');
   fire();await new Promise(r=>setTimeout(r));
   assert.equal(state.comments[0].text,'Base — more');
+});
+
+test('two savings of one note follow each other, and a text saved elsewhere since is not replaced',async()=>{
+  const {editing,state,calls,fire}=setup();
+  editing.selectWords(1);await editing.send('First');
+  const [comment]=state.comments;editing.editNote(comment.id,'','First');
+  editing.noteTyped('First and');fire();editing.noteTyped('First and second');editing.flushNote();
+  await new Promise(r=>setTimeout(r));
+  assert.equal(comment.text,'First and second');assert.deepEqual(calls.errors,[]);
+  comment.text='Changed elsewhere';editing.noteTyped('First and third');fire();await new Promise(r=>setTimeout(r));
+  assert.equal(comment.text,'Changed elsewhere');assert.deepEqual(calls.errors,['This comment changed while you were editing it.']);
 });
 
 test('Enter on a note opened from a comment updates that comment',async()=>{

@@ -48,7 +48,7 @@ function afterTimer(run,ms){const timer=setTimeout(run,ms);return ()=>clearTimeo
 /**
  * saveTranscript(video, transcript, {editsOnly:true}) saves the preview cuts and returns the saved transcript; the store
  * refuses it when its words are no longer the ones the cuts were made on; request(selection) adds a comment and
- * returns it; updateRequest(id, text) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
+ * returns it; updateRequest(id, text, was) changes a comment's text; cancelRequest(id) closes a comment whose cut is gone,
  * and takes {id} or {videoId,createdAt,text} for one that may be closed already or was never saved.
  * An error marked retry is a save that got no readable answer; unsure when it may have landed all the same. A request's
  * has asked ({videoId,createdAt,text}) to find its comment by later. waiting keeps the notes still to close
@@ -61,7 +61,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   // older one must not land on the new words.
   let generation=0,busy=false,sending=false;
   // The comment the note box is editing (opened from the comment list), and its typing not yet saved.
-  let note={id:null,base:''},pendingNote=null,cancelNoteTimer=null;
+  let note={id:null,base:'',was:undefined},pendingNote=null,cancelNoteTimer=null;
   // Notes typed with a Delete, by comment id: Undo hands them back to the box.
   const cutNotes=new Map();
   // The loudness of each video by id ({env, promise, waited, from, standsFor}, see setLoudness). The cuts a Delete took
@@ -141,14 +141,20 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   function flushNote(){
     cancelNoteTimer?.();cancelNoteTimer=null;
     const pending=pendingNote;pendingNote=null;
-    if(pending)updateRequest(pending.id,pending.text).catch(onError);
+    if(pending)saveNote(pending.note,pending.text).catch(onError);
   }
-  function editNote(id=null,base=''){flushNote();note={id,base};}
+  /** Saves a comment's text. was: the text it is based on, so a text saved elsewhere since is not replaced (updateRequest
+   *  then answers null and shows both); such saves run one after the other, each based on the one before it. */
+  function saveNote(own,text){
+    const save=async()=>{const saved=await updateRequest(own.id,text,own.was);if(saved&&own.was!==undefined)own.was=text;return saved;};
+    return own.saving=own.saving&&own.was!==undefined?own.saving.catch(()=>{}).then(save):save(); // The save before this one reported its own error.
+  }
+  function editNote(id=null,base='',was=undefined){flushNote();if(id&&id===note.id&&base===note.base)note.was=was;else note={id,base,was};}
   function noteTyped(text){
     cancelNoteTimer?.();cancelNoteTimer=null;
     const typed=String(text).trim();
     // While Enter is still saving the note, new letters start the next note instead.
-    pendingNote=note.id&&typed&&!sending?{id:note.id,text:note.base?`${note.base} — ${typed}`:typed}:null;
+    pendingNote=note.id&&typed&&!sending?{note,text:note.base?`${note.base} — ${typed}`:typed}:null;
     if(pendingNote)cancelNoteTimer=schedule(flushNote,NOTE_PAUSE_MS);
   }
 
@@ -514,7 +520,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     const chosen=selection;
     try{
       if(note.id){
-        const saved=await updateRequest(note.id,note.base?`${note.base} — ${said}`:said);
+        const saved=await saveNote(note,note.base?`${note.base} — ${said}`:said);
         return {kind:'updated',current:selection===chosen&&!!saved};
       }
       await request({...chosen,endMs:chosen.endMs==null?null:Math.min(chosen.endMs,video.durationMs),text:said,editRequest:changeAsk(chosen)});
@@ -564,6 +570,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     get sending(){return sending;},
     get noteId(){return note.id;},
     get noteBase(){return note.base;},
+    get noteWas(){return note.was;},
     edits,
     clear,selectWords,selectCut,selectPause,selectSource,wholeGap,adjust,selectedIds,toRestore,bounds,
     setLoudness,hasLoudness,decodedLoudness,mediaChanged,decodeStopped,remove,undo,restore,restoreWords,send,editNote,noteTyped,flushNote,alreadyAsked,askRestore,target,changeContext,

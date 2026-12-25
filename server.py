@@ -114,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             if cmd.get('action') in ['add','update','reply']:cmd['author']=store.RULES['pageAuthor']
             data,_=store.apply(DATA,cmd)
             self.send_json({'comments':data['comments']})
+        except store.TextChanged as e:self.send_json({'error':str(e),'now':e.now},409)
         except (ValueError,KeyError,TypeError,json.JSONDecodeError) as e:self.send_json({'error':str(e)},400)
         except OSError as e:self.send_json({'error':f'The change could not be saved: {e}'},500)
 

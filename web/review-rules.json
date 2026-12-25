@@ -36,6 +36,8 @@
     "status": "Invalid status",
     "labels": "Choose labels from the list",
     "action": "Unsupported action",
+    "replyId": "Invalid reply id",
+    "textChanged": "This comment changed while you were editing it.",
     "editRequest": "Invalid transcript edit request",
     "selection": "Invalid transcript selection",
     "wordIds": "Invalid word IDs: one request can cover up to 2,000 words.",

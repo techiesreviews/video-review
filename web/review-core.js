@@ -96,6 +96,7 @@ export function checkLabels(labels){
 }
 
 function checkText(text){if(text==null)text='';if(typeof text!=='string')throw Error(M.text);text=trim(text);if(!text||length(text)>LIMITS.textLength)throw Error(M.text);return text;}
+function checkReplyId(id){if(id!=null&&(typeof id!=='string'||!id||length(id)>LIMITS.idLength))throw Error(M.replyId);return id??null;}
 function checkAuthor(author){if(!AUTHORS.includes(author))throw Error(M.author);return author;}
 function checkKeepRanges(ranges){
   if(!Array.isArray(ranges)||!ranges.every(r=>Array.isArray(r)&&r.length===2&&r.every(n=>typeof n==='number'&&Number.isFinite(n))&&r[0]>=0&&r[0]<r[1]))throw Error(M.keepRanges);
@@ -155,6 +156,8 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       if('status' in cmd&&!RULES.statuses.includes(cmd.status))throw Error(M.status);
       if('text' in cmd&&!RULES.textEditableBy.includes(c.author||RULES.pageAuthor))throw Error(M.notYourComment);
       const text='text' in cmd?checkText(cmd.text):null;
+      // textWas is the text the edit started from. Another text now was saved elsewhere, so the page shows both (now).
+      if('textWas' in cmd&&text!==null&&c.text!==cmd.textWas&&c.text!==text)throw Object.assign(Error(M.textChanged),{now:c.text});
       if('labels' in cmd){
         let labels=checkLabels(cmd.labels);
         // labelsWere is what the reviewer saw on opening the labels: only what they changed counts, the rest stays as it is now.
@@ -168,7 +171,10 @@ export function applyChange(state,cmd,now=new Date().toISOString()){
       c.updatedAt=now;return c;
     }
     case 'reply':{
-      const c=get(cmd.id),reply={id:uuid(),author:checkAuthor(cmd.author||RULES.pageAuthor),text:checkText(cmd.text),createdAt:now};
+      const c=get(cmd.id),reply={id:checkReplyId(cmd.replyId)??uuid(),author:checkAuthor(cmd.author||RULES.pageAuthor),text:checkText(cmd.text),createdAt:now};
+      // The page gives each reply an id, so a second press or a new try after a lost answer is the same reply.
+      const sent=c.replies?.find(r=>r.id===reply.id);
+      if(sent){if(sent.text!==reply.text||sent.author!==reply.author)throw Error(M.replyId);return c;}
       (c.replies||(c.replies=[])).push(reply);
       if(RULES.statuses.includes(cmd.status))c.status=cmd.status;
       c.updatedAt=now;return c;

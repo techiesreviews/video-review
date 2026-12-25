@@ -372,6 +372,14 @@ def check_labels(labels):
         raise ValueError(MESSAGES['labels'])
     return [label for label in RULES['labels'] if label in labels]
 
+class TextChanged(ValueError):
+    """An edit started from text that is no longer there; now is the text saved since."""
+    def __init__(self,now):super().__init__(MESSAGES['textChanged']);self.now=now
+
+def check_reply_id(value):
+    if value is not None and (not isinstance(value,str) or not value or len(value)>LIMITS['idLength']):raise ValueError(MESSAGES['replyId'])
+    return value
+
 def apply(directory,cmd):
     """Apply one change to comments.json atomically and return the saved data. The last few deleted comments stay in
     `deleted`, so Undo brings back the saved comment and not a copy from the page."""
@@ -408,7 +416,10 @@ def apply(directory,cmd):
             if 'status' in cmd and cmd['status'] not in RULES['statuses']:raise ValueError(MESSAGES['status'])
             if 'text' in cmd:
                 if (c.get('author') or RULES['pageAuthor']) not in RULES['textEditableBy']:raise ValueError(MESSAGES['notYourComment'])
-                c.update(text=check_text(cmd['text']),editedAt=stamp)
+                text=check_text(cmd['text'])
+                # As in the hosted app: textWas is the text the edit started from; another text now was saved elsewhere.
+                if 'textWas' in cmd and c['text']!=cmd['textWas'] and c['text']!=text:raise TextChanged(c['text'])
+                c.update(text=text,editedAt=stamp)
             if 'labels' in cmd:
                 labels=check_labels(cmd['labels'])
                 if 'labelsWere' in cmd:
@@ -421,10 +432,15 @@ def apply(directory,cmd):
             if 'status' in cmd:c['status']=cmd['status']
             c['updatedAt']=stamp;result=c
         elif action=='reply':
-            c=get(cmd.get('id'));reply={'id':str(uuid.uuid4()),'author':check_author(cmd.get('author') or RULES['pageAuthor']),'text':check_text(cmd.get('text')),'createdAt':now()}
-            c.setdefault('replies',[]).append(reply)
-            if cmd.get('status') in RULES['statuses']:c['status']=cmd['status']
-            c['updatedAt']=reply['createdAt'];result=c
+            c=get(cmd.get('id'));reply={'id':check_reply_id(cmd.get('replyId')) or str(uuid.uuid4()),'author':check_author(cmd.get('author') or RULES['pageAuthor']),'text':check_text(cmd.get('text')),'createdAt':now()}
+            # As in the hosted app: the page gives each reply an id, so the same reply sent again is saved once.
+            sent=next((r for r in c.get('replies') or [] if r.get('id')==reply['id']),None)
+            if sent and any(sent.get(k)!=reply[k] for k in ('text','author')):raise ValueError(MESSAGES['replyId'])
+            if not sent:
+                c.setdefault('replies',[]).append(reply)
+                if cmd.get('status') in RULES['statuses']:c['status']=cmd['status']
+                c['updatedAt']=reply['createdAt']
+            result=c
         elif action=='delete':
             c=get(cmd.get('id'));data['comments']=[x for x in items if x['id']!=c['id']];result=None
             data['deleted']=[*(x for x in data.get('deleted',[]) if x['id']!=c['id']),c][-LIMITS['deletedComments']:]

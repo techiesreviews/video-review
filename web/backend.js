@@ -61,7 +61,7 @@ async function api(route,body,signal){
     // No answer, or one the app did not write. A change may have been saved all the same.
     throw body?retryError(UNSURE_TEXT,{unsure:true,cause:error}):retryError(NOT_LOADED_TEXT,{cause:error});
   }
-  if(!r.ok)throw Error(result?.error||'Could not save.');
+  if(!r.ok)throw Object.assign(Error(result?.error||'Could not save.'),typeof result?.now==='string'?{now:result.now}:{});
   return result;
 }
 /** Sends a change. When its answer is lost, the same route is read again: landed(now) says whether the change is there
@@ -368,7 +368,7 @@ async function browserBackend(events){
       });
       if(again)return {ok:true,result};
       if(effect?.settle)await settleVersion(videoId,effect.previousKey);
-      if(action==='open-video'){await events.onOpenVideo?.(op.cmd);const v=current(videoId),fileOpen=fileIsOpen(v);result={opened:v.label,at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
+      if(action==='open-video'){const waiting=await events.onOpenVideo?.(op.cmd)==='waiting',v=current(videoId),fileOpen=fileIsOpen(v);result={opened:waiting?null:v.label,...(waiting?{waiting:v.label}:{}),at:op.cmd.atMs!=null?timecode(op.cmd.atMs):null,fileOpen,note:waiting?'Not shown yet: the reviewer is typing. They see your request and choose when to open it.':fileOpen?'Shown in the reviewer’s tab.':'The updated cut is ready; choose its file once to remember it for refresh.'};}
       events.onExternalChange?.('agent',op.cmd);return {ok:true,result};
     }catch(e){return {ok:false,error:e.message};}
   }
