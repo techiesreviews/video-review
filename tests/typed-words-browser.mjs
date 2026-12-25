@@ -309,6 +309,12 @@ for(const [name,box] of Object.entries(boxes))check(`every box: ${name}`,[local]
 });
 // A page that loads again shows the same words in the same box, in this tab only, until they are saved or cleared.
 const again=async(page,width)=>{await page.reload();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');if(width===390)await showPanel(page,width,'text');await page.locator('.transcript-word').first().waitFor();if(width===390)await showPanel(page,width,'comments');};
+/** A real duplicate: the browser copies the tab's storage to the page it opens. */
+async function duplicate(page){
+  const box=composer(page);await box.fill(T);await until('they are kept',async()=>(await keptWords(page))?.includes(T));
+  const opened=page.waitForEvent('popup');await page.evaluate(()=>{window.open(location.href);});const twin=await opened;await twin.locator('.transcript-word').first().waitFor({state:'attached'});
+  return {box,twin};
+}
 const keptWords=page=>page.evaluate(()=>sessionStorage.getItem('techies-review-drafts'));
 for(const [name,box] of Object.entries(boxes).filter(([name])=>!name.startsWith('note')))check(`after a reload: ${name}`,both,async({page,other:tab,saved},width)=>{
   const words=box.words??T,stored=async()=>box.stored(await saved()),keeps=async(on,when)=>assert.equal(await box.read(on,width),words,when);
@@ -328,6 +334,21 @@ for(const name of ['comment','reply','edit','labels','request','note'])check(`a 
   // The save lands, and the page is gone before it hears so.
   const lost=await hold({lose:true,reads:true});await box.save(page);await until('it is saved',async()=>await stored()===1);await again(page,width);lost.go();await lost.stop();
   assert.equal(await box.read(page,width),'','saved');assert.equal(await stored(),1);
+});
+check('a duplicate of the tab starts empty, and the tab itself keeps its words through a reload',both,async({page,saved},width)=>{
+  const {box,twin}=await duplicate(page);assert.equal(await composer(twin).inputValue(),'','the duplicate does not offer them');
+  await again(page,width);assert.equal(await box.inputValue(),T);await box.press('Enter');await until('it is saved',async()=>boxes.comment.stored(await saved())===1);
+  await twin.reload();await twin.locator('.transcript-word').first().waitFor({state:'attached'});assert.equal(await composer(twin).inputValue(),'');
+  // Each has its own words from then on.
+  await composer(twin).fill('Of the duplicate');await until('they are kept',async()=>(await keptWords(twin))?.includes('Of the duplicate'));await twin.reload();await twin.locator('.transcript-word').first().waitFor({state:'attached'});
+  assert.equal(await composer(twin).inputValue(),'Of the duplicate');await again(page,width);assert.equal(await box.inputValue(),'');
+});
+check('a closed tab that the browser opens again gets its words back',both,async({page,other:tab},width)=>{
+  await composer(page).fill(T);await until('they are kept',async()=>(await keptWords(page))?.includes(T));const kept=await keptWords(page),next=await tab();
+  await page.close();await next.evaluate(kept=>sessionStorage.setItem('techies-review-drafts',kept),kept);
+  // The page that is going away writes what it holds, so the kept words are put back before the next one reads them.
+  await next.addInitScript(kept=>sessionStorage.getItem('put-back')||(sessionStorage.setItem('techies-review-drafts',kept),sessionStorage.setItem('put-back','1')),kept);
+  await again(next,width);assert.equal(await composer(next).inputValue(),T);
 });
 check('words, labels and a time come back together, and cleared ones do not',both,async({page},width)=>{
   const box=composer(page),pressed=()=>page.locator('#draftLabels [aria-pressed=true]').allTextContents();

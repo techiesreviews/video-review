@@ -32,16 +32,17 @@ export const wants=page=>page.locator('#agentWants');
 export async function hosted(width,colorScheme){
   const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,isMobile:width===390,colorScheme}),errors=[];
   let ws,n=0;const answers=new Map();
+  // On the context, so a page that another page opens has them too.
+  await context.addInitScript(()=>{delete window.showOpenFilePicker;});
+  await context.route('**/*',route=>{const {hostname,pathname}=new URL(route.request().url());
+    if(hostname!=='review.example')return route.abort();
+    if(pathname==='/api/local')return route.fulfill({json:{local:false}});
+    return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});});
+  await context.routeWebSocket('**/api/tab/**',socket=>{ws=socket;socket.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='op-result')answers.get(msg.id)?.(msg);});socket.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));});
   const tab=async({deaf=false}={})=>{
     const page=await context.newPage();page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
     // A deaf tab has not heard yet what another tab saved.
     if(deaf)await page.addInitScript(()=>{window.BroadcastChannel=class{postMessage(){}close(){}};});
-    await page.addInitScript(()=>{delete window.showOpenFilePicker;});
-    await page.route('**/*',route=>{const {hostname,pathname}=new URL(route.request().url());
-      if(hostname!=='review.example')return route.abort();
-      if(pathname==='/api/local')return route.fulfill({json:{local:false}});
-      return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});});
-    await page.routeWebSocket('**/api/tab/**',socket=>{ws=socket;socket.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='op-result')answers.get(msg.id)?.(msg);});socket.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));});
     await page.goto('https://review.example');return page;
   };
   const page=await tab();
@@ -52,6 +53,9 @@ export async function hosted(width,colorScheme){
   return {page,errors,mode:'hosted',other:tab,
     saved:async()=>(await stored()).comments,cuts:async()=>(await stored()).transcripts.v.draftEdits??[],
     ask:cmd=>new Promise(done=>{const id='op'+n++;answers.set(id,done);ws.send(JSON.stringify({type:'op',op:{id,cmd:{action:'open-video',atMs:null,commentId:null,render:{},...cmd}}}));}),
+    /** A new render with the same length and words, which no page hears of. */
+    newRender:()=>page.evaluate(async()=>{const {applyRender}=await import('/versions.js');await new Promise(done=>{const open=indexedDB.open('video-review');open.onsuccess=()=>{const store=open.result.transaction('kv','readwrite').objectStore('kv'),read=store.get('state');
+      read.onsuccess=()=>{applyRender(read.result,'v',{},{newFile:true,stamp:new Date().toISOString()});store.put(read.result,'state').onsuccess=()=>{open.result.close();done();};};};});}),
     sendWords(transcript){return this.ask({action:'set-transcript',videoId:'v',transcript});},
     close:()=>context.close()};
 }
@@ -76,6 +80,8 @@ export async function local(width,colorScheme){
   return {page,errors,mode:'local',other:async options=>{const p=await tab(options);if(await p.locator('#videoTitle').textContent()!=='Review')throw Error('wrong video');return p;},
     saved:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments,
     cuts:async()=>JSON.parse(await readFile(join(data,'transcripts/v.json'),'utf8')).draftEdits??[],
+    newRender:async()=>{execFileSync(PYTHON,['-c',SET_TRANSCRIPT,data,JSON.stringify(transcripts.v)],{windowsHide:true});const other=Buffer.from(wav);other.writeInt16LE(1,44);await writeFile(media,other);
+      execFileSync(PYTHON,['-c',"import sys;from pathlib import Path;import review_store as s;s.update_render(Path(sys.argv[1]),'v',8000,[[0,240]])",data],{windowsHide:true});},
     sendWords:async transcript=>JSON.parse(execFileSync(PYTHON,['-c',SET_TRANSCRIPT,data,JSON.stringify(transcript)],{encoding:'utf8',windowsHide:true})),
     change:edit=>readFile(join(data,'comments.json'),'utf8').then(text=>{const all=JSON.parse(text);edit(all.comments);return put('comments.json',all);}),
     ask:async cmd=>{await put('view-request.json',{id:crypto.randomUUID(),atMs:null,commentId:null,...cmd,createdAt:new Date().toISOString()});await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));return {ok:true};},

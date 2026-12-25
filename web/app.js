@@ -403,7 +403,7 @@ function placeStrayNotes(){for(const stray of [...strayNotes]){
 // Loading the page again brings back what the boxes held (BOXES in drafts.js), for every video version. It is kept in this
 // tab only, a moment after each change and when the page goes away. The demo has a place of its own.
 const draftsKey=inDemo?'techies-review-demo-drafts':'techies-review-drafts';
-const draftStore=keptDrafts((()=>{try{return sessionStorage;}catch{return null;}})(),draftsKey); // Blocked storage: the words last as long as the page.
+const draftStore=keptDrafts((()=>{try{return sessionStorage;}catch{return null;}})(),draftsKey,navigator.locks); // Blocked storage: the words last as long as the page.
 let draftsBack=false,draftsTimer=null;
 function draftsNow(){
   const open=active&&composerHolds()?[[active.id,composer,inComposer()]]:[];
@@ -752,13 +752,14 @@ function startSuite(){
 async function init(){
   try{
     document.querySelectorAll('[data-demo]').forEach(el=>el.hidden=!inDemo);$('#openDemo').hidden=inDemo;
+    const keptWords=await draftStore.claim(); // First, so nothing shows or saves while it waits.
     backend=inDemo?demoBackend(settingsStore,{onOpenVideo:openFromAgent}):await openBackend({onExternalChange:()=>{loadNotes().catch(()=>{});},onViewStatus:ok=>{viewStale=!ok;renderSyncState();},onAgentStatus:renderAgent,onOpenVideo:openFromAgent,onMediaNotice:message=>toast(message)}); // Refresh handles known read failures and displays stale state; this event callback has no awaiting caller.
     document.body.dataset.mode=backend.mode;
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
     // Read before the first video shows, which saves itself as the open one.
     let saved=null;try{saved=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
     await backend.load();notes=backend.comments();lastSnapshot=JSON.stringify(notes);
-    try{bringDraftsBack(draftStore.read());}catch{} // Kept by another version of this page: what cannot be read is left out.
+    try{bringDraftsBack(keptWords);}catch{} // Kept by another version of this page: what cannot be read is left out.
     draftsBack=true;syncVideos(); // This shows a video, so what was typed is back by then.
     if(!videos.length)showEmpty();
     else selectVideo(videos.some(v=>v.id===saved)?saved:newestVideos(videos)[0].id);
