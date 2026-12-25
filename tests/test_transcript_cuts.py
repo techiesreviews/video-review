@@ -67,7 +67,7 @@ class TranscriptCutTests(unittest.TestCase):
     def test_the_first_words_of_a_render_leave_the_old_cuts_with_the_version_before_it_and_keep_newer_ones(self):
         data=self.review([['a',0,900,['W0']]]);self.new_render(data)
         now=store.get_transcript(data,'v');self.assertEqual(ids(now),['a'],'the same cut keeps its words and cuts')
-        store.save_transcript(data,'v',{**now,'draftEdits':[*now['draftEdits'],cut(['c',3000,3900,['W3']])],'draftEditsWas':now['draftEdits']},edits_only=True)
+        store.save_transcript(data,'v',{**now,'onVersion':2,'draftEdits':[*now['draftEdits'],cut(['c',3000,3900,['W3']])],'draftEditsWas':now['draftEdits']},edits_only=True)
         self.assertEqual((ids(self.send(data,'Its own')),ids(store.get_transcript(data,'v.v1'))),(['c'],['a']))
         self.assertEqual(ids(self.send(data,'Corrected')),['c'])
 
@@ -77,6 +77,10 @@ class TranscriptCutTests(unittest.TestCase):
         with self.assertRaises(ValueError) as refused:store.save_transcript(data,'v',undo,edits_only=True)
         self.assertEqual(str(refused.exception),store.MESSAGES['transcriptChanged']);self.assertEqual(store.get_transcript(data,'v'),before)
         self.assertEqual(ids(store.save_transcript(data,'v.v1',undo,edits_only=True)),[])
+        unsaid={key:value for key,value in undo.items() if key!='onVersion'}
+        with self.assertRaises(ValueError) as refused:store.save_transcript(data,'v',unsaid,edits_only=True)
+        self.assertEqual(str(refused.exception),store.MESSAGES['oldPage'],'a page from before versions were sent')
+        self.assertEqual(ids(store.save_transcript(data,'v.v1',{**unsaid,'draftEditsWas':[]},edits_only=True)),[],'on a first version it can still save')
         saved=store.save_transcript(data,'v',{**undo,'onVersion':2},edits_only=True);self.assertEqual(ids(saved),[]);self.assertNotIn('onVersion',saved)
 
     def test_the_first_words_of_a_render_that_still_shows_the_earlier_cuts(self):

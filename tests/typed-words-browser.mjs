@@ -343,6 +343,25 @@ check('a duplicate of the tab starts empty, and the tab itself keeps its words t
   await composer(twin).fill('Of the duplicate');await until('they are kept',async()=>(await keptWords(twin))?.includes('Of the duplicate'));await twin.reload();await twin.locator('.transcript-word').first().waitFor({state:'attached'});
   assert.equal(await composer(twin).inputValue(),'Of the duplicate');await again(page,width);assert.equal(await box.inputValue(),'');
 });
+check('a duplicate never takes words the tab itself goes on with and loads again',both,async({page},width)=>{
+  const box=composer(page);await box.fill('Older words');await until('they are kept',async()=>(await keptWords(page))?.includes('Older words'));
+  // The original is changed and loads again while the duplicate is still opening.
+  const opened=page.waitForEvent('popup');await page.evaluate(()=>{window.open(location.href);});const twin=await opened;
+  await box.fill('Newer words');await until('they are kept',async()=>(await keptWords(page))?.includes('Newer words'));await again(page,width);
+  assert.equal(await box.inputValue(),'Newer words');await twin.locator('.transcript-word').first().waitFor({state:'attached'});assert.equal(await composer(twin).inputValue(),'');
+});
+check('the comment box takes no words before the page can keep them',both,async({page},width)=>{
+  let go;const held=new Promise(done=>{go=done;});await page.route('**/app.js*',async route=>{await held;await route.fallback();});
+  await page.reload({waitUntil:'commit'});const box=composer(page);await box.waitFor({state:'attached'});
+  await box.evaluate(node=>node.focus());await page.keyboard.type('Too early');assert.equal(await box.inputValue(),'');
+  go();await page.locator('.transcript-word').first().waitFor({state:'attached'});await showComments(page,width);
+  await box.click();await page.keyboard.type('On time');assert.equal(await box.inputValue(),'On time');await until('they are kept',async()=>(await keptWords(page))?.includes('On time'));
+});
+check('words stay when the tab opens the same address again, or goes to another page and back',both,async({page},width)=>{
+  const box=composer(page),ready=()=>page.locator('.transcript-word').first().waitFor({state:'attached'});await box.fill(T);await until('they are kept',async()=>(await keptWords(page))?.includes(T));
+  const here=page.url();for(let i=0;i<3;i++){await page.goto(here);await ready();assert.equal(await box.inputValue(),T,'the same address again');}
+  await page.goto('about:blank');await page.goBack();await ready();assert.equal(await box.inputValue(),T,'and back');
+});
 check('a closed tab that the browser opens again gets its words back',both,async({page,other:tab},width)=>{
   await composer(page).fill(T);await until('they are kept',async()=>(await keptWords(page))?.includes(T));const kept=await keptWords(page),next=await tab();
   await page.close();await next.evaluate(kept=>sessionStorage.setItem('techies-review-drafts',kept),kept);

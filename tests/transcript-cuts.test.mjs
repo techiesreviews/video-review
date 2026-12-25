@@ -60,6 +60,8 @@ test('a save of cuts that was started on the version before does not land on a r
   applyRender(state,'v',{},{newFile:true});const before=structuredClone(state),undo={...old,draftEdits:[],draftEditsWas:old.draftEdits,onVersion:1};
   assert.throws(()=>storeTranscript(state,'v',undo,{editsOnly:true}),{message:RULES.messages.transcriptChanged});assert.deepEqual(state,before);
   assert.deepEqual(ids(storeTranscript(state,'v.v1',undo,{editsOnly:true})),[],'the older version itself can still change');
+  const {onVersion,...unsaid}=undo;assert.throws(()=>storeTranscript(state,'v',unsaid,{editsOnly:true}),{message:RULES.messages.oldPage},'a page from before versions were sent');
+  assert.deepEqual(ids(storeTranscript(state,'v.v1',{...unsaid,draftEditsWas:[]},{editsOnly:true})),[],'on a first version it can still save');
   const saved=storeTranscript(state,'v',{...undo,onVersion:2},{editsOnly:true});assert.deepEqual(ids(saved),[]);assert.equal('onVersion' in saved,false);
 });
 test('after such words, a render of the same length gets the cut made since, and the earlier one stays with its version',()=>{
@@ -83,7 +85,7 @@ test('the first words of a render that kept the length leave the old cuts with t
   const state=review([['a',0,900,['W0']]]);state.videos[0].fingerprint='known';
   applyRender(state,'v',{},{newFile:true});assert.deepEqual(ids(state.transcripts.v),['a'],'the same cut keeps its words and cuts');
   const now=state.transcripts.v;
-  storeTranscript(state,'v',{...now,draftEdits:[...now.draftEdits,cut(['c',3000,3900,['W3']])],draftEditsWas:now.draftEdits},{editsOnly:true});
+  storeTranscript(state,'v',{...now,onVersion:2,draftEdits:[...now.draftEdits,cut(['c',3000,3900,['W3']])],draftEditsWas:now.draftEdits},{editsOnly:true});
   storeTranscript(state,'v',sent({text:'Its own'}));
   assert.deepEqual([ids(state.transcripts.v),ids(state.transcripts['v.v1'])],[['c'],['a']]);
   storeTranscript(state,'v',sent({text:'Corrected'}));assert.deepEqual(ids(state.transcripts.v),['c']);

@@ -1,6 +1,6 @@
 import {DEMO} from './demo-data.js';
 import {RULES,applyChange,checkVideo} from './review-core.js';
-import {newestVideos} from './versions.js';
+import {newestVideos,versionNumber} from './versions.js';
 import {searchLibrary,storeTranscript} from './transcript-core.js';
 
 // The address decides: with ?demo the page never opens the real library or the link to agents (docs/adr/0010-the-demo.md).
@@ -50,7 +50,7 @@ export function demoBackend(storage,{onOpenVideo}={}){
       applyChange(state,{...cmd,author:RULES.pageAuthor});save();return state.comments;
     },
     wordsVersion(v){const saved=state.transcripts[v.id];return saved?.words?JSON.stringify(saved):null;},
-    async transcript(v){return state.transcripts[v.id]??null;},
+    async transcript(v){const saved=state.transcripts[v.id];return saved?{...saved,onVersion:versionNumber(state.videos,v)}:null;},
     async saveTranscript(v,data,options){const transcript=storeTranscript(state,v.id,data,options);save();return transcript;},
     async searchVideos(query){return searchLibrary(newestVideos(state.videos),state.transcripts,query);},
     async media(v){return {url:v.versionOf?DEMO.olderVideo.url:DEMO.video.url};},

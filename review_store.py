@@ -281,7 +281,10 @@ def save_transcript(directory,video_id,data,edits_only=False):
                 raise ValueError('A word-timed transcript is required')
             saved=read(path,None)
             # update_render makes a new version under this same lock.
-            if not same_words(saved,data) or data.get('onVersion') not in (None,version_number(videos(directory),video)):raise ValueError(MESSAGES['transcriptChanged'])
+            version=version_number(videos(directory),video)
+            if not same_words(saved,data) or data.get('onVersion') not in (None,version):raise ValueError(MESSAGES['transcriptChanged'])
+            # A page from before that field cannot say which version its cuts are for.
+            if data.get('onVersion') is None and version>1:raise ValueError(MESSAGES['oldPage'])
             result={**saved,'draftEdits':_on_newest_cuts(data,_clean_transcript(video,data)['draftEdits'],_cut_list(saved.get('draftEdits')),video)}
             write(path,result)
             # An edits-only save changes no render, as storeTranscript in web/transcript-core.js returns before applyRender.
