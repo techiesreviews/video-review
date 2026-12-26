@@ -22,7 +22,10 @@ async function setup(t){
   const call=async(name,args,agent='one')=>{const {response}=await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/call',params:{name,arguments:args}},agent,ORIGIN);
     const {content,isError}=response.result;return {isError:!!isError,said:content[0].text,extra:content.slice(1).map(c=>c.text).join('\n'),get json(){return JSON.parse(content[0].text);}};};
   /** A change the tab does not answer in time. */
-  const slow=async(name,args,agent)=>{const answer=call(name,args,agent);await settle();t.mock.timers.tick(10_000);return answer;};
+  const slow=async(name,args,agent)=>{const before=ops.length,answer=call(name,args,agent);
+    // On a busy computer the hash takes longer than one settle; a tick before the change is sent would leave its timer waiting forever.
+    for(let i=0;i<200&&ops.length===before;i++)await settle();
+    assert.equal(ops.length,before+1,'the change reached the tab');t.mock.timers.tick(10_000);return answer;};
   tools=async()=>(await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/list'},'one',ORIGIN)).response.result.tools;
   return {stored,ops,says,call,slow,finish:(op,answer)=>says({type:'op-result',id:op.id,...answer})};
 }
