@@ -205,6 +205,8 @@ test('both agent connections tell the agent about change requests and preview re
   const init=await session.mcp({jsonrpc:'2.0',id:1,method:'initialize',params:{}},'s','https://example.test');
   assert.match(init.response.result.instructions,/agentRequest/);assert.match(init.response.result.instructions,/draftEdits/);
   const tools=(await session.mcp({jsonrpc:'2.0',id:2,method:'tools/list'},'s','https://example.test')).response.result.tools;
+  assert.match(init.response.result.instructions,/call wait_for_comments again and again.*Never use a timer/);
+  assert.match(tools.find(t=>t.name==='wait_for_comments').description,/An empty list does not end the watch/);
   assert.match(tools.find(t=>t.name==='get_transcript').description,/draftEdits/);
   assert.match(tools.find(t=>t.name==='list_comments').description,/agentRequest/);
 });
