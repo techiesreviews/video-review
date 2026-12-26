@@ -6,9 +6,9 @@
 
 Cloudflare Workers Builds updates the preview on each push to `dev`. Its trigger, "Video Review preview", sits on the Worker `video-review-preview` and uses these settings:
 
-- Branch: `dev` only. Other branches and pull requests never publish.
+- Branch: `dev` only. This is the only trigger on `video-review-preview`, and the live Worker `video-review` has none. Keep builds for other branches off: their default command could upload untested code to the live Worker.
 - Build command: `bash scripts/agents/run-tests.sh`. If a test fails, nothing is published.
-- Deploy command: `bash scripts/publish-preview.sh`. It stops without publishing when `dev` has a newer commit. Otherwise it runs Wrangler with `--env preview`, fetches the page and checks the full commit, visible label and search header.
+- Deploy command: `bash scripts/publish-preview.sh`. It stops without publishing when `dev` has a newer commit. That build still shows green, so read its log. Otherwise it runs Wrangler with `--env preview`, fetches the page and checks the full commit, visible label and search header.
 - Variables: `NODE_VERSION=24` and `SKIP_DEPENDENCY_INSTALL=true`, because the tests need no npm packages.
 
 Cloudflare keeps the deploy key, so GitHub needs no Cloudflare secrets. The key is shared with the Astro and lexvd.nl builds: if it is removed, all of them stop publishing.
