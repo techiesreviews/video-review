@@ -123,7 +123,6 @@ def describe(video,c):
         'createdAt':c.get('createdAt')}
 
 def check_text(text):
-    if text is None:text=''
     if not isinstance(text,str):raise ValueError(MESSAGES['text'])
     text=text.strip(RULES['trimCharacters'])
     if not text or len(text)>LIMITS['textLength']:raise ValueError(MESSAGES['text'])
@@ -382,40 +381,40 @@ def _clean_transcript(video,data):
         start,end=word.get('startMs'),word.get('endMs');text=word.get('text');wid=word.get('id')
         if not isinstance(text,str) or not text.strip() or len(text)>500 or not isinstance(wid,str) or not wid or len(wid)>120 or wid in ids:
             raise ValueError('Invalid transcript word or id')
-        if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) for t in [start,end]) or not 0<=start<=end<=video['durationMs']+50 or start<previous:
+        if any(not finite_number(t) for t in [start,end]) or not 0<=start<=end<=video['durationMs']+50 or start<previous:
             raise ValueError('Transcript timings do not match this video')
         previous=start;ids.add(wid)
         clean={'id':wid,'text':text.strip(),'startMs':round(start),'endMs':round(end)}
         for key in ['sourceStartMs','sourceEndMs']:
             if key in word:
-                if not isinstance(word[key],(int,float)) or isinstance(word[key],bool) or not math.isfinite(word[key]) or word[key]<0:raise ValueError('Invalid source timing')
+                if not finite_number(word[key]) or word[key]<0:raise ValueError('Invalid source timing')
                 clean[key]=word[key]
         if 'clipId' in word:clean['clipId']=str(word['clipId'])[:120]
         words.append(clean)
     cuts=[]
     for cut in data.get('cuts',[]):
         at=cut.get('atMs')
-        if isinstance(at,bool) or not isinstance(at,(int,float)) or not math.isfinite(at) or not 0<=at<=video['durationMs']:raise ValueError('Invalid transcript cut')
+        if not finite_number(at) or not 0<=at<=video['durationMs']:raise ValueError('Invalid transcript cut')
         cuts.append({'id':str(cut.get('id','join'))[:100],'atMs':round(at),'risk':bool(cut.get('risk'))})
     result={'schemaVersion':1,'revision':str(data.get('revision','imported'))[:120],
             'label':str(data.get('label','Word-timed transcript'))[:120],'words':words,'cuts':cuts}
     if data.get('original') is not None:
         o=data['original']
-        if not isinstance(o,dict) or isinstance(o.get('durationMs'),bool) or not isinstance(o.get('durationMs'),(int,float)) or not math.isfinite(o['durationMs']) or not 0<o['durationMs']<=LIMITS['sourceDurationMs'] or not isinstance(o.get('words'),list) or not 0<len(o['words'])<=50000:raise ValueError('Invalid original transcript')
+        if not isinstance(o,dict) or not finite_number(o.get('durationMs')) or not 0<o['durationMs']<=LIMITS['sourceDurationMs'] or not isinstance(o.get('words'),list) or not 0<len(o['words'])<=50000:raise ValueError('Invalid original transcript')
         raw=[];raw_ids=set();previous=-1
         for w in o['words']:
             if not isinstance(w,dict):raise ValueError('Invalid original word')
             a,b=w.get('startMs'),w.get('endMs');wid,text=w.get('id'),w.get('text')
             if not isinstance(wid,str) or not wid or len(wid)>120 or wid in raw_ids or not isinstance(text,str) or not text.strip() or len(text)>500:raise ValueError('Invalid original word')
-            if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) for t in [a,b]) or not 0<=a<=b<=o['durationMs']+50 or a<previous:raise ValueError('Invalid original word timing')
+            if any(not finite_number(t) for t in [a,b]) or not 0<=a<=b<=o['durationMs']+50 or a<previous:raise ValueError('Invalid original word timing')
             raw.append({'id':wid,'text':text.strip(),'startMs':round(a),'endMs':round(b)});raw_ids.add(wid);previous=a
         if any(w['id'] not in raw_ids for w in words):raise ValueError('Original and review word IDs do not match')
         result['original']={'durationMs':round(o['durationMs']),'label':str(o.get('label','Original recording'))[:120],'sourceId':str(o.get('sourceId',''))[:120],'words':raw}
     result['draftEdits']=_cut_list(data.get('draftEdits'),video['durationMs'])
     if data.get('keepRanges') is not None:
         ranges=data['keepRanges'];fps=data.get('fps')
-        if isinstance(fps,bool) or not isinstance(fps,(int,float)) or not math.isfinite(fps) or fps<=0 or abs(fps-video['fps'])>.001:raise ValueError('The transcript frame rate does not match this video')
-        if not isinstance(ranges,list) or not ranges or not all(isinstance(r,list) and len(r)==2 and all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) for x in r) and 0<=r[0]<r[1] for r in ranges):raise ValueError('Invalid transcript source mapping')
+        if not finite_number(fps) or fps<=0 or abs(fps-video['fps'])>.001:raise ValueError('The transcript frame rate does not match this video')
+        if not isinstance(ranges,list) or not ranges or not all(isinstance(r,list) and len(r)==2 and all(finite_number(x) for x in r) and 0<=r[0]<r[1] for r in ranges):raise ValueError('Invalid transcript source mapping')
         if abs(sum(b-a for a,b in ranges)/fps*1000-video['durationMs'])>1000/fps:raise ValueError('The source mapping belongs to a different cut')
         result['keepRanges']=ranges;result['fps']=fps
     return result
@@ -433,7 +432,7 @@ def _cut_list(edits,duration=math.inf):
             if not isinstance(edit,dict):raise ValueError('Invalid preview cut')
             eid=edit.get('id');start=edit.get('startMs');end=edit.get('endMs');word_ids=edit.get('wordIds')
             if not isinstance(eid,str) or not eid or len(eid)>120 or eid in edit_ids:raise ValueError('Invalid preview cut id')
-            if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) for t in [start,end]) or not 0<=start<end<=duration or round(end)<=round(start):raise ValueError('Preview cut lies outside video')
+            if any(not finite_number(t) for t in [start,end]) or not 0<=start<end<=duration or round(end)<=round(start):raise ValueError('Preview cut lies outside video')
             if not isinstance(word_ids,list) or any(not isinstance(w,str) or len(w)>120 for w in word_ids):raise ValueError('Invalid removed word IDs')
             edit_ids.add(eid)
             item={'id':eid,'startMs':round(start),'endMs':round(end),'wordIds':word_ids,
@@ -715,14 +714,9 @@ def review_ms_at(frame,ranges,fps,duration):
         cursor+=b-a
     return min(duration,round_half_up(best[1]*1000/fps))
 
-def rebase_comments(directory,video,ranges,duration):
-    """Move a video's comments to their places in a new cut, by their frames in the original recording."""
-    with locked(directory/'comments.json'):
-        data=read(directory/'comments.json',{'comments':[]})
-        _rebase([*data['comments'],*data.get('deleted',[])],video,ranges,duration);write(directory/'comments.json',data)
-
 def _rebase(saved,video,ranges,duration):
-    """rebase_comments on comments already read by a caller that holds their lock (locks do not nest)."""
+    """Move a video's comments to their places in a new cut, by their frames in the original recording. The caller
+    holds the comments' lock (locks do not nest)."""
     def mapped(frame):return review_ms_at(frame,ranges,video['fps'],duration)
     for c in saved:
         if c['videoId']!=video['id']:continue
