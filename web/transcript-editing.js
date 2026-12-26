@@ -74,8 +74,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
   const flights=new Set();
   // Notes typed with a Delete, by comment id: Undo hands them back to the box.
   const cutNotes=new Map();
-  // The loudness of each video by id ({env, promise, waited, from, standsFor}, see setLoudness). The cuts a Delete took
-  // into its own cut are saved on that cut (takenIn), so its Undo brings them back as they were, also after a reload.
+  // The loudness of each video by id ({env, promise, waited, from, standsFor}, see setLoudness).
   const loudness=new Map();
 
   // Notes still to close (waiting): the note of a Delete that may not have been saved, or a close that got no answer.
