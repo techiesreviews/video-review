@@ -37,7 +37,7 @@ Open **https://video.techies.tools** in Chrome or Edge. No account, nothing to i
 
 - **Add video** (or drop a file on the page). It plays locally and is never uploaded. The app reuses a remembered file handle, or a private browser copy when available, after refresh. Browser permissions and storage limits can still require you to choose the file again.
 - Comments are stored in this browser. **⋯ → Download backup** saves them; **Import backup** restores them in another browser.
-- **Connect agent** copies a prompt for Claude Code or Codex with a private connection token. Paste it into the agent. The button shows the agent once it connects. Keep the tab open while the agent works: its changes go through your tab, like the [Native Site Editor](https://github.com/techiesreviews/native-site-editor)'s agents.
+- **Connect agent** copies a prompt for Claude Code or Codex with a private connection token. Paste it into the agent. The token stops working after 7 days without use; every use starts the 7 days again. Choose **Connect agent** again for a new one. The button shows the agent once it connects. Keep the tab open while the agent works: its changes go through your tab, like the [Native Site Editor](https://github.com/techiesreviews/native-site-editor)'s agents.
 - **Disconnect agents** revokes every token and deletes what was shared with them. It also blocks the machine connection (below) until you choose **Connect agent** again.
 
 What leaves your computer: only while an agent is connected, your tab shares comments (including selected transcript quotes and edit requests) and video details (titles, file names, sizes, frame rates) with this session's Cloudflare Durable Object so the agent can read them. A connected agent can request an attached transcript through `get_transcript`; full transcripts are not part of the automatic context updates. The agent's replies pass through the session. Video files never leave your computer. The agent works on its own local copy of the video (the same file name), so it should run on the computer that has the files.
@@ -84,7 +84,7 @@ Content-Type: application/json
 | 400 | `{"status":"bad-request"}` | The body has no 64-hex-digit `session`. |
 | 404 | `{"status":"unknown-session"}` | No browser has opened this session. |
 
-Renew when `/mcp` answers 401. The token is only in the 200 answer; the Worker keeps a SHA-256 of it, never the token or the admin key, and logs neither.
+Renew when `/mcp` answers 401. A machine token also expires after 7 days without use; that does not block it, so a renew works at once. The token is only in the 200 answer; the Worker keeps a SHA-256 of it, never the token or the admin key, and logs neither.
 
 ## Offline: on this computer
 

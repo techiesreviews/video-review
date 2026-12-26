@@ -203,7 +203,7 @@ test('the hosted worker lists a video as its newest version, with the older ones
 });
 
 test('both agent connections tell the agent about change requests and preview removals',async()=>{
-  const state=reviewed(),session=hostedSession(state);session.ctx.storage.put('tokens',[{hash:await sha('s'),usedAt:1,lastSeen:Date.now()}]);
+  const state=reviewed(),session=hostedSession(state);session.ctx.storage.put('tokens',[{hash:await sha('s'),createdAt:Date.parse('2027-01-01'),usedAt:1,lastSeen:Date.now()}]);
   const init=await session.mcp({jsonrpc:'2.0',id:1,method:'initialize',params:{}},'s','https://example.test');
   assert.match(init.response.result.instructions,/agentRequest/);assert.match(init.response.result.instructions,/draftEdits/);
   const tools=(await session.mcp({jsonrpc:'2.0',id:2,method:'tools/list'},'s','https://example.test')).response.result.tools;
@@ -225,7 +225,7 @@ test('the hash a video is registered with goes through the reviewer\'s tab and c
     });
   }};
   const session=new ReviewSession({storage:{get:async key=>stored.get(key),put:async(key,value)=>{stored.set(key,value);}},getWebSockets:()=>[tab]},{});
-  stored.set('tokens',[{hash:await sha('s'),usedAt:1,lastSeen:Date.now()}]);
+  stored.set('tokens',[{hash:await sha('s'),createdAt:Date.parse('2027-01-01'),usedAt:1,lastSeen:Date.now()}]);
   stored.set('context',{videos:state.videos,comments:[],view:null,at:0});
   const entry={id:'talk-v1',title:'talk',label:'talk · v1',fileName:'talk-v1.mp4',fps:30,durationMs:2000};
   const done=await session.callTool('register_video',{...entry,sha256:hash},'https://example.test');

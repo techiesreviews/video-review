@@ -14,7 +14,7 @@ let tools;
 async function setup(t){
   t.mock.timers.enable({apis:['setTimeout','Date'],now:1_800_000_000_000});
   const video={id:'v',title:'V',label:'V',fps:30,durationMs:1000};
-  const stored=new Map([['tokens',await Promise.all(['one','two'].map(async s=>({hash:await sha(s),usedAt:1,lastSeen:Date.now()})))],['context',{videos:[video,{...video,id:'w'}],comments:[],view:null,at:0}]]);
+  const stored=new Map([['tokens',await Promise.all(['one','two'].map(async s=>({hash:await sha(s),createdAt:Date.now(),usedAt:1,lastSeen:Date.now()})))],['context',{videos:[video,{...video,id:'w'}],comments:[],view:null,at:0}]]);
   const ops=[],tab={deserializeAttachment:()=>({authed:true}),send(text){const msg=JSON.parse(text);if(msg.type==='op')ops.push(msg.op);}};
   const storage={get:async key=>structuredClone(stored.get(key)),put:async(key,value)=>{stored.set(key,structuredClone(value));},delete:async keys=>{for(const key of [].concat(keys))stored.delete(key);}};
   const session=new ReviewSession({storage,getWebSockets:()=>[tab]},{});let n=0;
@@ -22,7 +22,10 @@ async function setup(t){
   const call=async(name,args,agent='one')=>{const {response}=await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/call',params:{name,arguments:args}},agent,ORIGIN);
     const {content,isError}=response.result;return {isError:!!isError,said:content[0].text,extra:content.slice(1).map(c=>c.text).join('\n'),get json(){return JSON.parse(content[0].text);}};};
   /** A change the tab does not answer in time. */
-  const slow=async(name,args,agent)=>{const answer=call(name,args,agent);await settle();t.mock.timers.tick(10_000);return answer;};
+  const slow=async(name,args,agent)=>{const before=ops.length,answer=call(name,args,agent);
+    // On a busy computer the hash takes longer than one settle; a tick before the change is sent would leave its timer waiting forever.
+    for(let i=0;i<200&&ops.length===before;i++)await settle();
+    assert.equal(ops.length,before+1,'the change reached the tab');t.mock.timers.tick(10_000);return answer;};
   tools=async()=>(await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/list'},'one',ORIGIN)).response.result.tools;
   return {stored,ops,says,call,slow,finish:(op,answer)=>says({type:'op-result',id:op.id,...answer})};
 }

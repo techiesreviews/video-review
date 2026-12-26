@@ -286,13 +286,16 @@ States of a key: **none**; **made, not used**; **in use**; **machine connection 
 A change whose agent heard pending is kept for an hour from when it was sent (`changes`, with the last state it heard in `told`), and only the
 last 50 changes of a session are kept.
 
-Must always hold: Disconnect ends every key at once and blocks the machine connection. An agent hears the end of a
+Must always hold: Disconnect ends every key at once and blocks the machine connection. An expired key never works again,
+and when no agent is connected any more, what was shared with agents is deleted. An agent hears the end of a
 change that was pending, as long as it is kept: from `get_change`, or once with its next answer.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
 | any | a key is made | made, not used | earlier unused keys are dropped |
 | made, not used | the agent calls | in use | — |
+| made, not used; in use | 7 days without use | none | every use starts the 7 days again; an expired machine key can be renewed at once |
+| any | the key was made before 2026-12-26 16:00 UTC | none | Connect agent keys only, not the machine connection |
 | any | Disconnect | none, machine connection blocked | — |
 | none | a change from the agent | queued | a tab must be open and the queue not full |
 | queued | the tab answers | answered | — |
