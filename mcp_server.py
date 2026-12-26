@@ -108,7 +108,6 @@ def handle(msg):
             result=call(params.get('name'),params.get('arguments') or {})
             return {'content':[{'type':'text','text':json.dumps(result,indent=2,ensure_ascii=False)}]}
         except KeyError as e:return {'content':[{'type':'text','text':f'Missing argument: {e}'}],'isError':True}
-        except LookupError:raise
         except (ValueError,TypeError) as e:return {'content':[{'type':'text','text':str(e)}],'isError':True}
     raise LookupError(f'Method not found: {method}')
 

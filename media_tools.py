@@ -23,7 +23,6 @@ import sys
 import tempfile
 import threading
 
-TOOLS = ('ffmpeg', 'ffprobe')
 OWN_BIN = Path(__file__).resolve().parent / 'bin'
 # Where installs put the tools outside the PATH, on a Mac or Linux. A program started from a desktop shortcut
 # may not have the shell's PATH.
@@ -142,25 +141,27 @@ def forget():
     _found.clear()
 
 
-def run(tool, arguments, timeout, text=False):
-    """Run ffmpeg or ffprobe with the arguments and capture what it prints. text=True reads the output as UTF-8
-    (an odd byte becomes a replacement mark, never an error). Raises ToolMissing or ToolTimedOut."""
+def _not_started(tool, command, error):
+    """The ToolMissing for a tool that did not start; it is looked for again next time."""
+    forget()
+    if isinstance(error, FileNotFoundError):
+        return ToolMissing(tool)
+    # There, but it cannot start (a damaged download, a file Windows will not run, or no handles left).
+    # Windows leaves its own placeholder in the text: "%1 is not a valid Win32 application."
+    reason = str(error.strerror or error).replace('%1', os.path.basename(command[0])).rstrip('.')
+    return ToolMissing(tool, found=command[0], reason=reason)
+
+
+def run(tool, arguments, timeout):
+    """Run ffmpeg or ffprobe with the arguments and capture what it prints. Raises ToolMissing or ToolTimedOut."""
     command = [find(tool), *arguments]
-    options = {'encoding': 'utf-8', 'errors': 'replace'} if text else {}
     try:
         return subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout,
-                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), **options)
-    except FileNotFoundError:
-        forget()
-        raise ToolMissing(tool) from None
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired:
         raise ToolTimedOut(tool, timeout) from None
     except OSError as error:
-        # There, but it cannot start (a damaged download, a file Windows will not run, or no handles left).
-        forget()
-        # Windows leaves its own placeholder in the text: "%1 is not a valid Win32 application."
-        reason = str(error.strerror or error).replace('%1', os.path.basename(command[0])).rstrip('.')
-        raise ToolMissing(tool, found=command[0], reason=reason) from None
+        raise _not_started(tool, command, error) from None
 
 
 def stream(tool, arguments, timeout, on_chunk, size=1 << 16):
@@ -171,13 +172,8 @@ def stream(tool, arguments, timeout, on_chunk, size=1 << 16):
         try:
             process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL,
                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        except FileNotFoundError:
-            forget()
-            raise ToolMissing(tool) from None
         except OSError as error:
-            forget()
-            reason = str(error.strerror or error).replace('%1', os.path.basename(command[0])).rstrip('.')
-            raise ToolMissing(tool, found=command[0], reason=reason) from None
+            raise _not_started(tool, command, error) from None
         timed_out = threading.Event()
 
         def stop():

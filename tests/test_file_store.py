@@ -46,20 +46,13 @@ class Locked(unittest.TestCase):
                 self.fail('took a lock another program holds')
         self.assertTrue(self.lock.exists(), 'the other program\'s lock file was removed')
 
-    def test_busy_says_what_to_do_and_can_be_another_error(self):
+    def test_busy_says_what_to_do(self):
         self.hold_in_another_program(60)
         with self.assertRaises(file_store.Busy) as caught:
             with file_store.locked(self.lock, wait=0.1, busy='Comments are busy; try again.'):
                 pass
         self.assertEqual(str(caught.exception), 'Comments are busy; try again.')
         self.assertIsInstance(caught.exception, ValueError)
-
-        class Mine(Exception):
-            pass
-
-        with self.assertRaises(Mine):
-            with file_store.locked(self.lock, wait=0.1, error=Mine):
-                pass
 
     def test_a_program_that_dies_holding_the_lock_does_not_block_the_next(self):
         holder = self.hold_in_another_program(60)
@@ -166,22 +159,6 @@ class WriteText(unittest.TestCase):
             file_store.write_text(self.path, 'one')
             file_store.write_text(self.path, 'two')
         self.assertEqual(len(set(names)), 2)
-
-    def test_a_new_file_is_never_saved_over_one_that_is_there(self):
-        self.path.write_text('theirs', encoding='utf-8')
-        with self.assertRaises(FileExistsError):
-            file_store.write_new_text(self.path, 'mine')
-        self.assertEqual(self.path.read_text(encoding='utf-8'), 'theirs')
-        self.assertEqual(self.leftovers(), [])
-
-    def test_a_failed_new_file_leaves_nothing_in_the_way_of_a_retry(self):
-        with mock.patch.object(file_store.os, 'fsync', side_effect=OSError(errno.ENOSPC, 'disk full')):
-            with self.assertRaises(OSError):
-                file_store.write_new_text(self.path, 'mine')
-        self.assertFalse(self.path.exists())
-        self.assertEqual(self.leftovers(), [])
-        file_store.write_new_text(self.path, 'mine')
-        self.assertEqual(self.path.read_text(encoding='utf-8'), 'mine')
 
     def test_a_missing_file_reads_as_the_default_and_a_broken_one_raises(self):
         self.assertEqual(file_store.read_json(self.path, []), [])

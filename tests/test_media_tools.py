@@ -229,11 +229,6 @@ class Running(unittest.TestCase):
         self.assertTrue(run.call_args.kwargs['capture_output'])
         self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)
 
-    def test_text_output_is_read_as_utf8_without_failing_on_odd_bytes(self):
-        with mock.patch.object(media_tools.subprocess, 'run') as run:
-            media_tools.run('ffmpeg', [], timeout=1, text=True)
-        self.assertEqual((run.call_args.kwargs['encoding'], run.call_args.kwargs['errors']), ('utf-8', 'replace'))
-
     def test_a_tool_that_vanishes_before_it_starts_is_missing(self):
         with mock.patch.object(media_tools.subprocess, 'run', side_effect=FileNotFoundError), \
                 self.assertRaises(media_tools.ToolMissing) as caught:
