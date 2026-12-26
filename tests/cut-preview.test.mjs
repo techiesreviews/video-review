@@ -188,6 +188,8 @@ test('the hosted worker returns the change request in list_comments, get_comment
   assert.deepEqual(one.comment.agentRequest.wordIds,['W5','W6','W7']);
   const waited=await session.callTool('wait_for_comments',{waitSeconds:0,all:true},'https://example.test');
   assert.equal(waited.comments[0].agentRequest.startFrame,750);
+  const empty=await session.callTool('wait_for_comments',{waitSeconds:0},'https://example.test');
+  assert.deepEqual(empty.comments,[]);assert.match(empty.hint,/again now, in the same turn/);
 });
 
 test('the hosted worker lists a video as its newest version, with the older ones in it',async()=>{
@@ -205,6 +207,8 @@ test('both agent connections tell the agent about change requests and preview re
   const init=await session.mcp({jsonrpc:'2.0',id:1,method:'initialize',params:{}},'s','https://example.test');
   assert.match(init.response.result.instructions,/agentRequest/);assert.match(init.response.result.instructions,/draftEdits/);
   const tools=(await session.mcp({jsonrpc:'2.0',id:2,method:'tools/list'},'s','https://example.test')).response.result.tools;
+  assert.match(init.response.result.instructions,/call wait_for_comments again and again.*Never use a timer.*36 empty replies in a row/);
+  assert.match(tools.find(t=>t.name==='wait_for_comments').description,/An empty list does not end the watch/);
   assert.match(tools.find(t=>t.name==='get_transcript').description,/draftEdits/);
   assert.match(tools.find(t=>t.name==='list_comments').description,/agentRequest/);
 });
