@@ -17,12 +17,16 @@ export function previewPage(html, sha) {
   return html.replace(slot, slot + label(sha));
 }
 
+// Cloudflare names the pushed commit. A build started by hand for a branch has no full commit ID to compare.
+export function wrongCheckout(sha, pushed = '') {
+  return /^[0-9a-f]{40}$/.test(pushed) && pushed !== sha;
+}
+
 // Wrangler runs this only for --env preview. Keep local files out of the upload.
 function build() {
   const git = (...args) => execFileSync('git', args, {encoding:'utf8'});
   const sha = git('rev-parse', 'HEAD').trim();
-  const pushed = process.env.WORKERS_CI_COMMIT_SHA;
-  if (pushed && sha !== pushed) throw Error('Wrong checkout');
+  if (wrongCheckout(sha, process.env.WORKERS_CI_COMMIT_SHA)) throw Error('Wrong checkout');
   git('diff', '--exit-code', '--quiet', 'HEAD', '--', 'web', 'cloud', 'wrangler.jsonc', 'scripts/preview.mjs');
   rmSync(assets, {recursive:true, force:true});
   for (const file of git('ls-files', '-z', 'web/').split('\0').filter(Boolean)) {

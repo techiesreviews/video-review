@@ -43,6 +43,12 @@ test('check rejects stale versions (even the same short ID), indexing and failed
   await assert.rejects(verify(new Response(page, {headers, status:503}), sha));
 });
 
+test('a build refuses another commit than the pushed one, and still runs when started by hand', async () => {
+  const {wrongCheckout} = await import('../scripts/preview.mjs');
+  assert.equal(wrongCheckout(sha, 'b'.repeat(40)), true);
+  for (const pushed of [sha, undefined, '', 'dev', 'HEAD']) assert.equal(wrongCheckout(sha, pushed), false);
+});
+
 test('GitHub only tests and holds no Cloudflare secrets', () => {
   assert.doesNotMatch(read('.github/workflows/checks.yml'), /wrangler|\$\{\{\s*secrets/);
 });
