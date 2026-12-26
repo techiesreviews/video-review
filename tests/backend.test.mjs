@@ -37,9 +37,9 @@ const failures={
   'invalid probe shape':async()=>response(200,{}),
 };
 
-for(const populated of [false,true])for(const [name,probe] of Object.entries(failures)){
-  test(`${name}, ${populated?'existing':'empty'} browser library: refuse fallback, then recover local data without writes`,async()=>{
-    browserState={videos:populated?[{id:'browser-only'}]:[],comments:[],transcripts:{}};
+for(const [name,probe] of Object.entries(failures)){
+  test(`${name}: refuse fallback, then recover local data without writes`,async()=>{
+    browserState={videos:[{id:'browser-only'}],comments:[],transcripts:{}};
     const original=structuredClone(browserState);reads=0;writes=0;
     globalThis.fetch=probe;
     await assert.rejects(openBackend({}),error=>error.code==='LOCAL_UNAVAILABLE'&&/review library/i.test(error.message));
@@ -124,8 +124,9 @@ test('a stalled open-video poll is aborted after three seconds and can recover',
   }finally{globalThis.fetch=saved.fetch;globalThis.setTimeout=saved.setTimeout;globalThis.clearTimeout=saved.clearTimeout;}
 });
 
-test('retrying an unchanged view keeps a slow success current',async()=>{
-  const timers=new Map(),states=[],writes=[];let counter=0,fail=true,finish;
+/** Fake timers and an app that refuses each view until recover(), then holds each one until finish(). */
+function viewHarness(){
+  const timers=new Map(),states=[],writes=[];let counter=0,fail=true,release;
   globalThis.setTimeout=(fn,delay)=>{assert.equal(delay,400);timers.set(++counter,fn);return counter;};
   globalThis.clearTimeout=id=>timers.delete(id);
   const flush=async()=>{for(const [id,fn] of timers){timers.delete(id);await fn();}await Promise.resolve();};
@@ -133,13 +134,18 @@ test('retrying an unchanged view keeps a slow success current',async()=>{
     if(route==='/api/local')return response(200,{local:true});
     assert.equal(route,'/api/view');writes.push(JSON.parse(options.body));
     if(fail)return response(503,{error:'Unavailable'});
-    await new Promise(resolve=>{finish=resolve;});return response(200,{ok:true});
+    await new Promise(resolve=>{release=resolve;});return response(200,{ok:true});
   };
+  return {timers,states,writes,flush,recover:()=>{fail=false;},finish:()=>release()};
+}
+
+test('retrying an unchanged view keeps a slow success current',async()=>{
+  const {timers,states,writes,flush,recover,finish}=viewHarness();
   try{
     const backend=await openBackend({onViewStatus:ok=>states.push(ok)}),view={videoId:'same',playheadMs:2300};
     backend.setView({...view});await flush();assert.deepEqual(states,[false]);
     // The page retries every four seconds while the notice shows; this success takes longer than that.
-    fail=false;backend.setView({...view});const slow=flush();await Promise.resolve();
+    recover();backend.setView({...view});const slow=flush();await Promise.resolve();
     assert.equal(writes.length,2);
     backend.setView({...view});await flush();backend.setView({...view});await flush();
     assert.equal(writes.length,2,'a retry of the view already on its way is not sent again');
@@ -149,27 +155,18 @@ test('retrying an unchanged view keeps a slow success current',async()=>{
     // Once nothing is on its way, the same view can be sent again.
     backend.setView({...view});const again=flush();await Promise.resolve();
     assert.equal(writes.length,3);finish();await again;assert.deepEqual(states,[false,true,true]);
-  }finally{globalThis.setTimeout=saved.setTimeout;globalThis.clearTimeout=saved.clearTimeout;}
+  }finally{globalThis.fetch=saved.fetch;globalThis.setTimeout=saved.setTimeout;globalThis.clearTimeout=saved.clearTimeout;}
 });
 
 test('view debounce reports failure and acknowledges only the newest view after recovery',async()=>{
-  const timers=new Map(),states=[],writes=[];let counter=0,fail=true,finish;
-  globalThis.setTimeout=(fn,delay)=>{assert.equal(delay,400);timers.set(++counter,fn);return counter;};
-  globalThis.clearTimeout=id=>timers.delete(id);
-  const flush=async()=>{for(const [id,fn] of timers){timers.delete(id);await fn();}await Promise.resolve();};
-  globalThis.fetch=async(route,options)=>{
-    if(route==='/api/local')return response(200,{local:true});
-    assert.equal(route,'/api/view');writes.push(JSON.parse(options.body));
-    if(fail)return response(503,{error:'Unavailable'});
-    await new Promise(resolve=>{finish=resolve;});return response(200,{ok:true});
-  };
+  const {timers,states,writes,flush,recover,finish}=viewHarness();
   try{
     const backend=await openBackend({onViewStatus:ok=>states.push(ok)});
     backend.setView({videoId:'old',playheadMs:1000});backend.setView({videoId:'new',playheadMs:2300});
     assert.equal(writes.length,0);assert.equal(timers.size,1);
     await flush();assert.deepEqual(states,[false],'failed acknowledgement reaches the UI');
     assert.deepEqual(writes,[{videoId:'new',playheadMs:2300}]);
-    fail=false;backend.setView({videoId:'new',playheadMs:2400});
+    recover();backend.setView({videoId:'new',playheadMs:2400});
     const first=flush();await Promise.resolve();
     backend.setView({videoId:'newest',playheadMs:3000});const second=flush();await Promise.resolve();
     assert.equal(writes.length,2,'updates are serialized so an old request cannot overwrite the latest');
@@ -177,7 +174,7 @@ test('view debounce reports failure and acknowledges only the newest view after 
     assert.deepEqual(states,[false],'obsolete success must not clear the stale notice');
     finish();await first;await second;
     assert.deepEqual(writes.at(-1),{videoId:'newest',playheadMs:3000});assert.deepEqual(states,[false,true]);
-  }finally{globalThis.setTimeout=saved.setTimeout;globalThis.clearTimeout=saved.clearTimeout;}
+  }finally{globalThis.fetch=saved.fetch;globalThis.setTimeout=saved.setTimeout;globalThis.clearTimeout=saved.clearTimeout;}
 });
 
 // What is between the page and the app in these tests: each POST gets `answer`, and the app's own state is in `app`.

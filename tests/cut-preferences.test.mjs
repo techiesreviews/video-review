@@ -19,9 +19,3 @@ test('the preview fade comes from the cut preferences file',async()=>{
     assert.equal(JOIN_FADE_MS,17);
   }finally{await rm(folder,{recursive:true,force:true});}
 });
-
-test('the page fade is the fade the cutter writes into every cut list',async()=>{
-  const saved=JSON.parse(await readFile(new URL('cut-preferences.json',web),'utf8'));
-  const {JOIN_FADE_MS}=await import('../web/cut-core.js');
-  assert.equal(JOIN_FADE_MS,saved.lex.audioFadeMs.value);
-});

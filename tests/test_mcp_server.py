@@ -3,12 +3,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import review_store as store
 
-class McpServerTests:
+class McpServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory()
@@ -234,13 +235,4 @@ class McpServerTests:
         instructions=self.rpc('initialize',{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'test','version':'1'}})['result']['instructions']
         assert 'agentRequest' in instructions and 'draftEdits' in instructions
 
-if __name__=='__main__':
-    McpServerTests.setUpClass()
-    try:
-        suite=McpServerTests()
-        checks=[name for name in dir(suite) if name.startswith('test_')]
-        for name in checks:
-            getattr(suite,name)()
-            print('PASS',name)
-        print(f'{len(checks)} checks passed.')
-    finally:McpServerTests.tearDownClass()
+if __name__=='__main__':unittest.main()

@@ -6,6 +6,7 @@ import {audioPeaks,peakMeter} from '../web/waveform-core.js';
 import {HOP_MS,envelope,envelopeFromSamples,loudnessMeter,cleanCut,stretchRate,decodeRate,LOUDNESS_RATE} from '../web/cut-boundary.js';
 import {removalBounds} from '../web/cut-core.js';
 import {wordSelection} from '../web/transcript-core.js';
+import {drawn,word} from './loudness-fixtures.mjs';
 
 const now=async()=>{};
 /** Two channels of made-up sound: a rising and falling tone with quiet stretches, the same every run. */
@@ -72,14 +73,6 @@ test('a stretched read decodes at the loudness rate whenever it supplies the lou
   // The whole-file decode still drops to 8 kHz past half an hour, as it holds every sample at once.
   assert.equal(decodeRate(3*3600*1000,true),8000);
 });
-
-/** Loudness for a clip of durationMs: silence, with each [startMs, endMs, dB] laid over it. */
-function drawn(durationMs,spans){
-  const db=new Float32Array(Math.ceil(durationMs/HOP_MS)).fill(-80);
-  for(const [a,b,level] of spans)for(let i=Math.floor(a/HOP_MS);i<Math.ceil(b/HOP_MS);i++)db[i]=level;
-  return envelope(db);
-}
-const word=(id,text,startMs,endMs)=>({id,text,startMs,endMs});
 
 test('while the loudness comes in, a cut in the part that is in uses the sound, and one past it follows the word times',()=>{
   const spans=[[500,1030,-20],[1030,1060,-55],[1060,1500,-20],[1600,2400,-20],[20500,21000,-20],[21100,21900,-20],[22000,22600,-20]];

@@ -3,8 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-import {keptRanges,cutLength,cutToFile,jumpPlan,JOIN_FADE_MS,removedRanges,playbackRemovals,skipRemoved} from '../web/cut-core.js';
-import {wordsInSpan,normalizeTranscript} from '../web/transcript-core.js';
+import {envelope,HOP_MS} from '../web/cut-boundary.js';
+import {keptRanges,cutLength,cutToFile,exportCut,jumpPlan,JOIN_FADE_MS,removalBounds,removedRanges,playbackRemovals,skipRemoved} from '../web/cut-core.js';
+import {wordSelection,wordsInSpan,normalizeTranscript} from '../web/transcript-core.js';
 import {applyChange,checkVideo,describe} from '../web/review-core.js';
 import {applyRender} from '../web/versions.js';
 import {createCutPlayback} from '../web/cut-playback.js';
@@ -244,11 +245,11 @@ test('the hash a video is registered with goes through the reviewer\'s tab and c
 });
 async function sha(text){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');}
 
-function fakePlayer(start=0){
+function fakePlayer(start=0,removals=()=>edits){
   const video=Object.assign(new EventTarget(),{paused:false,seeking:false,playbackRate:1,duration:8,time:start,seeks:[],pause(){this.paused=true;this.dispatchEvent(new Event('pause'));}});
   Object.defineProperty(video,'currentTime',{get(){return this.time;},set(value){this.time=value;this.seeks.push(value);}});
   const calls=[],fade={fadeOut:ms=>calls.push(['out',ms??0]),fadeIn:()=>calls.push(['in']),reset:()=>calls.push(['reset'])};
-  return {video,calls,playback:createCutPlayback({video,removals:()=>edits,fps:()=>30,fade})};
+  return {video,calls,playback:createCutPlayback({video,removals,fps:()=>30,fade})};
 }
 
 test('playback starts the fade once, ahead of the join, and jumps on time',t=>{
@@ -319,27 +320,22 @@ test('the cuts switch never turns off a Hear cut audition, which is a removal be
 
 test('switching the cuts off while a jump waits cancels it and restores the sound',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
-  const {video,calls}=fakePlayer(1.95);
   let on=true;
-  const playback=createCutPlayback({video,removals:()=>playbackRemovals(on,edits),fps:()=>30,fade:{fadeOut:()=>calls.push('out'),fadeIn:()=>calls.push('in'),reset:()=>calls.push('reset')}});
+  const {video,calls,playback}=fakePlayer(1.95,()=>playbackRemovals(on,edits));
   playback.tick();on=false;playback.tick();t.mock.timers.tick(50);
   assert.deepEqual(video.seeks,[],'Nothing jumps once the cuts are off.');
-  assert.deepEqual(calls,['out','reset']);
+  assert.deepEqual(calls,[['out',15],['reset']]);
 });
 
 test('with the cuts off, playing straight through a removal never jumps',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
-  const {video,calls}=fakePlayer(2.5);
-  const playback=createCutPlayback({video,removals:()=>playbackRemovals(false,edits),fps:()=>30,fade:{fadeOut:()=>calls.push('out'),fadeIn:()=>calls.push('in'),reset:()=>calls.push('reset')}});
+  const {video,calls,playback}=fakePlayer(2.5,()=>playbackRemovals(false,edits));
   playback.tick();t.mock.timers.tick(50);
   assert.deepEqual(video.seeks,[]);assert.deepEqual(calls,[]);
 });
 
-test('the export keeps exactly the ranges the preview plays, with a fade on the kept side of each join',async()=>{
+test('the export keeps exactly the ranges the preview plays, with a fade on the kept side of each join',()=>{
   // Two word cuts found in the audio (TOOLS-463), at a whole and at a broken frame rate.
-  const {envelope,HOP_MS}=await import('../web/cut-boundary.js');
-  const {removalBounds,exportCut}=await import('../web/cut-core.js');
-  const {wordSelection}=await import('../web/transcript-core.js');
   const words=Array.from({length:9},(_,i)=>({id:'W'+i,text:'w'+i,startMs:i*1000+100,endMs:i*1000+800}));
   for(const fps of [30,29.97]){
     // A real video is a whole number of frames long: 300 frames.

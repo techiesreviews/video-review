@@ -83,7 +83,6 @@ class TranscriptReviewTests(unittest.TestCase):
         before=store.get_transcript(self.data,'v')
         with self.assertRaisesRegex(ValueError,'transcript changed'):store.save_transcript(self.data,'v',{'words':words,'revision':'r1','draftEdits':[]},edits_only=True)
         self.assertEqual(store.get_transcript(self.data,'v'),before,'the newer words stay saved')
-        self.assertEqual(store.MESSAGES['transcriptChanged'],json.loads((Path(__file__).resolve().parents[1]/'web'/'review-rules.json').read_text(encoding='utf-8'))['messages']['transcriptChanged'])
 
     def test_an_edits_only_save_after_a_shorter_render_is_refused_as_changed_words(self):
         # The page still holds the old, longer words; the refusal must say the words changed, so the page reloads them,

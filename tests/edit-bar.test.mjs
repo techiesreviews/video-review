@@ -50,7 +50,7 @@ test('suggestion completes what was typed, newest note first, ignoring case',()=
   assert.equal(suggestion('Remove this passage',[],QUICK_PHRASES),'','a finished phrase has nothing left to suggest');
 });
 test('every quick phrase can be reached from its first letters',()=>{
-  for(const phrase of QUICK_PHRASES){const got=suggestion(phrase.slice(0,3),[],QUICK_PHRASES);assert.ok(got.toLowerCase().startsWith(phrase.slice(0,3).toLowerCase()));}
+  for(const phrase of QUICK_PHRASES)assert.equal(suggestion(phrase.slice(0,3),[],QUICK_PHRASES),phrase);
 });
 test('recent notes are the reviewer’s own words, newest first, without app-written sentences or duplicates',()=>{
   const comments=[{text:'Old one here'},{text:'Remove from cut: “um”'},{text:'Tighten the intro'},{text:'tighten the intro'},{text:'ab'},{text:'Undid this preview removal; keep the passage.'}];

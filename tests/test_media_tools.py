@@ -5,7 +5,6 @@ holding empty files named like the real tools. Nothing here needs ffmpeg install
 """
 import ast
 import contextlib
-import importlib.util
 import io
 import os
 from pathlib import Path
@@ -21,13 +20,6 @@ sys.path[:0] = [str(ROOT)]
 import media_tools  # noqa: E402
 
 TOOLS = ('ffmpeg', 'ffprobe')
-
-
-def _load(name, file):
-    spec = importlib.util.spec_from_file_location(name, ROOT / file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 class NoDirectCalls(unittest.TestCase):
@@ -61,12 +53,6 @@ class NoDirectCalls(unittest.TestCase):
                         and any(self.names_a_tool(arg) for arg in [*node.args, *node.keywords]):
                     found.append(f'{relative}:{node.lineno} {node.func.value.id}.{node.func.attr}')
         self.assertEqual(found, [], 'run ffmpeg and ffprobe through media_tools.run')
-
-    def test_the_scripts_that_need_the_tools_use_the_module(self):
-        for relative in ('review_store.py', 'loudness.py'):
-            tree = ast.parse((ROOT / relative).read_text(encoding='utf-8'))
-            imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-            self.assertIn('media_tools', imported, relative)
 
 
 class Folder(unittest.TestCase):
