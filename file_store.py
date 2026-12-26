@@ -10,8 +10,6 @@ Two rules, for every program (the web server, the MCP server, the take intake an
       sees the old file or the new one, never half of it; a failed save leaves the old file and no temporary file;
       and on Windows a rename that a reader blocks for a moment is tried again.
   write_json_together(changes): the same save for JSON files that belong together: all of them change, or none.
-  write_new_text(path, text): the same save for an output that must never replace a file already there, under
-      the file's lock.
 
 Only the standard library, and locking that works on Linux, macOS and Windows.
 """
@@ -70,10 +68,10 @@ def _unlock(handle):
 
 
 @contextmanager
-def locked(lock_file, wait=None, busy=None, error=Busy):
+def locked(lock_file, wait=None, busy=None):
     """Hold the lock on lock_file (made if missing; it stays in the folder) for the length of the with block.
 
-    Waits up to `wait` seconds (LOCK_WAIT_SECONDS by default) for another program, then raises `error(busy)`. A real
+    Waits up to `wait` seconds (LOCK_WAIT_SECONDS by default) for another program, then raises `Busy(busy)`. A real
     locking failure (for example a drive without locks) is raised as it is, not called busy."""
     lock_file = Path(lock_file)
     lock_file.parent.mkdir(parents=True, exist_ok=True)
@@ -87,7 +85,7 @@ def locked(lock_file, wait=None, busy=None, error=Busy):
                 if failure.errno not in LOCK_BUSY_ERRNOS:
                     raise
                 if time.monotonic() > deadline:
-                    raise error(busy or f'{lock_file} is held by another program; try again in a moment.') from None
+                    raise Busy(busy or f'{lock_file} is held by another program; try again in a moment.') from None
                 time.sleep(0.05)
         try:
             yield
@@ -123,16 +121,6 @@ def write_text(path, text):
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
-
-
-def write_new_text(path, text):
-    """Save a text file that must not be there yet, as write_text does. FileExistsError when it is there, also when
-    another program made it meanwhile; a failed save leaves nothing behind, so a retry is not refused."""
-    path = Path(path)
-    with locked(lock_for(path)):
-        if path.exists():
-            raise FileExistsError(errno.EEXIST, 'already exists', str(path))
-        write_text(path, text)
 
 
 def write_json(path, data):
