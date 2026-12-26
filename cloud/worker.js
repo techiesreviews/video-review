@@ -323,11 +323,11 @@ export class ReviewSession extends DurableObject{
         return this.enqueue({action:'open-video',videoId:video.id,atMs:at,commentId:args.commentId||null,render},by);
       }
       case 'get_transcript':{
-        const context=await this.context();if(!context.videos.some(v=>v.id===args.videoId))throw Error(RULES.messages.unknownVideo);
+        const context=await this.context();this.video(context,args.videoId);
         return this.enqueue({action:'get-transcript',videoId:args.videoId},by);
       }
       case 'set_transcript':{
-        const context=await this.context();if(!context.videos.some(v=>v.id===args.videoId))throw Error(RULES.messages.unknownVideo);
+        const context=await this.context();this.video(context,args.videoId);
         // Words for a render that did not open would land on the version before it.
         const [lost]=await this.untold(agent,c=>c.tool==='open_video'&&c.videoId===args.videoId&&c.ok===false);
         if(lost)throw Error(`Not sent: ${this.tellChange(lost)} If these words are for that render, call open_video again first; if not, send them again.`);

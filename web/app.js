@@ -40,7 +40,7 @@ async function updateNote(id,text,textWas,maybe,own){
     if(error.now===undefined||!showNoteClash(id,text,error.now,own))throw error;return null;
   }
 }
-const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.readyState>=1)seek(ms);else pendingSeek=ms;},pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
+const transcriptPanel=createTranscriptPanel({media:video,seek:seekWhenReady,pause:()=>video.pause(),playContext:(start,end)=>{seek(start);previewStop=end;video.play().catch(error=>showToastError(error.message));},showError:showToastError,cutsOn:()=>cutsOn,togglePlay:()=>togglePlay(),agentConnected:async()=>{try{return await backend.agentConnected?.()??null;}catch{return null;}},
   request:async selection=>{if(!active)return;video.pause();const videoId=active.id,createdAt=selection.createdAt??new Date().toISOString();setSaveState('Saving…');try{const list=await backend.apply({action:'add',videoId,...reviewContext(),startMs:selection.startMs,endMs:selection.endMs,text:selection.text,editRequest:selection.editRequest,createdAt});setNotes(list);revealComment('open');setSaveState(savedLabel());return list.findLast(n=>n.videoId===videoId&&n.createdAt===createdAt&&n.text===selection.text);}catch(error){setSaveState('Not saved');if(error.retry)error.asked={videoId,createdAt,text:selection.text};throw error;}},
   updateRequest:updateNote,
   // A note that closed before its words were saved: they wait in the comment's own editor.
@@ -63,7 +63,7 @@ const transcriptPanel=createTranscriptPanel({media:video,seek:ms=>{if(video.read
 const libraryPanel=createLibraryPanel({getBackend:()=>backend,showError:showToastError,
   open:async(id,atMs,discovered)=>{
     if(discovered){await backend.openRender(id,probe);syncVideos();}
-    await selectVideo(id);if(atMs!=null&&active?.id===id){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}},
+    await selectVideo(id);if(atMs!=null&&active?.id===id)seekWhenReady(atMs);},
   add:chooseVideoForBackend,
   remove:async(id,title)=>{if(!confirm(`Remove “${title}” from the library? The recording and review notes are kept in Removed videos.`))return false;await backend.removeVideo(id);await loadNotes();toast('Removed from the library.',()=>restoreLibraryVideo(id));return true;},
   restore:async id=>{await restoreLibraryVideo(id);toast('Video and review notes restored.');}});
@@ -105,6 +105,7 @@ function renderDuration(){$('#duration').textContent=shownTime(0).duration;$('#s
 // An older local file must never overwrite the new render's declared cut/map.
 function syncDuration(){const ms=Math.round(video.duration*1000);if(!active||!isFinite(ms))return false;if(Math.abs(ms-active.durationMs)<=Math.max(60,1000/active.fps))return true;
   video.pause();video.removeAttribute('src');video.load();gate('Choose the updated video',`This file is ${short(ms)}, while this review is ${short(active.durationMs)}. Choose the updated render of ${active.fileName||'the video file'}; your transcript and comments are kept.`,'Choose updated video…',()=>attachFile(active));return false;}
+function seekWhenReady(ms){if(video.readyState>=1)seek(ms);else pendingSeek=ms;}
 function seek(ms,snap=false){if(!active)return;previewStop=null;video.pause();$('#bigPlay').hidden=true;ms=clamp(ms);if(snap)ms=frame(ms,active.fps)*1000/active.fps;explicitTime=Math.round(ms);video.currentTime=ms/1000;renderTime();}
 function step(direction){seek((frameOf(currentMs())+direction)*1000/active.fps);}
 function arrow(direction){seek(arrowStep(currentMs(),direction,{mode:settings.arrows,fps:active.fps}));}
@@ -127,6 +128,7 @@ function labelOptions(group,labels){
     group.append(button);
   }
 }
+function pressLabels(group,labels){for(const button of group.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));}
 function chosenLabels(group){return [...group.querySelectorAll('[aria-pressed=true]')].map(button=>button.textContent);}
 labelOptions(draftLabels,[]);
 function renderStamp(){
@@ -160,7 +162,7 @@ function showComposer(){
   composer=own;composers.set(active.id,own);
   const {text,labels,start,end,ranged,leftAt,file,error}=own.kept;own.kept=null;
   $('#noteText').value=text;
-  for(const button of draftLabels.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
+  pressLabels(draftLabels,labels);
   // A time chosen on another render does not fit this one.
   if(file===JSON.stringify(reviewStamp(active))){pinnedStart=start??(text.trim()?leftAt:null);pinnedEnd=end;$('#rangeEditor').hidden=!ranged;}
   $('#composer').classList.toggle('open',!!text.trim()||!!labels.length||pinnedStart!==null);
@@ -178,7 +180,7 @@ function composerSaved(own,videoId){
   const box=$('#noteText'),text=newer(sent,box.value),labels=rest(chosenLabels(draftLabels));
   if(!text.trim()&&!labels.length&&!timeChosen){resetComposer();box.blur();return;}
   leaveNewer(box,text);
-  for(const button of draftLabels.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
+  pressLabels(draftLabels,labels);
   if(!timeChosen){pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;}
   autosize();renderStamp();
 }
@@ -202,7 +204,7 @@ function composerRefused(own,{message,unsure},videoId){
 function leaveNewer(box,text){const gone=box.value.length-text.length,at=[box.selectionStart,box.selectionEnd].map(n=>Math.max(0,n-gone));box.value=text;if(document.activeElement===box)box.setSelectionRange(...at);}
 function resetComposer(){
   composer=newComposer();if(active)composers.delete(active.id);
-  for(const button of draftLabels.children)button.setAttribute('aria-pressed','false');
+  pressLabels(draftLabels,[]);
   $('#noteText').value='';pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
 function autosize(){const t=$('#noteText');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';}
 function updateSend(){const off=!!composer.sent||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
@@ -427,7 +429,7 @@ function bringDraftsBack({comments=[],editors:open=[],notes:closed=[],requests=[
   const latest=note=>notes.find(n=>n.id===note.id)??note;
   for(const {mode,note,base,labelsWere,maybe,tried,lost,sent,value,labels,error} of open){
     const n=latest(note),d=makeEditor(n,mode);Object.assign(d,{base,labelsWere,maybe:sent&&mode==='edit'?sent.value.trim():maybe,tried,lost});d.error.textContent=error;
-    if(mode==='labels'){for(const button of d.options.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));if(sameLabels(labels,n.labels??[]))continue;}
+    if(mode==='labels'){pressLabels(d.options,labels);if(sameLabels(labels,n.labels??[]))continue;}
     else if(mode==='edit'){d.box.value=value;if(n.text===d.maybe)d.base=n.text;if(value.trim()===n.text)continue;}
     else if(sent&&isLost(tried)(n)){d.box.value=newer(sent,value);d.tried=d.lost=null;}
     else{d.box.value=sent?giveBack(sent,value):value;if(sent&&d.box.value!==value)d.lost={value:sent.value,replyId:tried.replyId};}
@@ -443,7 +445,7 @@ function followSaved(d,n){
   if(d.mode==='edit'&&!hasWords(d)&&n.text!==d.base)d.box.value=d.base=n.text;
   const labels=n.labels??[];
   if(d.mode==='labels'&&!hasWords(d)&&!sameLabels(labels,d.labelsWere)){
-    d.labelsWere=labels;for(const button of d.options.children)button.setAttribute('aria-pressed',String(labels.includes(button.textContent)));
+    d.labelsWere=labels;pressLabels(d.options,labels);
   }
 }
 function card(n){
@@ -462,7 +464,8 @@ function card(n){
     actions.append(answer,labels);if(author==='you'){const edit=el('button','link','Edit');edit.onclick=()=>openEditor(n,'edit');actions.append(edit);}actions.append(del);parts.push(actions);}
   arrange(main,parts);arrange(c,[avatar,main]);c.onclick=e=>{if(e.target===c||e.target===main||e.target.classList.contains('text'))focusNote(n);};return c;}
 function highlightActive(ms){for(const c of document.querySelectorAll('.comment')){const start=Number(c.dataset.start),end=Math.max(Number(c.dataset.end),start+1500);c.classList.toggle('active',ms>=start-100&&ms<=end);}}
-async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(active?.id!==n.videoId)return;if(video.readyState>=1)seek(n.startMs);else pendingSeek=n.startMs;transcriptPanel.focusAt(n.startMs,n.editRequest,n);revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+function flashCard(n){revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+async function focusNote(n){panels.show('comments');if(n.videoId!==active?.id)await selectVideo(n.videoId);if(active?.id!==n.videoId)return;seekWhenReady(n.startMs);transcriptPanel.focusAt(n.startMs,n.editRequest,n);flashCard(n);}
 // A marker or an agent may point to a comment outside the current filters.
 function revealComment(status,labels){
   if(labelFilter.value&&!labels?.includes(labelFilter.value))labelFilter.value='';
@@ -586,9 +589,9 @@ async function showForAgent({videoId,atMs=null,commentId=null}){
   const v=videos.find(x=>x.id===videoId);
   turn++;const going=active?.id!==videoId?selectVideo(videoId):showRender(),mine=turn;
   await going;if(mine!==turn||active?.id!==videoId)return 'moved'; // The person, or a newer request, opened something else.
-  if(atMs!==null){if(video.readyState>=1)seek(atMs);else pendingSeek=atMs;}
+  if(atMs!==null)seekWhenReady(atMs);
   const n=commentId&&notes.find(x=>x.id===commentId);
-  if(n){panels.show('comments');revealComment(n.status,n.labels);const c=document.querySelector(`.comment[data-id="${n.id}"]`);if(c){c.scrollIntoView({block:'nearest',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),900);}}
+  if(n){panels.show('comments');flashCard(n);}
   toast(`The AI opened ${v.title}${atMs!==null?' at '+short(atMs):''}.`);
 }
 // The agent replaced the open video's file under the same name: play the new render from the same moment.
