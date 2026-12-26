@@ -39,19 +39,13 @@ test('check rejects stale versions (even the same short ID), indexing and failed
   await assert.rejects(verify(new Response(page, {headers, status:503}), sha));
 });
 
-test('only tested dev pushes can deploy, with both credentials and a version check', () => {
-  const workflow = read('.github/workflows/checks.yml');
-  const job = workflow.split('\n  preview:\n')[1];
-  assert.ok(job, 'missing preview job');
-  assert.match(job, /needs: unit/);
-  assert.match(job, /if: github.event_name == 'push' && github.ref == 'refs\/heads\/dev'/);
-  assert.match(job, /ref: \$\{\{ github.sha \}\}/);
-  const deploy = job.indexOf('deploy --env preview');
-  const guard = job.indexOf('git ls-remote --exit-code origin refs/heads/dev');
+test('GitHub only tests, and publishing stops when dev has moved on', () => {
+  assert.doesNotMatch(read('.github/workflows/checks.yml'), /wrangler|\$\{\{\s*secrets/);
+  const script = read('scripts/publish-preview.sh');
+  const guard = script.indexOf('if [[ "$tip" != "$sha" ]]');
+  const deploy = script.indexOf('deploy --env preview');
+  assert.match(script, /^set -euo pipefail$/m);
   assert.ok(guard > 0 && guard < deploy);
-  assert.equal(job.match(/if: steps.tip.outputs.current == 'true'/g)?.length, 2);
-  assert.ok(job.indexOf('node scripts/preview.mjs check "$GITHUB_SHA"') > deploy);
-  for (const name of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) {
-    assert.ok(job.slice(0, deploy).includes('secrets.' + name));
-  }
+  assert.equal(script.match(/wrangler@\S+ deploy/g)?.length, 1);
+  assert.ok(script.indexOf('node scripts/preview.mjs check "$sha"') > deploy);
 });
