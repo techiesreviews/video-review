@@ -104,7 +104,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   const noteBox=$('#transcriptNote');
   function ghostState(){
     const ghost=$('#transcriptGhost'),value=noteBox.value,atEnd=noteBox.selectionStart===value.length&&noteBox.selectionEnd===value.length;
-    let full=document.activeElement===noteBox&&atEnd?suggestion(value,recentNotes(backendRef?.comments?.()||[])):'';
+    let full=document.activeElement===noteBox&&atEnd?suggestion(value,recentNotes(comments())):'';
     ghost.replaceChildren();if(full){const typed=element('b','',value);ghost.append(typed,document.createTextNode(full.slice(value.length)));}
     // A suggestion that runs past the edge of the box could be accepted unseen, so it is not offered.
     // Once the typed text itself is wider than the box this is always true, so long notes get no suggestion, on purpose.
