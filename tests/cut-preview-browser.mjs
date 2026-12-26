@@ -240,7 +240,7 @@ try{
   assert.equal((await editsOnDisk()).length,edits+1,'Backspace in the empty box removes the selected words from the cut.');
   assert.equal(await page.locator('.transcript-word.selected').first().innerText(),'word9','The selection moves on to the next words.');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'transcriptNote');
-  await page.keyboard.press('Control+z');await page.waitForTimeout(250);
+  await page.keyboard.press('Control+z');await page.waitForTimeout(250); // Let the undo reach the file before it is read.
   assert.equal((await editsOnDisk()).length,edits,'Ctrl+Z in the empty box undoes the cut.');
   assert.equal(await page.locator('.transcript-word.selected').first().innerText(),'word8','Ctrl+Z selects the words that came back.');
   assert.match(await text('#barStatus'),/Brought back/);

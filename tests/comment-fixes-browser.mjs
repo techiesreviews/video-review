@@ -46,8 +46,6 @@ const openLabels=async box=>{await box.hover();await button(box,'Labels').click(
 const press=async(page,box,name)=>{await button(box,name).focus();await page.keyboard.press('Enter');};
 const focused=page=>page.evaluate(()=>{const n=document.activeElement;return n.id||n.querySelector(':scope>select')?.id||[n.closest('.comment')?.dataset.id,n.textContent].join(' ');});
 
-// The fixed waits in these checks let queued saves and messages between tabs run, before the result (or that nothing
-// changed) is looked at.
 async function check(name,comments,run,extra={}){
   if(process.env.COMMENT_FIXES_FILTER&&!name.includes(process.env.COMMENT_FIXES_FILTER))return;
   for(const width of [1440,390]){
@@ -169,7 +167,7 @@ await check('closing the label editor shows what another tab changed',[{...mine,
     for(const on of await there.locator('[aria-pressed=true]').all())await on.click();
     await button(there,label).click();await button(there,'Save').click();
     await there.locator('.comment-labels').waitFor();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(300); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
     assert.equal(await here.locator('.edit-row').count(),1,'The other tab does not close this editor');
     if(close==='Cancel')await button(here,'Cancel').click();
     else if(close==='Escape'){await here.locator('.label-options button').first().focus();await page.keyboard.press('Escape');}
@@ -212,7 +210,7 @@ await check('Undo keeps an agent’s reply this tab had not heard of yet',[mine]
   const box=card(other,'mine');
   await box.hover();await button(box,'Delete').click();await box.waitFor({state:'detached'});
   await other.locator('#toastAction').click();
-  await other.waitForTimeout(300);await other.reload();await showComments(other);
+  await other.waitForTimeout(300);await other.reload();await showComments(other); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   await other.locator('[data-filter=done]').click();
   await box.waitFor();assert.deepEqual(await box.locator('.reply p').allTextContents(),['Fixed in the new cut']);
   // The tab that holds the connection did not hear of the Undo either: the next change there keeps everything too.
@@ -300,7 +298,7 @@ for(const [what,fresh] of [['new ids',(w,i)=>({...w,id:'N'+i,text:'other'+i})],[
   assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:words.map(fresh),cuts:[]}})).ok,true);
   await tab.locator('.transcript-word',{hasText:'other3'}).waitFor();
   assert.equal(await tab.locator('.transcript-word.selected').count(),0,'No other words are selected');
-  await tab.keyboard.press('Enter');await tab.waitForTimeout(300);
+  await tab.keyboard.press('Enter');await tab.waitForTimeout(300); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.doesNotMatch(agent.heard.at(-1),/Half typed/);
   // Reading an existing comment in between leaves the note waiting.
   await show('comments');await card(tab,'mine').locator('.ts').click();
@@ -317,7 +315,7 @@ await check('an opened comment stays open in the transcript when the agent sends
   await note.fill('Mine, longer');
   assert.equal((await agent.send('op1',{action:'set-transcript',videoId:'v',transcript:{words:[...words,{id:'W4',text:'word4',startMs:4050,endMs:4900}],cuts:[]}})).ok,true);
   await tab.locator('.transcript-word',{hasText:'word4'}).waitFor();
-  await note.press('End');await note.pressSequentially(' still');await tab.waitForTimeout(1500);
+  await note.press('End');await note.pressSequentially(' still');await tab.waitForTimeout(1500); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   const {comments}=JSON.parse(agent.heard.at(-1)).state;
   assert.deepEqual(comments.map(c=>c.text),['Mine, longer still']);
 },tenSecondReview);
@@ -365,7 +363,7 @@ await local('a half-typed note stays when a new render replaces the video that p
   await word(1).click();await note.fill('Half typed');await playVideo(page);
   await replace({media:fiveSeconds,durationMs:5000});
   await page.waitForFunction(old=>document.querySelector('#video').getAttribute('src')!==old&&document.querySelector('#video').readyState>=2&&document.querySelector('#seek').max==='5',before);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(500); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.equal(await note.isVisible(),true,'The note is still open');
   assert.equal(await note.inputValue(),'Half typed');
   assert.deepEqual(await selected(),['word1']);
@@ -376,10 +374,10 @@ await local('Enter sends nothing while a render without those words loads, and t
   await playVideo(page);
   const load=await hold('GET','/api/transcript/v');
   await replace({media:fiveSeconds,durationMs:5000,words:words.slice(0,2)});
-  await load.asked;await note.press('Enter');await page.waitForTimeout(400);
+  await load.asked;await note.press('Enter');await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await saved(),[],'Nothing is sent on words that may be gone');
   load.go();await page.waitForFunction(()=>document.querySelectorAll('.transcript-word').length===2);
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await saved(),[]);assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');await page.waitForTimeout(350); // Give an accidental late save time to reach the server before checking that nothing was sent.
   assert.deepEqual(await saved(),[]);
   await word(0).click();assert.equal(await note.inputValue(),'Half typed');
@@ -391,9 +389,9 @@ await local('Enter, Delete and the Delete button say to wait while a render with
   const load=await hold('GET','/api/transcript/v');
   await replace({media:fiveSeconds,durationMs:5000});await load.asked;
   for(const act of [()=>note.press('Enter'),()=>page.locator('.bar-delete').click(),async()=>{await word(1).focus();await page.keyboard.press('Delete');}]){
-    await act();await page.waitForTimeout(200);assert.equal(await said(),'New words are loading. Try again in a moment.');
+    await act();await page.waitForTimeout(200);assert.equal(await said(),'New words are loading. Try again in a moment.'); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   }
-  load.go();await page.waitForTimeout(600);
+  load.go();await page.waitForTimeout(600); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await saved(),[],'Nothing goes out by itself');
   assert.deepEqual(await selected(),['word1']);assert.equal(await note.inputValue(),'On word1');assert.equal(await status.innerText(),'');
   await note.press('Enter');await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');
@@ -406,8 +404,8 @@ await local('Enter after a refused cut never sends the note on the words that ca
   await page.route('**/api/**',async route=>route.request().method()==='GET'?route.fallback():(await replace({words:words.map(w=>({...w,text:'other'+w.id}))}),await route.continue()),{times:1});
   const load=await hold('GET','/api/transcript/v');
   await word(1).focus();await page.keyboard.press('Delete');await load.asked;
-  await note.fill('About word1');await note.press('Enter');await page.waitForTimeout(200);
-  load.go();await page.locator('.transcript-word',{hasText:'otherW1'}).waitFor();await page.waitForTimeout(400);
+  await note.fill('About word1');await note.press('Enter');await page.waitForTimeout(200); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
+  load.go();await page.locator('.transcript-word',{hasText:'otherW1'}).waitFor();await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual((await saved()).filter(text=>/About word1/.test(text)),[]);
 });
 
@@ -416,9 +414,9 @@ await local('a note that is being sent when a new render comes is not offered ag
   const send=await hold('POST','/api/comments',{response:true});
   await note.press('Enter');await send.asked;await note.press('End');await note.pressSequentially(' and more');
   const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
-  await replace({media:fiveSeconds,durationMs:5000});await loaded;await page.waitForTimeout(400);
+  await replace({media:fiveSeconds,durationMs:5000});await loaded;await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   send.go();await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='and more');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(600); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.equal(await note.inputValue(),'and more','Only the letters typed after Enter are left');
   assert.deepEqual(await saved(),['Sent already']);
 });
@@ -429,9 +427,9 @@ await local('a note that is being sent when the new words fail to load is not of
   await note.press('Enter');await send.asked;await note.press('End');await note.pressSequentially(' and more');
   await page.route('**/api/transcript/v',route=>route.fulfill({status:500,contentType:'application/json',body:'{"error":"No words"}'}));
   const refused=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v')&&r.status()===500);
-  await replace({media:fiveSeconds,durationMs:5000});await refused;await page.waitForTimeout(300);
+  await replace({media:fiveSeconds,durationMs:5000});await refused;await page.waitForTimeout(300); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   send.go();await page.locator('.transcript-empty').waitFor();
-  await page.unroute('**/api/transcript/v');await replace({media:tenSeconds});await word(2).waitFor();await page.waitForTimeout(300);await word(2).click();
+  await page.unroute('**/api/transcript/v');await replace({media:tenSeconds});await word(2).waitFor();await page.waitForTimeout(300);await word(2).click(); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.equal(await note.inputValue(),'and more','Only the letters typed after Enter are left');
   assert.deepEqual(await saved(),['Sent already']);
 });
@@ -461,8 +459,8 @@ for(const [what,later,first] of [['another moment',{words:taken(60000,'A')},{sai
   ['another moment of the original',{words,original:recorded(60000)},{original:recorded(0)}]])await local(`a half-typed note does not move to the same word recorded at ${what}`,async({page,replace,note,word,selected,saved})=>{
   await word(1).click();await note.fill('Half typed');
   const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
-  await replace({media:tenSeconds,...later});await loaded;await page.waitForTimeout(400);
-  assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');await page.waitForTimeout(300);assert.deepEqual(await saved(),[]);
+  await replace({media:tenSeconds,...later});await loaded;await page.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
+  assert.deepEqual(await selected(),[]);await page.keyboard.press('Enter');await page.waitForTimeout(300);assert.deepEqual(await saved(),[]); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   await word(2).click();assert.equal(await note.inputValue(),'Half typed');
 },first);
 
@@ -473,7 +471,7 @@ await local('a cut set to exact times stays when the same words come again',asyn
   await start.fill('1.3');await start.press('Tab');await end.fill('1.6');await end.press('Tab');
   assert.deepEqual(await span(),[1.3,1.6]);
   const loaded=page.waitForResponse(r=>r.url().endsWith('/api/transcript/v'));
-  await replace({media:tenSeconds});await loaded;await page.waitForTimeout(600);
+  await replace({media:tenSeconds});await loaded;await page.waitForTimeout(600); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(await selected(),['word1']);assert.equal(await note.inputValue(),'Half typed');
   assert.deepEqual(await span(),[1.3,1.6]);
   await note.press('Enter');await page.waitForFunction(()=>document.querySelector('#transcriptNote').value==='');
@@ -482,10 +480,10 @@ await local('a cut set to exact times stays when the same words come again',asyn
 
 await check('a deleted comment shows nowhere: not in the list, a backup or what an agent gets',[mine,{...agents,text:'Gone for good'}],async(page,context)=>{
   const agent=await watched(page,context),tab=agent.tab,box=card(tab,'agents');
-  await box.waitFor();await tab.waitForTimeout(400);
+  await box.waitFor();await tab.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.match(agent.heard.at(-1),/Gone for good/);
   await box.hover();await button(box,'Delete').click();await box.waitFor({state:'detached'});
-  await tab.waitForTimeout(500);
+  await tab.waitForTimeout(500); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.doesNotMatch(agent.heard.at(-1),/Gone for good/);
   assert.equal(JSON.parse(agent.heard.at(-1)).state.deleted,undefined);
   const answer=JSON.stringify(await agent.send('op1',{action:'reply',id:'agents',author:'ai',text:'Still there?'}));
@@ -505,12 +503,12 @@ await check('a watching agent hears about labels changed in another tab',[mine],
   const relay=ws=>{ws.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='context')heard.push(msg.state.comments[0]);});ws.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));};
   const connected=await open(context,relay);await showComments(connected);
   const other=await open(context,()=>{throw Error('A second tab must not connect');});await showComments(other);
-  await connected.waitForTimeout(400);
+  await connected.waitForTimeout(400); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.ok(heard.length&&!heard.at(-1).labels,'The agent starts with the comment without labels');
   const box=card(other,'mine');
   await openLabels(box);await button(box,'Music').click();await button(box,'Save').click();
   await box.locator('.comment-labels').waitFor();
-  await connected.waitForTimeout(500);
+  await connected.waitForTimeout(500); // Let queued saves and cross-tab notifications run before checking the resulting or deliberately unchanged state.
   assert.deepEqual(heard.at(-1).labels,['Music']);
   assert.ok(heard.at(-1).labelsEditedAt,'The change is dated, so a waiting agent is called');
 });
