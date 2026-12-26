@@ -329,6 +329,31 @@ test('Connect agent keys made before the cut-off stop working, also when just us
   assert.equal((await s.mcp(machine)).status,200);
 });
 
+test('exactly 7 days still works, a millisecond more does not',async()=>{
+  for(const [wait,status] of [[WEEK,200],[WEEK+1,401]]){
+    const s=setup(),token=await s.connect();await s.mcp(token,initialize('agent'));
+    later(wait);assert.equal((await s.mcp(token)).status,status,`${wait} ms after the last use`);
+  }
+});
+
+test('an expired machine token leaves a live Connect agent key and what the tab shared alone',async()=>{
+  const s=setup(),token=await s.connect(),machine=(await s.mint()).json.token;
+  await s.mcp(machine,initialize('fleet'));await s.mcp(token,initialize('agent'));await s.shareContext(SHARED);
+  later(5*DAY);await s.mcp(token);
+  later(2*DAY+1000);
+  assert.equal((await s.mcp(machine)).status,401);
+  assert.deepEqual(lastStatus(s).agents.map(a=>a.client),['agent'],'the open tab hears it');
+  assert.equal((await s.mcp(token)).status,200);
+  assert.ok(s.stored.get('context'));
+});
+
+test('a stored key without a creation time counts as made before the cut-off',async()=>{
+  const s=setup(),token=await s.connect();
+  delete s.stored.get('tokens')[0].createdAt;Object.assign(s.stored.get('tokens')[0],{usedAt:Date.now(),lastSeen:Date.now()});
+  assert.equal((await s.mcp(token)).status,401);
+  assert.deepEqual(s.stored.get('tokens'),[]);
+});
+
 test('no admin key or token appears in any log line, error or stored record',async()=>{
   const s=setup();
   const machine=(await s.mint()).json.token;

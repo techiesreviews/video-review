@@ -295,6 +295,7 @@ change that was pending, as long as it is kept: from `get_change`, or once with 
 | any | a key is made | made, not used | earlier unused keys are dropped |
 | made, not used | the agent calls | in use | — |
 | made, not used; in use | 7 days without use | none | every use starts the 7 days again; an expired machine key can be renewed at once |
+| any | the key was made before 2026-12-26 16:00 UTC | none | Connect agent keys only, not the machine connection |
 | any | Disconnect | none, machine connection blocked | — |
 | none | a change from the agent | queued | a tab must be open and the queue not full |
 | queued | the tab answers | answered | — |
