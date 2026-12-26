@@ -12,6 +12,11 @@ const HEX64=/^[0-9a-f]{64}$/;
 const TOKEN=/^Bearer vr_([0-9a-f]{64})_([A-Za-z0-9_-]{32,64})$/;
 const MAX_CONTEXT=2_000_000, MAX_TOKENS=5, MAX_QUEUE=20, APPLY_WAIT_MS=10_000, OP_TTL_MS=120_000, MIN_ADMIN_KEY=32;
 const MAX_CHANGES=50, CHANGE_TTL_MS=3_600_000, MAX_KEPT_RESULT=8_000;
+const KEY_IDLE_MS=7*86_400_000;
+// Connect agent keys made before this moment stop working: they were found readable in logs and saved chats.
+const CONNECT_KEYS_FROM=Date.parse('2026-12-26T16:00:00Z');
+// A key counts from its last use, or from when it was made. Uses within 30 seconds of a saved one are not saved (see mcp).
+const expired=key=>Date.now()-Math.max(key.lastSeen||0,key.createdAt||0)>KEY_IDLE_MS;
 
 export default {
   async fetch(request,env){
@@ -45,7 +50,7 @@ async function mcpHttp(request,env,url){
   let message;
   try{message=JSON.parse(text);}catch{return Response.json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},{status:400});}
   const out=await env.SESSIONS.get(env.SESSIONS.idFromName(match[1])).mcp(message,match[2],url.origin);
-  if(out.unauthorized)return deny('This agent connection was disconnected. Choose Connect agent in Video Review again.');
+  if(out.unauthorized)return deny('This agent connection was disconnected, or it expired after 7 days without use. Choose Connect agent in Video Review again.');
   if(!out.response)return new Response(null,{status:202});
   return Response.json(out.response);
 }
@@ -53,6 +58,7 @@ async function mcpHttp(request,env,url){
 // The fleet's machine connection (docs/adr/0007): whoever holds the admin key (the MACHINE_ADMIN_KEY secret) mints
 // or renews one machine token per session. It does not count toward MAX_TOKENS, Connect agent never pushes it out,
 // and Disconnect blocks it until the reviewer chooses Connect agent again. Each mint replaces the previous token.
+// A token that expired is not blocked: the next mint gives a new one.
 async function machineTokenHttp(request,env,url){
   const answer=(status,code,extra)=>Response.json({status,...extra},{status:code,headers:{'Cache-Control':'no-store'}});
   if(request.method!=='POST')return new Response('Use POST',{status:405,headers:{Allow:'POST'}});
@@ -129,11 +135,24 @@ export class ReviewSession extends DurableObject{
 
   tabs(){return this.ctx.getWebSockets().filter(ws=>ws.deserializeAttachment()?.authed);}
   broadcast(message){const text=JSON.stringify(message);for(const ws of this.tabs()){try{ws.send(text);}catch{}}}
-  async tokens(){return (await this.ctx.storage.get('tokens'))||[];}
-  /** The fleet's machine connection: {hash,...} while it works, {blocked:true} after Disconnect, or null. */
-  async machine(){return (await this.ctx.storage.get('machine'))||null;}
-  async status(){
-    const tokens=await this.tokens(),machine=await this.machine(),used=tokens.filter(t=>t.usedAt);
+  /** The connections that still work: Connect agent's `tokens`, and the fleet's `machine` connection ({hash,...} while it
+   * works, {blocked:true} after Disconnect, or null). Expired ones are deleted here, and with the last one everything
+   * shared with agents. No await other than storage, so nothing else can change the keys in between. */
+  async connections(){
+    const {storage}=this.ctx,saved=(await storage.get('tokens'))||[],savedMachine=(await storage.get('machine'))||null;
+    const tokens=saved.filter(t=>t.createdAt>=CONNECT_KEYS_FROM&&!expired(t)),machine=savedMachine?.hash&&expired(savedMachine)?null:savedMachine;
+    if(tokens.length<saved.length||machine!==savedMachine){
+      await storage.put('tokens',tokens);
+      if(!machine)await storage.delete('machine');
+      const status=this.statusOf({tokens,machine});
+      if(!status.connected)await storage.delete(['context','delivered','queue','changes']);
+      this.broadcast(status);
+    }
+    return {tokens,machine};
+  }
+  async status(){return this.statusOf(await this.connections());}
+  statusOf({tokens,machine}){
+    const used=tokens.filter(t=>t.usedAt);
     if(machine?.usedAt)used.push(machine);
     return {type:'status',agents:used.map(t=>({client:t.client||'Agent',lastSeen:t.lastSeen})),waiting:tokens.some(t=>!t.usedAt),connected:tokens.length>0||!!machine?.usedAt};
   }
@@ -156,12 +175,12 @@ export class ReviewSession extends DurableObject{
       await this.ctx.storage.put('context',{videos:state.videos,comments:state.comments,view,at:Date.now()});
       for(const wake of this.waiters)wake();
     }else if(msg.type==='create-token'){
-      const tokens=(await this.tokens()).filter(t=>t.usedAt);
+      const tokens=(await this.connections()).tokens.filter(t=>t.usedAt);
       if(tokens.length>=MAX_TOKENS)tokens.shift();
       const secret=randomKey();tokens.push({hash:await sha256(secret),createdAt:Date.now()});
       await this.ctx.storage.put('tokens',tokens);
       // Connect agent lifts a Disconnect's block on the machine connection; the fleet then renews its token.
-      if((await this.machine())?.blocked)await this.ctx.storage.delete('machine');
+      if((await this.connections()).machine?.blocked)await this.ctx.storage.delete('machine');
       ws.send(JSON.stringify({type:'token',token:`vr_${await this.ctx.storage.get('hash')}_${secret}`}));
       this.broadcast(await this.status());
     }else if(msg.type==='disconnect'){
@@ -328,7 +347,7 @@ export class ReviewSession extends DurableObject{
     // No await other than storage between reading the block and saving, so a Disconnect cannot slip in between.
     const session=await this.ctx.storage.get('hash');
     if(!session)return {};
-    const old=await this.machine();
+    const {machine:old}=await this.connections();
     if(old?.blocked)return {blocked:true};
     // A renew is not a new agent: keep its name and last use, so the agent button and the tab's sharing do not drop.
     await this.ctx.storage.put('machine',{client:old?.client,usedAt:old?.usedAt,lastSeen:old?.lastSeen,hash,createdAt:Date.now()});
@@ -338,9 +357,9 @@ export class ReviewSession extends DurableObject{
 
   /** One MCP JSON-RPC message from an agent holding this session's token. */
   async mcp(message,secret,origin){
-    const hash=await sha256(secret),tokens=await this.tokens();
+    const hash=await sha256(secret),{tokens,machine}=await this.connections();
     let found=tokens.find(t=>t.hash===hash),save=()=>this.ctx.storage.put('tokens',tokens);
-    if(!found){const machine=await this.machine();if(machine?.hash===hash){found=machine;save=()=>this.ctx.storage.put('machine',machine);}}
+    if(!found&&machine?.hash===hash){found=machine;save=()=>this.ctx.storage.put('machine',machine);}
     if(!found)return {unauthorized:true};
     const now=Date.now(),first=!found.usedAt;
     if(message?.method==='initialize'&&message.params?.clientInfo?.name)found.client=String(message.params.clientInfo.name).slice(0,60);

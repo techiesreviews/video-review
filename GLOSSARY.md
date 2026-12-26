@@ -163,7 +163,7 @@ The reviewer's own AI, connected to Video Review from outside; Video Review itse
 _Avoid_: Assistant, bot, copilot
 
 **Machine connection**:
-The fleet's lasting agent connection to the hosted Video Review, made with an admin key instead of Connect agent; it is not one of the five agent connections, a new Connect agent never pushes it out, and Disconnect agents blocks it until Connect agent is chosen again.
+The fleet's lasting agent connection to the hosted Video Review, made with an admin key instead of Connect agent; it is not one of the five agent connections, a new Connect agent never pushes it out, and Disconnect agents blocks it until Connect agent is chosen again. Its key expires after 7 days without use, like any agent key, and the fleet then renews it by itself.
 _Avoid_: Service account, API key, bot token
 
 ### The player
