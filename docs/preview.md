@@ -4,18 +4,16 @@
 
 ## Update preview
 
-The checks workflow runs the tests on each push to `dev`. Only a passing push can deploy. The preview job checks out that same commit, checks that it is still current and runs Wrangler with `--env preview`. It then fetches the page and checks the full commit, visible label and search header. A failed page check means the update may already be serving. Inspect the preview before retrying.
+Cloudflare Workers Builds updates the preview on each push to `dev`. Its trigger, "Video Review preview", sits on the Worker `video-review-preview` and uses these settings:
 
-If GitHub reports missing secrets, add the named values under repository Settings, Secrets and variables, Actions. Use a dedicated Cloudflare API token for the account and its account ID. Rerun the failed job on the current push. For a manual preview update from a clean, tested checkout of that push, run:
+- Branch: `dev` only. Other branches and pull requests never publish.
+- Build command: `bash scripts/agents/run-tests.sh`. If a test fails, nothing is published.
+- Deploy command: `bash scripts/publish-preview.sh`. It stops without publishing when `dev` has a newer commit. Otherwise it runs Wrangler with `--env preview`, fetches the page and checks the full commit, visible label and search header.
+- Variables: `NODE_VERSION=24` and `SKIP_DEPENDENCY_INSTALL=true`, because the tests need no npm packages.
 
-```sh
-(
-set -e
-sha=$(git rev-parse HEAD)
-npx wrangler@4.173.1 deploy --env preview --message "$sha"
-node scripts/preview.mjs check "$sha"
-)
-```
+Cloudflare keeps the deploy key, so GitHub needs no Cloudflare secrets. The key is shared with the Astro and lexvd.nl builds: if it is removed, all of them stop publishing.
+
+To see or retry a build, open the Worker in the Cloudflare dashboard, then **Builds**. A failed page check means the update may already be serving. Inspect the preview before retrying. For a manual update, run `bash scripts/publish-preview.sh` from a clean, tested checkout of the newest `dev`.
 
 ## Release by hand, only after the owner's explicit go
 
