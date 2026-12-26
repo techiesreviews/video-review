@@ -14,7 +14,7 @@ let tools;
 async function setup(t){
   t.mock.timers.enable({apis:['setTimeout','Date'],now:1_800_000_000_000});
   const video={id:'v',title:'V',label:'V',fps:30,durationMs:1000};
-  const stored=new Map([['tokens',await Promise.all(['one','two'].map(async s=>({hash:await sha(s),usedAt:1,lastSeen:Date.now()})))],['context',{videos:[video,{...video,id:'w'}],comments:[],view:null,at:0}]]);
+  const stored=new Map([['tokens',await Promise.all(['one','two'].map(async s=>({hash:await sha(s),createdAt:Date.now(),usedAt:1,lastSeen:Date.now()})))],['context',{videos:[video,{...video,id:'w'}],comments:[],view:null,at:0}]]);
   const ops=[],tab={deserializeAttachment:()=>({authed:true}),send(text){const msg=JSON.parse(text);if(msg.type==='op')ops.push(msg.op);}};
   const storage={get:async key=>structuredClone(stored.get(key)),put:async(key,value)=>{stored.set(key,structuredClone(value));},delete:async keys=>{for(const key of [].concat(keys))stored.delete(key);}};
   const session=new ReviewSession({storage,getWebSockets:()=>[tab]},{});let n=0;

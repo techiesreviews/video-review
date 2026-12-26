@@ -1,8 +1,8 @@
 // The fleet's machine connection to the hosted worker (TOOLS-585): a protected admin route mints a machine
 // token that does not count toward the five agent connections, is never pushed out by Connect agent, and is
-// blocked by Disconnect until the reviewer chooses Connect agent again. Everything here is a fake: no network,
-// no Cloudflare, and the keys are made up for the test.
-import test from 'node:test';
+// blocked by Disconnect until the reviewer chooses Connect agent again. Also when keys of both kinds expire.
+// Everything here is a fake: no network, no Cloudflare, and the keys and the clock are made up for the test.
+import test,{beforeEach,mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 
@@ -11,6 +11,9 @@ const {default:worker,ReviewSession}=await import('../cloud/worker.js');
 
 const ORIGIN='https://video.example';
 const SESSION='a'.repeat(64);
+const DAY=86_400_000, WEEK=7*DAY, CUTOFF=Date.parse('2026-12-26T16:00:00Z');
+beforeEach(()=>{mock.timers.reset();mock.timers.enable({apis:['Date'],now:CUTOFF+DAY});});
+const later=ms=>mock.timers.setTime(Date.now()+ms);
 const ADMIN='test-admin-key-0123456789abcdefghijklmnop';
 
 // Every console line any test produces, so the last test can check no key or token was logged.
@@ -214,6 +217,116 @@ test('a renew keeps a connected fleet shown as connected, under its name',async(
   assert.ok(s.stored.get('context'),'the tab keeps sharing across a renew');
   assert.equal((await s.mcp(renewed)).status,200);
   assert.equal(s.stored.get('machine').client,'fleet','a first call that is not initialize keeps the name');
+});
+
+const lastStatus=s=>s.tab.sent.filter(m=>m.type==='status').at(-1);
+const SHARED={videos:[],comments:[],view:null};
+const EXPIRED=/disconnected.*expired after 7 days without use.*Connect agent/;
+
+test('a used key works until 7 days after its last use, and every use extends it',async()=>{
+  const s=setup(),token=await s.connect();
+  await s.mcp(token,initialize('agent'));
+  for(let i=0;i<3;i++){later(WEEK-1000);assert.equal((await s.mcp(token)).status,200,`use ${i+1}, just under 7 days after the one before`);}
+  later(WEEK+1000);
+  const out=await s.mcp(token);
+  assert.equal(out.status,401);assert.match(out.json.error.message,EXPIRED);
+});
+
+test('a key that was never used counts from when it was made',async()=>{
+  const under=setup(),young=await under.connect();later(WEEK-1000);
+  assert.equal((await under.mcp(young)).status,200);
+  const over=setup(),old=await over.connect();later(WEEK+1000);
+  assert.equal((await over.mcp(old)).status,401);
+});
+
+test('a call with an expired key does not bring it back',async()=>{
+  const s=setup(),token=await s.connect();
+  await s.mcp(token,initialize('agent'));later(WEEK+1000);
+  for(const message of [initialize('agent'),undefined,undefined])assert.equal((await s.mcp(token,message)).status,401);
+  assert.deepEqual(s.stored.get('tokens'),[],'it is gone from storage');
+});
+
+test('expired keys are not shown and take no place among the five',async()=>{
+  const s=setup(),old=[];
+  for(let i=0;i<4;i++){old.push(await s.connect());await s.mcp(old[i],initialize(`old ${i}`));}
+  later(WEEK-DAY);
+  const kept=await s.connect();await s.mcp(kept,initialize('kept'));
+  later(DAY+1000);
+  assert.deepEqual((await s.session.status()).agents.map(a=>a.client),['kept']);
+  for(let i=0;i<4;i++)assert.equal((await s.mcp(await s.connect(),initialize(`new ${i}`))).status,200);
+  assert.equal((await s.mcp(kept)).status,200,'the live key was not pushed out by expired ones');
+  assert.equal(lastStatus(s).agents.length,5);
+});
+
+test('an expired key that was never used does not show as waiting',async()=>{
+  const s=setup();await s.connect();
+  assert.equal(lastStatus(s).waiting,true);
+  later(WEEK+1000);
+  const {agents,waiting,connected}=await s.session.status();
+  assert.deepEqual({agents,waiting,connected},{agents:[],waiting:false,connected:false});
+});
+
+test('when the last key expires, what the tab shared is deleted, nothing new is kept and the tab hears it',async()=>{
+  const s=setup(),token=await s.connect();
+  await s.mcp(token,initialize('agent'));await s.shareContext(SHARED);
+  assert.ok(s.stored.get('context'));
+  later(WEEK+1000);
+  await s.shareContext(SHARED);
+  assert.equal(s.stored.get('context'),undefined);
+  assert.equal(lastStatus(s).connected,false);
+  const next=await s.connect();
+  const listed=await s.mcp(next,{jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'list_videos',arguments:{}}});
+  assert.equal(JSON.parse(listed.json.result.content[0].text).available,false,'a new agent does not read the old context');
+});
+
+test('what the tab shared stays while another connection is live',async()=>{
+  const s=setup(),token=await s.connect(),machine=(await s.mint()).json.token;
+  await s.mcp(token,initialize('agent'));await s.shareContext(SHARED);
+  later(DAY);await s.mcp(machine,initialize('fleet'));
+  later(WEEK-1000);
+  assert.equal((await s.mcp(token)).status,401);
+  assert.ok(s.stored.get('context'));
+  assert.deepEqual(lastStatus(s).agents.map(a=>a.client),['fleet']);
+});
+
+test('the machine token expires after 7 days without use, used or not, and a renew works',async()=>{
+  for(const used of [true,false]){
+    const s=setup(),before=(await s.mint()).json.token;
+    if(used){await s.mcp(before,initialize('fleet'));later(WEEK-1000);assert.equal((await s.mcp(before)).status,200,'just under 7 days');await s.shareContext(SHARED);}
+    later(WEEK+1000);
+    const out=await s.mcp(before);
+    assert.equal(out.status,401);assert.match(out.json.error.message,EXPIRED);
+    assert.equal(s.stored.get('context'),undefined);
+    const renewed=await s.mint();
+    assert.equal(renewed.status,200,'expired is not blocked');
+    assert.equal((await s.mcp(renewed.json.token,initialize('fleet'))).status,200);
+    assert.deepEqual(lastStatus(s).agents.map(a=>a.client),['fleet']);
+    assert.equal((await s.mcp(before)).status,401);
+  }
+});
+
+test('a machine token renewed before it expired gets its own 7 days',async()=>{
+  const s=setup();await s.mcp((await s.mint()).json.token,initialize('fleet'));
+  later(WEEK-DAY);const renewed=(await s.mint()).json.token;
+  later(WEEK-1000);assert.equal((await s.mcp(renewed)).status,200);
+});
+
+test('Disconnect still blocks the machine connection after more than 7 days',async()=>{
+  const s=setup();await s.mcp((await s.mint()).json.token,initialize('fleet'));
+  await s.disconnect();later(WEEK+DAY);
+  assert.equal((await s.session.status()).connected,false);
+  assert.equal((await s.mint()).status,409);
+});
+
+test('Connect agent keys made before the cut-off stop working, also when just used; later ones and the machine token do not',async()=>{
+  mock.timers.setTime(CUTOFF-1);
+  const s=setup(),machine=(await s.mint()).json.token,secrets=['b','c'].map(c=>c.repeat(43));
+  const hashes=await Promise.all(secrets.map(async x=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x))).toString('hex')));
+  mock.timers.setTime(CUTOFF+1000);
+  s.stored.set('tokens',hashes.map((hash,i)=>({hash,createdAt:CUTOFF-1+i,usedAt:CUTOFF+500,lastSeen:CUTOFF+500})));
+  assert.equal((await s.mcp(`vr_${SESSION}_${secrets[0]}`)).status,401,'made one millisecond before');
+  assert.equal((await s.mcp(`vr_${SESSION}_${secrets[1]}`)).status,200,'made at the cut-off');
+  assert.equal((await s.mcp(machine)).status,200);
 });
 
 test('no admin key or token appears in any log line, error or stored record',async()=>{
