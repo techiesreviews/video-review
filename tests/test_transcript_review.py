@@ -135,8 +135,9 @@ class TranscriptReviewTests(unittest.TestCase):
             self.assertEqual([c['startMs'] for c in store.comments(self.data)],moved)
 
     def test_render_retimes_comments_and_preserves_original_anchors(self):
+        store.write(self.data/'manifest.json',[{**self.video,'path':str(Path(self.temp.name)/'v.mp4')}])
         _,c=store.apply(self.data,{'action':'add','videoId':'v','startMs':1500,'endMs':1800,'text':'Keep this'})
-        store.rebase_comments(self.data,self.video,[[330,360]],1000)
+        store.update_render(self.data,'v',1000,[[330,360]],correction=True)
         changed=store.comments(self.data)[0]
         self.assertEqual(changed['id'],c['id']);self.assertEqual(changed['startMs'],500)
         self.assertEqual(changed['sourceSpans'][0]['sourceStartFrame'],345)
