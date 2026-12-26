@@ -8,9 +8,10 @@ import {mkdtemp,writeFile,mkdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-transcript-panel-')),port=Number(process.env.TRANSCRIPT_PANEL_PORT||8896),base=`http://127.0.0.1:${port}`;
-const python=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3');
 const media=join(temp,'words.mp4'),fps=30;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i',`color=c=0x1b1f3b:s=320x180:r=${fps}:d=8`,'-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=8','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
 assert.equal(encoded.status,0,encoded.stderr);
@@ -18,11 +19,11 @@ const words=[];for(let i=0;i<16;i++)words.push({id:'W'+i,text:'word'+i,startMs:i
 await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'words',title:'Transcript panel test',label:'Synthetic',path:media,fps,durationMs:8000,keepRanges:[[0,240]]}]));
 await mkdir(join(temp,'transcripts'));
 
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 const shots=process.env.TRANSCRIPT_PANEL_SHOTS;
 let browser;
 try{
-  for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+  await waitForApp(base,{tries:80});
   browser=await chromium.launch({headless:true});
   for(const [name,viewport] of [['desktop',{width:1440,height:960}],['phone',{width:390,height:844}]]){
     // A fresh transcript and comment list for each width.

@@ -6,8 +6,9 @@ import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,dirname,basename} from 'node:path';
 import assert from 'node:assert/strict';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-player-settings-'));
-const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA,'Programs/Python/Python313/python.exe');
 const port=Number(process.env.PLAYER_SETTINGS_PORT||8895),base=`http://127.0.0.1:${port}`;
 const media=join(temp,'player.mp4'),durationMs=6000;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0x1b1f3b:s=640x360:r=30:d=6','-f','lavfi','-i','sine=frequency=330:sample_rate=48000:duration=6','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
@@ -16,10 +17,10 @@ const words=[];for(let n=0;n<20;n++){const startMs=200+n*280;words.push({id:'wor
 await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'player',title:'Player test',label:'Synthetic',path:media,fps:30,durationMs},{id:'second',title:'Second video',label:'Synthetic',path:media,fps:30,durationMs}]));
 await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[{id:'seeded-note',videoId:'player',author:'you',text:'Seeded note',startMs:3000,endMs:null,status:'open',createdAt:'2026-01-01T00:00:00Z',replies:[]}]}));await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/player.json'),JSON.stringify({words,cuts:[],revision:'synthetic-player'}));
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
- for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
+ await waitForApp(base,{tries:60});
  browser=await chromium.launch({headless:true});
  const watchDecodes=p=>p.addInitScript(()=>{
    window.decodes=[];
@@ -174,7 +175,6 @@ const panel=key=>`.panel[data-panel=${key}]`;
  await page.locator('#videoSelect').selectOption('second',{force:true});await page.waitForFunction(()=>document.querySelector('video').readyState>=2&&document.querySelector('#speed').textContent==='1×');
  assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),1,'A newly chosen video plays at 1×.');
  await page.locator('#videoSelect').selectOption('player',{force:true});await ready();
- await page.locator('[data-speed]').first().evaluate(n=>n.click());await page.locator('[data-speed="1"]').evaluate(n=>n.click());
  // Keyboard: a speed chosen with Enter hands focus back to the speed button; the button says the speed aloud.
  await page.locator('#speed').focus();await page.keyboard.press('Enter');await page.locator('[data-speed="2"]').focus();await page.keyboard.press('Enter');
  assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),2);

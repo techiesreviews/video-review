@@ -4,27 +4,25 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
+import {wav} from './wav.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=resolve('.');await mkdir('.scratch',{recursive:true});
 const temp=await mkdtemp(resolve('.scratch/backend-browser-'));
 const port=Number(process.env.BACKEND_PORT||8897),base=`http://127.0.0.1:${port}`;
 const shots=process.env.BACKEND_SHOTS;
-const media=join(temp,'local.wav'),sampleRate=8000,frames=sampleRate*3,wav=Buffer.alloc(44+frames*2);
-wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
-wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(sampleRate,24);wav.writeUInt32LE(sampleRate*2,28);
-wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(frames*2,40);
-await writeFile(media,wav);
+const media=join(temp,'local.wav');
+await writeFile(media,wav(8000,8000*3));
 await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'local-only',title:'Local fixture',label:'Local cut',path:media,fps:30,durationMs:3000}]));
 await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[{id:'local-note',videoId:'local-only',author:'you',text:'Local note retained',startMs:0,endMs:null,status:'open',createdAt:'2026-01-01T00:00:00Z',replies:[]}]}));
 await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/local-only.json'),JSON.stringify({revision:'original',words:[{id:'W1',text:'Local words retained',startMs:0,endMs:500}]}));
 const originals=await Promise.all(['manifest.json','comments.json','transcripts/local-only.json'].map(async name=>[name,await readFile(join(temp,name),'utf8')]));
-const server=spawn(process.env.VIDEO_REVIEW_PYTHON||'python3',[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,stdio:'ignore'});
 let browser;
 try{
-  let ready=false;
-  for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}
-  assert.ok(ready,'synthetic local server started');
+  await waitForApp(base,{tries:80});
   browser=await chromium.launch({headless:true});
   if(shots)await mkdir(shots,{recursive:true});
   for(const width of [1440,390])for(const colorScheme of ['light','dark']){

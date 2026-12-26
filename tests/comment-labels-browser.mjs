@@ -1,11 +1,12 @@
 // Use a synthetic backup in a fresh browser, with no network or real review data.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {load,serveWeb} from './serve-web.mjs';
 
 const video={id:'v',title:'Review',label:'Cut',durationMs:10000,fps:30};
 const old={id:'old',videoId:'v',startMs:1500,endMs:null,category:'edit',status:'open',text:'Old note',createdAt:'2026-01-01T00:00:00Z'};
 const ai={...old,id:'ai',author:'ai',text:'Mix',startMs:5000,endMs:7000,labels:['Music']};
-const backup=JSON.stringify({videos:[video],comments:[old,ai,{...old,id:'same',startMs:5000,endMs:8000,text:'Same frame'}]});
+const backup={videos:[video],comments:[old,ai,{...old,id:'same',startMs:5000,endMs:8000,text:'Same frame'}]};
 const browser=await chromium.launch();
 try{
   for(const width of [1440,390]){
@@ -13,18 +14,10 @@ try{
     page.setDefaultTimeout(5000);
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    await page.route('**/*',route=>{
-      const {hostname,pathname}=new URL(route.request().url());
-      if(hostname!=='review.example')return route.abort();
-      if(pathname==='/api/local')return route.fulfill({json:{local:false}});
-      return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});
-    });
+    await page.route('**/*',serveWeb);
     await page.routeWebSocket('**/api/tab/**',()=>{});
     await page.goto('https://review.example');
-    await page.locator('#moreBtn').click();
-    const file=page.waitForEvent('filechooser');
-    await page.locator('#importBtn').click();
-    await (await file).setFiles({name:'review.json',mimeType:'application/json',buffer:Buffer.from(backup)});
+    await load(page,backup);
     const comments=async()=>{
       if(width===390)await page.locator('.panel[data-on] [data-tab=comments]').tap();
       await page.locator('#noteText').waitFor();

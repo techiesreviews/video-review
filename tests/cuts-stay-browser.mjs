@@ -4,19 +4,17 @@
 // CUTS_FILTER=<part of a name> runs those cases only; CUTS_SHOTS=<folder> saves pictures, light and dark.
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {join} from 'node:path';
-import {closeAll,hosted,local,pause,until,words} from './review-pages.mjs';
+import {hosted,local,pause,runner,screenshots,until,words} from './review-pages.mjs';
 
 const shots=process.env.CUTS_SHOTS;if(shots)await mkdir(shots,{recursive:true});
-const jobs=[];
-function check(name,modes,run){if(!process.env.CUTS_FILTER||name.includes(process.env.CUTS_FILTER))for(const mode of modes)for(const width of [1440,390])jobs.push({name,mode,width,run});}
 const both=[hosted,local];
 const showText=async(page,width)=>{if(width===390)await page.locator('.panel[data-on] [data-tab=text]').click();await page.locator('.transcript-word').first().waitFor();};
+const {check,run}=runner({suite:'cuts-stay-browser',filter:process.env.CUTS_FILTER,show:showText,workers:6});
 const word=(page,i)=>page.locator('.transcript-word').nth(i),struck=page=>page.locator('.transcript-word.removed-word').evaluateAll(nodes=>nodes.map(n=>n.textContent.trim()));
 const cutWord=async(page,i)=>{await word(page,i).click();await page.locator('.bar-delete').click();};
 const shows=(page,...texts)=>until(`struck through: ${texts}`,async()=>String(await struck(page))===String(texts));
 const held=async review=>(await review.cuts()).flatMap(e=>e.wordIds).sort();
-const shot=async(page,name,width)=>{if(!shots)return;for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});await pause(250);await page.screenshot({path:join(shots,`${name}-${width}-${scheme}.png`)});}};
+const shot=(page,name,width)=>screenshots(page,shots,name,width);
 
 check('a tab that has not heard of a cut saves its own next to it',both,async(review,width)=>{
   const {page}=review,behind=await review.other({deaf:true});await showText(behind,width);
@@ -72,14 +70,4 @@ check('a cut or an Undo made while a new render with the same words came in is n
   await behind.locator('.bar-delete').click();await shows(behind,'word1');assert.deepEqual(await held(review),['W1']);
 });
 
-let failed=0;
-async function work(){for(let job;job=jobs.shift();){
-  const {name,mode,width,run}=job,label=`${name}, ${mode===hosted?'hosted':'on this computer'}, at ${width}`;let review;
-  try{review=await mode(width,'light');await showText(review.page,width);await run(review,width);assert.deepEqual(review.errors,[]);console.log(`PASS ${label}`);}
-  catch(error){failed++;console.log(`FAIL ${label}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
-  finally{await review?.close();}
-}}
-await Promise.all(Array.from({length:6},work));
-await closeAll();
-console.log(`RESULT: ${failed?'FAILED':'ok'} cuts-stay-browser ${failed} failed`);
-process.exitCode=failed?1:0;
+await run();

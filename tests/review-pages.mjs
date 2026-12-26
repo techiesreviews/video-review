@@ -1,19 +1,22 @@
 // One small made-up review, open in a real page: hosted (comments in the browser) or against the local app. Shared by
 // the browser checks that need both (tests/typed-words-browser.mjs, tests/cuts-stay-browser.mjs).
 import {execFileSync,spawn} from 'node:child_process';
+import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import {PYTHON} from './python.mjs';
+import {load,serveWeb} from './serve-web.mjs';
+import {wav} from './wav.mjs';
 
-const PYTHON=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3');
-export const video={id:'v',title:'Review',label:'Cut',durationMs:8000,fps:30,keepRanges:[[0,240]]},other={...video,id:'w',title:'Another video',label:'Other'};
+export const video={id:'v',title:'Review',label:'Cut',durationMs:8000,fps:30,keepRanges:[[0,240]]};
+const other={...video,id:'w',title:'Another video',label:'Other'};
 export const mine={id:'mine',videoId:'v',startMs:1000,endMs:null,category:'edit',status:'open',author:'you',text:'Mine',createdAt:'2026-01-01T00:00:00Z',replies:[]};
 export const second={...mine,id:'second',startMs:2000,text:'Second'};
 export const words=[0,1,2,3].map(i=>({id:'W'+i,text:'word'+i,startMs:i*1000+50,endMs:i*1000+900}));
-export const transcripts={v:{words,cuts:[],revision:'synthetic'}};
-const wav=Buffer.alloc(44+8000*8*2);
-wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+const transcripts={v:{words,cuts:[],revision:'synthetic'}};
+const silence=wav(8000,8000*8);
 
 const temp=await mkdtemp(join(tmpdir(),'video-review-pages-')),browser=await chromium.launch();
 /** Ends the browser and clears the made-up reviews. */
@@ -34,10 +37,7 @@ export async function hosted(width,colorScheme){
   let ws,n=0;const answers=new Map();
   // On the context, so a page that another page opens has them too.
   await context.addInitScript(()=>{delete window.showOpenFilePicker;});
-  await context.route('**/*',route=>{const {hostname,pathname}=new URL(route.request().url());
-    if(hostname!=='review.example')return route.abort();
-    if(pathname==='/api/local')return route.fulfill({json:{local:false}});
-    return route.fulfill({path:'web'+(pathname==='/'?'/index.html':pathname)});});
+  await context.route('**/*',serveWeb);
   await context.routeWebSocket('**/api/tab/**',socket=>{ws=socket;socket.onMessage(text=>{const msg=JSON.parse(text);if(msg.type==='op-result')answers.get(msg.id)?.(msg);});socket.send(JSON.stringify({type:'status',connected:true,agents:[],waiting:true}));});
   const tab=async({deaf=false}={})=>{
     const page=await context.newPage();page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
@@ -46,8 +46,7 @@ export async function hosted(width,colorScheme){
     await page.goto('https://review.example');return page;
   };
   const page=await tab();
-  await page.locator('#moreBtn').click();const chooser=page.waitForEvent('filechooser');await page.locator('#importBtn').click();
-  await (await chooser).setFiles({name:'review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({videos:[video,other],comments:[mine,second],transcripts}))});
+  await load(page,{videos:[video,other],comments:[mine,second],transcripts});
   await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');
   const stored=()=>page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review');open.onsuccess=()=>{const read=open.result.transaction('kv').objectStore('kv').get('state');read.onsuccess=()=>{open.result.close();done(read.result);};};}));
   return {page,errors,mode:'hosted',other:tab,
@@ -68,7 +67,7 @@ print(json.dumps({'ok':not r.get('isError'),'said':r['content'][0]['text']}))`;
 export async function local(width,colorScheme){
   const data=await mkdtemp(join(temp,'local-')),media=join(data,'silence.wav'),errors=[];
   const put=async(name,value)=>{await writeFile(join(data,name+'.new'),JSON.stringify(value));await rename(join(data,name+'.new'),join(data,name));};
-  await writeFile(media,wav);await mkdir(join(data,'transcripts'));
+  await writeFile(media,silence);await mkdir(join(data,'transcripts'));
   await put('manifest.json',[video,other].map(v=>({...v,path:media})));await put('comments.json',{comments:[mine,second]});await put('transcripts/v.json',transcripts.v);
   const server=spawn(PYTHON,['-u','server.py','--port','0','--data-dir',data],{windowsHide:true,stdio:['ignore','pipe','ignore']});
   const gone=new Promise(done=>server.once('exit',done));
@@ -80,7 +79,7 @@ export async function local(width,colorScheme){
   return {page,errors,mode:'local',other:async options=>{const p=await tab(options);if(await p.locator('#videoTitle').textContent()!=='Review')throw Error('wrong video');return p;},
     saved:async()=>JSON.parse(await readFile(join(data,'comments.json'),'utf8')).comments,
     cuts:async()=>JSON.parse(await readFile(join(data,'transcripts/v.json'),'utf8')).draftEdits??[],
-    newRender:async()=>{execFileSync(PYTHON,['-c',SET_TRANSCRIPT,data,JSON.stringify(transcripts.v)],{windowsHide:true});const other=Buffer.from(wav);other.writeInt16LE(1,44);await writeFile(media,other);
+    newRender:async()=>{execFileSync(PYTHON,['-c',SET_TRANSCRIPT,data,JSON.stringify(transcripts.v)],{windowsHide:true});const other=Buffer.from(silence);other.writeInt16LE(1,44);await writeFile(media,other);
       execFileSync(PYTHON,['-c',"import sys;from pathlib import Path;import review_store as s;s.update_render(Path(sys.argv[1]),'v',8000,[[0,240]])",data],{windowsHide:true});},
     sendWords:async transcript=>JSON.parse(execFileSync(PYTHON,['-c',SET_TRANSCRIPT,data,JSON.stringify(transcript)],{encoding:'utf8',windowsHide:true})),
     change:edit=>readFile(join(data,'comments.json'),'utf8').then(text=>{const all=JSON.parse(text);edit(all.comments);return put('comments.json',all);}),
@@ -94,4 +93,31 @@ export async function local(width,colorScheme){
       return {go,sent:()=>sent,stop:()=>page.unroute('**/api/comments',handle)};
     },
     close:async()=>{await context.close();server.kill();await gone;}};
+}
+
+/** A picture of the page in the folder `shots`, light and dark; none without a folder. */
+export async function screenshots(page,shots,name,width){
+  if(!shots)return;
+  for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});await pause(250);await page.screenshot({path:join(shots,`${name}-${width}-${scheme}.png`)});}
+}
+/** The checks of one suite. check() adds one in each mode at both widths, enqueue() a single one; filter is a part of
+ *  the names to run. show(page,width) puts the panel they need on screen. run() does them, `workers` at a time: each
+ *  review has its own browser context and its own server, so they run beside each other. */
+export function runner({suite,filter,show,workers}){
+  const jobs=[];let failed=0;
+  const enqueue=job=>jobs.push(job);
+  const check=(name,modes,run)=>{if(!filter||name.includes(filter))for(const mode of modes)for(const width of [1440,390])enqueue({name,mode,width,run});};
+  async function work(){for(let job;job=jobs.shift();){
+    const {name,mode,width,run}=job,label=`${name}, ${mode===hosted?'hosted':'on this computer'}, at ${width}`;let review;
+    try{review=await mode(width,'light');await show(review.page,width);await run(review,width);assert.deepEqual(review.errors,[]);console.log(`PASS ${label}`);}
+    catch(error){failed++;console.log(`FAIL ${label}: ${error.message.split('\n').slice(0,6).join(' ')}`);}
+    finally{await review?.close();}
+  }}
+  const run=async()=>{
+    await Promise.all(Array.from({length:workers},work));
+    await closeAll();
+    console.log(`RESULT: ${failed?'FAILED':'ok'} ${suite} ${failed} failed`);
+    process.exitCode=failed?1:0;
+  };
+  return {check,enqueue,run};
 }

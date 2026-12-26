@@ -15,9 +15,10 @@ import {resolve4} from 'node:dns/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
+import {PYTHON} from './python.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-save-answer-')),port=Number(process.env.SAVE_ANSWER_PORT||8897);
-const python=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3'),shots=process.env.SAVE_ANSWER_SHOTS;
+const shots=process.env.SAVE_ANSWER_SHOTS;
 const media=join(temp,'words.mp4'),fps=30;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i',`color=c=0x1b1f3b:s=320x180:r=${fps}:d=8`,'-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=8','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media]);
 assert.equal(encoded.status,0,String(encoded.error||encoded.stderr));
@@ -52,7 +53,7 @@ const proxy=createServer((request,answer)=>{
   });
   onward.on('error',()=>answer.destroy());answer.on('close',()=>onward.destroy());request.pipe(onward);
 });
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser,tunnel,base,found=[];
 try{
   let up=false,why='no answer';
