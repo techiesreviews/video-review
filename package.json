@@ -7,16 +7,7 @@
     "check:browser": "node tests/backend-browser.mjs && node tests/sync-browser.mjs && node tests/join-fade-browser.mjs && node tests/transcript-panel-browser.mjs && node tests/save-answer-browser.mjs && node tests/listening-browser.mjs && node tests/big-waveform-browser.mjs && node tests/cut-preview-browser.mjs && node tests/player-settings-browser.mjs && node tests/panels-browser.mjs && node tests/preview-browser.mjs && node tests/comment-labels-browser.mjs && node tests/versions-browser.mjs && node tests/demo-browser.mjs && node tests/comment-fixes-browser.mjs && node tests/typed-words-browser.mjs && node tests/cuts-stay-browser.mjs",
     "test:cut": "node --test tests/transcript.test.mjs tests/cut-preview.test.mjs && node tests/cut-preview-browser.mjs"
   },
-  "overrides": {
-    "ws": "8.23.0",
-    "zod": "4.6.7"
-  },
   "dependencies": {
-    "@remotion/cli": "4.0.539",
-    "hyperframes": "0.8.207",
-    "playwright": "1.64.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "remotion": "4.0.539"
+    "playwright": "1.64.1"
   }
 }
