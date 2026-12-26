@@ -472,7 +472,7 @@ async function browserBackend(events){
       if(old?.key===key&&urls.has(v.id))return {url:urls.get(v.id)};
       if(cached?.key===key&&cached.file instanceof Blob)return useFile(v.id,cached.file,false);
       if(handle&&!staleHandle)return {needsPermission:true,newRender:!!v.mediaRevision,fileName:v.fileName,grant:async()=>{if(await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permission was not given.');return openFile(v,await handle.getFile(),handle,false,true);}};
-      return {needsFile:true,newRender:!!v.mediaRevision,fileName:v.fileName};
+      return {newRender:!!v.mediaRevision,fileName:v.fileName};
     },
     /** Opens the file for an existing version (an agent's new cut, or after the browser forgot it). */
     async attach(v,file,handle){const opened=await openFile(v,file,handle,true);await change(saved=>{const video=saved.videos.find(x=>x.id===v.id);if(video)video.fileName=file.name;});return opened;},
@@ -483,7 +483,6 @@ async function browserBackend(events){
       const entry={id,title,label:`${title} · ${file.name}`,fps,durationMs,fileName:file.name,fileSize:file.size,fingerprint:checked.fingerprint};
       const v=await change(saved=>{const video=checkVideo(entry,saved.videos);saved.videos.push(video);return video;}),mediaRemembered=await rememberFile({...v},file,handle);useFile(id,file,true);return {...v,mediaRemembered};
     },
-    async updateVideo(id,changes){await change(saved=>{const v=saved.videos.find(x=>x.id===id);if(v)Object.assign(v,changes);});},
     async searchVideos(query){
       const saved=new Set([...state.videos,...(state.archivedVideos||[]).map(a=>a.video)].map(v=>v.id));
       const available=[...renders.values()].filter(r=>!saved.has(r.id));

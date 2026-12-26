@@ -226,7 +226,7 @@ export function isValid(layout) {
     &&Array.isArray(layout.hidden)&&layout.hidden.every(key=>PANELS.includes(key))&&visible(layout).length>0;
 }
 
-export const PANELS_KEY='techies-review-panels';
+const PANELS_KEY='techies-review-panels';
 /** The saved layouts, one for wide windows and one for phones; a missing, broken or blocked one is the first layout. */
 export function readLayouts(storage) {
   let saved={};

@@ -6,7 +6,7 @@ export const SPEEDS=[0.5,1,2];
 export const speedLabel=rate=>`${rate}×`;
 
 /** How far ← and → move in the "seconds" setting. j and l still jump five seconds. */
-export const ARROW_SECONDS_MS=1000;
+const ARROW_SECONDS_MS=1000;
 /** Where ← (direction -1) or → (+1) goes from a time: one frame, or one second. */
 export function arrowStep(ms,direction,{mode,fps}){
   return mode==='seconds'?ms+direction*ARROW_SECONDS_MS:(frame(ms,fps)+direction)*1000/fps;

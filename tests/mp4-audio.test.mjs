@@ -140,7 +140,7 @@ test('every frame of the sound is found where its chunk puts it, across runs of 
   assert.deepEqual([...track.offsets],[1000,1100,1201,5000,5103,5207,9000,9106]);
   assert.deepEqual([...track.starts],[0,1024,2048,3072,4096,5120,6144,7168,8192]);
   assert.equal(track.scale,48000);
-  assert.deepEqual(track.config,{profile:1,frequency:3,channels:2,sampleRate:48000});
+  assert.deepEqual(track.config,{profile:1,frequency:3,channels:2});
 });
 
 test('64-bit chunk offsets, past 4 GB, are read whole',()=>{
@@ -162,12 +162,12 @@ test('the edit list: the encoder\'s start-up frame is skipped, and a track that 
 });
 
 test('AAC settings: plain AAC, HE-AAC named by its core, a MOV\'s wave box; MP3 sound is refused',()=>{
-  assert.deepEqual(audioConfig(LC_48K_STEREO),{profile:1,frequency:3,channels:2,sampleRate:48000});
+  assert.deepEqual(audioConfig(LC_48K_STEREO),{profile:1,frequency:3,channels:2});
   // HE-AAC at 48 kHz: object type 5, core frequency index 6 (24 kHz), two channels, output index 3, core object type 2.
   // 00101 0110 0010 0011 00010 000
-  assert.deepEqual(audioConfig(u8(0b00101011,0b00010001,0b10001000,0)),{profile:1,frequency:6,channels:2,sampleRate:24000});
+  assert.deepEqual(audioConfig(u8(0b00101011,0b00010001,0b10001000,0)),{profile:1,frequency:6,channels:2});
   // A mono 44.1 kHz LC: 00010 0100 0001 000.
-  assert.deepEqual(audioConfig(u8(0b00010010,0b00001000)),{profile:1,frequency:4,channels:1,sampleRate:44100});
+  assert.deepEqual(audioConfig(u8(0b00010010,0b00001000)),{profile:1,frequency:4,channels:1});
   // 00010 1111 (a frequency written out in full, which ADTS cannot name) 0010.
   assert.throws(()=>audioConfig(u8(0b00010111,0b10010000,0,0,0)),/unusual sample rate/,'an unlisted frequency');
   assert.throws(()=>audioConfig(u8(0b00010001,0b11000000)),/channel layout/,'channel layout 8');

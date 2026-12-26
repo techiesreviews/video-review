@@ -3,13 +3,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-import {keptRanges,cutLength,fileToCut,cutToFile,jumpPlan,JOIN_FADE_MS,removedRanges,playbackRemovals,skipRemoved} from '../web/cut-core.js';
+import {keptRanges,cutLength,cutToFile,jumpPlan,JOIN_FADE_MS,removedRanges,playbackRemovals,skipRemoved} from '../web/cut-core.js';
 import {wordsInSpan,normalizeTranscript} from '../web/transcript-core.js';
 import {applyChange,checkVideo,describe} from '../web/review-core.js';
 import {applyRender} from '../web/versions.js';
 import {createCutPlayback} from '../web/cut-playback.js';
 
 const edits=[{startMs:2000,endMs:3000},{startMs:5000,endMs:6000}],duration=8000;
+
+/** Review-file time to cut time. A position inside a removal maps to its join. */
+function fileToCut(ms,durationMs,edits=[]){
+  let cut=0;if(!(ms>0))return 0;
+  for(const [a,b] of keptRanges(durationMs,edits)){if(ms<a)return cut;if(ms<b)return cut+ms-a;cut+=b-a;}
+  return cut;
+}
 
 test('kept ranges are what is left after removals, clipped to the file',()=>{
   assert.deepEqual(keptRanges(duration,[]),[[0,8000]]);

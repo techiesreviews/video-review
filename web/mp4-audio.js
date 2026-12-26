@@ -12,8 +12,6 @@ const MOST_INDEX_BYTES=256*1024*1024;
 const MOST_FRAMES=2**24;
 // The largest frame an ADTS header can carry: its 13-bit length counts the 7-byte header too.
 const LARGEST_FRAME=8191-7;
-// AAC sampling frequencies by index (ISO 14496-3), as an ADTS header names them.
-const RATES=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
 // An AAC frame decodes with the help of the one before it, so each stretch starts this many frames early and the
 // sound of those frames is dropped: the decoder starts from nothing at every stretch, and without them each stretch
 // would begin with a short false quiet.
@@ -34,7 +32,7 @@ const i32=(b,i)=>u32(b,i)|0;
 const i64=(b,i)=>i32(b,i)*2**32+u32(b,i+4);
 const type=(b,i)=>String.fromCharCode(b[i],b[i+1],b[i+2],b[i+3]);
 
-/** The boxes in bytes[from..to): {type, start, body, end} with body the first byte after the header. */
+/** The boxes in bytes[from..to): {type, body, end} with body the first byte after the header. */
 function boxes(bytes,from=0,to=bytes.length){
   const out=[];
   for(let at=from;at+8<=to;){
@@ -42,7 +40,7 @@ function boxes(bytes,from=0,to=bytes.length){
     if(size===1){if(at+16>to)break;size=u64(bytes,at+8);body=at+16;}
     else if(size===0)size=to-at;
     if(size<body-at||at+size>to)throw new NotReadable('The video file\'s index is damaged.');
-    out.push({type:type(bytes,at+4),start:at,body,end:at+size});at+=size;
+    out.push({type:type(bytes,at+4),body,end:at+size});at+=size;
   }
   return out;
 }
@@ -79,7 +77,7 @@ export function audioConfig(asc){
   if(aot===5||aot===29){if(bits(4)===15)bits(24);aot=objectType();}
   if(aot<1||aot>4)throw new NotReadable('This video\'s sound is not plain AAC.');
   if(channels<1||channels>7)throw new NotReadable('This video\'s sound has a channel layout this reader does not know.');
-  return {profile:aot-1,frequency,channels,sampleRate:RATES[frequency]};
+  return {profile:aot-1,frequency,channels};
 }
 
 /** The AudioSpecificConfig inside an esds box (its ES and decoder config descriptors), or null. */
@@ -141,7 +139,7 @@ export function soundTrack(moov){
     if(count>MOST_FRAMES||!fixed&&!fits(stsz,12,count,4))throw damaged();
     const stts=box('stts'),timeRuns=u32(moov,stts.body+4);if(!fits(stts,8,timeRuns,8))throw damaged();
     let timed=0;for(let e=0;e<timeRuns;e++)timed+=u32(moov,stts.body+8+e*8);
-    const stco=stbl&&child(moov,stbl,'stco'),co64=stbl&&child(moov,stbl,'co64'),table=stco||co64;if(!table)throw damaged();
+    const stco=child(moov,stbl,'stco'),co64=child(moov,stbl,'co64'),table=stco||co64;if(!table)throw damaged();
     const chunks=u32(moov,table.body+4);if(!fits(table,8,chunks,stco?4:8))throw damaged();
     const stsc=box('stsc'),runs=u32(moov,stsc.body+4);if(!fits(stsc,8,runs,12))throw damaged();
     const runFirst=r=>r<runs?u32(moov,stsc.body+8+r*12)-1:chunks,perChunk=r=>u32(moov,stsc.body+12+r*12);
@@ -187,9 +185,9 @@ export function adtsHeader({profile,frequency,channels},size){
   return Uint8Array.of(0xFF,0xF1,profile<<6|frequency<<2|channels>>2,(channels&3)<<6|length>>11,length>>3&255,(length&7)<<5|0x1F,0xFC);
 }
 
-/** The frames [first, last) in stretches of about stretchMs of sound each: [[first, last], …]. */
-export function stretches(track,stretchMs=20000){
-  const out=[],step=stretchMs/1000*track.scale,count=track.sizes.length;
+/** The frames [first, last) in stretches of about 20 s of sound each: [[first, last], …]. */
+export function stretches(track){
+  const out=[],step=20*track.scale,count=track.sizes.length;
   for(let first=0;first<count;){
     let last=first+1;while(last<count&&track.starts[last+1]-track.starts[first]<=step)last++;
     out.push([first,last]);first=last;
@@ -232,7 +230,7 @@ export async function adtsFile(track,first,last,read){
 export function placement(track,first,last,rate){
   const lead=Math.max(0,first-LEAD_FRAMES);
   const clock=tick=>Math.round(((tick-track.skip)/track.scale+track.delayMs/1000)*rate);
-  const from=Math.max(0,clock(Math.max(track.starts[first],track.skip))),to=Math.max(from,clock(Math.min(track.starts[last],track.end??Infinity)));
+  const from=Math.max(0,clock(Math.max(track.starts[first],track.skip))),to=Math.max(from,clock(Math.min(track.starts[last],track.end)));
   const drop=Math.max(0,Math.round((Math.max(track.starts[first],track.skip)-track.starts[lead])/track.scale*rate));
   return {lead,drop,from,to};
 }

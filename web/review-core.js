@@ -6,7 +6,7 @@ import RULES from './review-rules.json' with {type:'json'};
 import {frame,timecode} from './time-format.js';
 
 export {RULES,timecode};
-export const AUTHORS=RULES.authors;
+const AUTHORS=RULES.authors;
 const M=RULES.messages,LIMITS=RULES.limits,TRIM=new Set(RULES.trimCharacters);
 const SECONDS=new RegExp(RULES.patterns.seconds),TIMECODE=new RegExp(RULES.patterns.timecode),VIDEO_ID=new RegExp(RULES.patterns.videoId);
 /** Length in characters (code points), as Python counts it: an emoji is one character, not two. */

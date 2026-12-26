@@ -208,7 +208,7 @@ test('restoring one word in the middle of a cut splits it in two, keeping its ou
   const {editing,calls}=setup();editing.setLoudness('v',loudness());
   editing.selectWords(1,3);await editing.remove();
   const [cut]=editing.edits();
-  const back=await editing.restoreWords(['W2']);
+  await editing.restoreWords(['W2']);
   assert.deepEqual(editing.edits().map(words),[['W1'],['W3']]);
   const [left,right]=editing.edits();
   assert.equal(left.startMs,cut.startMs);assert.equal(right.endMs,cut.endMs);
@@ -216,7 +216,6 @@ test('restoring one word in the middle of a cut splits it in two, keeping its ou
   assert.ok(!heard(editing,1)&&!heard(editing,3),'the words either side stay cut');
   assert.equal(left.commentId,cut.commentId);assert.equal(right.commentId,cut.commentId);
   assert.deepEqual(calls.cancels,[],'the note still has words in the cut');
-  assert.equal(back.first,2);assert.equal(back.last,2);
   await editing.restoreWords(['W1']);
   assert.deepEqual(editing.edits().map(words),[['W3']]);
   await editing.restoreWords(['W3']);

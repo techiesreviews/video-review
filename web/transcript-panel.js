@@ -15,7 +15,7 @@ const $=s=>document.querySelector(s);
 const stamp=ms=>clock(ms,{places:3,hours:false});
 function element(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node;}
 
-export function createTranscriptPanel({media,seek,playContext,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},landed=async()=>false,showError,pause=()=>{},cutsOn=()=>true,notify=()=>{},togglePlay=()=>{},agentConnected=async()=>false}){
+export function createTranscriptPanel({media,seek,playContext,request,updateRequest,cancelRequest=async()=>{},keepNote=()=>{},landed=async()=>false,showError,pause=()=>{},cutsOn=()=>true,togglePlay=()=>{},agentConnected=async()=>false}){
   // drawnJoins: the joins the marks on screen were drawn from (drawJoins); drawnCutPauses likewise (drawCutPauses).
   let drawnJoins=null,drawnCutPauses=null,wordNodes=[],spaceNodes=[],highlighted=-1,videoId=null,loadToken=0,dragAnchor=null,dragEnd=null,dragMoved=false,dragShift=false,suppressClick=false,pendingFocus=null;
   const body=$('#transcriptText');
@@ -133,18 +133,17 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const selected=editing.selectWords(a,b);showNote();
     for(let i=0;i<wordNodes.length;i++)wordNodes[i].classList.toggle('selected',i>=selected.a&&i<=selected.b);
     markSpaces();
-    $('#selectionTime').textContent=`${stamp(selected.startMs)} – ${stamp(selected.endMs)}`;
-    $('#selectionQuote').textContent=selected.quote;showBar();selectionState();if(focus)focusBar();
+    showBar();selectionState();if(focus)focusBar();
   }
   // play: false when a selection comes back after a reload, so the playhead stays where it is.
   function chooseCut(cut,node=null,{play=true,focus=true}={}){
     takeAlong();clear();editing.selectCut(cut);
-    $('#selectionTime').textContent=stamp(cut.atMs);$('#selectionQuote').textContent='Join '+cut.id+' — listen before and after the cut';showBar(node);
+    showBar(node);
     if(play)seek(cut.atMs);
     selectionState();if(focus)focusBar();
   }
   function choosePause(previous,next,node,{play=true,focus=true}={}){
-    takeAlong();clearView();const selected=editing.selectPause(previous,next);$('#selectionTime').textContent=`${stamp(selected.startMs)} – ${stamp(selected.endMs)}`;$('#selectionQuote').textContent=selected.quote;showBar(node);selectionState();
+    takeAlong();clearView();const selected=editing.selectPause(previous,next);showBar(node);selectionState();
     if(play)seek(selected.startMs);if(focus)focusBar();
   }
   function render(){
@@ -172,7 +171,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const space=element('span','transcript-space',' ');space.dataset.after=i;
       paragraph.append(node,space);wordNodes.push(node);spaceNodes.push(space);count++;
     }
-    refreshCuts();search();reflow();
+    refreshCuts();reflow();
   }
   function dragTo(x,y){
     const direct=document.elementFromPoint(x,y)?.closest('.transcript-word,.transcript-space');let index=direct&&!direct.hidden?Number(direct.dataset.index??direct.dataset.after):null;
@@ -477,7 +476,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     if(seekMs!=null)seek(seekMs);
     // An opened comment fills the box with its own text, so a waiting note keeps waiting.
     takeAlong();const waiting=comment?carriedNote:'';choose(first,last,{focus:false});
-    if(cut){editing.selectCut(cut);$('#selectionTime').textContent=stamp(cut.atMs);$('#selectionQuote').textContent='Join '+cut.id;}
+    if(cut)editing.selectCut(cut);
     centre(wordNodes[first]);selectionState();
     if(comment){noteState(comment.id,comment.text,'',comment.text);carriedNote=waiting;}
   }
@@ -587,7 +586,6 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     },
     get unsavedNotes(){return editing.unsavedNotes;},
     get hasNote(){return this.holds('note')||this.holds('request');},
-    get selecting(){return dragAnchor!=null;},
   };
   return panel;
 }
