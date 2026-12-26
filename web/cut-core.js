@@ -62,12 +62,6 @@ export function keptRanges(durationMs,edits=[]){
   if(at<durationMs)kept.push([at,durationMs]);return kept;
 }
 export function cutLength(durationMs,edits=[]){return keptRanges(durationMs,edits).reduce((n,[a,b])=>n+b-a,0);}
-/** Review-file time to cut time. A position inside a removal maps to its join. */
-export function fileToCut(ms,durationMs,edits=[]){
-  let cut=0;if(!(ms>0))return 0;
-  for(const [a,b] of keptRanges(durationMs,edits)){if(ms<a)return cut;if(ms<b)return cut+ms-a;cut+=b-a;}
-  return cut;
-}
 /** Cut time to review-file time. A join belongs to the material after it, so this only lands on a removal at the very end of the cut. */
 export function cutToFile(ms,durationMs,edits=[]){
   const kept=keptRanges(durationMs,edits);if(!kept.length)return 0;if(!(ms>0))return kept[0][0];

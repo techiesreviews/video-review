@@ -20,10 +20,8 @@ export function spreadMarkers(wanted,gaps,room){
   return groups.flatMap(({sum,size})=>Array(size).fill(Math.max(0,Math.min(end,sum/size)))).map((at,i)=>at+before[i]);
 }
 
-/** Groups nearby runs when individual targets cannot fit, or would move more than six marker widths from their time. */
-export function crowdedMarkerGroups(wanted,gaps,room){return groupedMarkerLayout(wanted,gaps,room).groups;}
-
-/** A grouped run takes one marker's room. Recheck the remaining letters after each reduction, so a group never keeps
+/** Groups nearby runs when individual targets cannot fit, or would move more than six marker widths from their time.
+ *  A grouped run takes one marker's room. Recheck the remaining letters after each reduction, so a group never keeps
  *  pushing a distant comment and an unrelated pair that already fits stays as its own author letters. */
 export function groupedMarkerLayout(wanted,gaps,room){
   const runs=[];let run=[];

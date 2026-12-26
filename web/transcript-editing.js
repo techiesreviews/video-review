@@ -34,7 +34,7 @@ function keepJoins(list,dropped,depth=1,seen=new Set()){
 }
 // The reply on the note of a cut let go of that way: its words are still cut, so it must not say they are kept.
 export const JOINED_TEXT='Joined into a later Delete, whose note now covers these words. They stay cut.';
-export const RELOADED_TEXT='The transcript changed while this was saving. The edit was saved, and the transcript is loaded again.';
+const RELOADED_TEXT='The transcript changed while this was saving. The edit was saved, and the transcript is loaded again.';
 export const TOO_SHORT_TEXT='Not brought back: a deleted word next to it is too short to stay cut on its own. Bring both back together, or use Undo.';
 export const REFUSED_TEXT='Not saved: the words changed elsewhere. Try again.';
 export const CUTS_REFUSED_TEXT='Not saved: the cuts changed elsewhere. They show here now.';
@@ -416,7 +416,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
       // A new transcript that came in while those notes closed (another video opened): the Delete is saved, and its
       // words are not selected on the new one, as an Undo or Restore ends (see commitThenClose).
       if(stale(at))throw Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
-      return {edit,pieces:[edit],wasWords,first,last,next,noteOpen,
+      return {edit,wasWords,first,last,next,noteOpen,
         line:said?'Deleted, with your note. Ctrl+Z brings both back.':'Deleted. Ctrl+Z brings it back.'};
     });
   }
@@ -537,9 +537,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
       const touched=edits().filter(touches),cutNow=edits().flatMap(e=>touches(e)?piecesLeft(e,back,env,seen):[e]);
       // The pieces hold only what is still cut (see historyLeft), so the note of every cut no longer held closes here.
       await commitThenClose(at,cutNow,[...touched,...heldBy(touched)],{keep});
-      const where=[...back].map(indexOf).filter(i=>i>=0);
-      return {back:touched,noteResolved:touched.some(e=>noted.has(e.commentId)&&!cutNotes.has(e.commentId)),
-        first:where.length?Math.min(...where):-1,last:where.length?Math.max(...where):-1};
+      return {back:touched,noteResolved:touched.some(e=>noted.has(e.commentId)&&!cutNotes.has(e.commentId))};
     });
   }
 
@@ -609,7 +607,6 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
     /** A new transcript (or none) for a video: the selection goes, and saves still running from before are dropped. */
     load(next,nextVideo){generation++;lostCuts=null;transcript=next;video=nextVideo;clear();if(next&&video)closeDue(notesDue());},
     get transcript(){return transcript;},
-    get video(){return video;},
     get selection(){return selection;},
     get anchor(){return anchor;},
     set anchor(index){anchor=index;},
