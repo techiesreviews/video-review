@@ -4,17 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as boundary from '../web/cut-boundary.js';
-import {HOP_MS,envelope,envelopeFromBytes,envelopeFromSamples,cleanCut} from '../web/cut-boundary.js';
+import {HOP_MS,envelopeFromBytes,envelopeFromSamples,cleanCut} from '../web/cut-boundary.js';
 import {removalBounds} from '../web/cut-core.js';
 import {wordSelection} from '../web/transcript-core.js';
+import {drawn,word} from './loudness-fixtures.mjs';
 
-/** Loudness for a clip of durationMs: silence, with each [startMs, endMs, dB] laid over it. */
-function drawn(durationMs,spans){
-  const db=new Float32Array(Math.ceil(durationMs/HOP_MS)).fill(-80);
-  for(const [a,b,level] of spans)for(let i=Math.floor(a/HOP_MS);i<Math.ceil(b/HOP_MS);i++)db[i]=level;
-  return envelope(db);
-}
-const word=(id,text,startMs,endMs)=>({id,text,startMs,endMs});
 const onFrame=(ms,fps)=>Math.abs(ms*fps/1000-Math.round(ms*fps/1000))<0.04;
 
 test('run-together words: the cut starts in the dip where the word really starts, not at its transcript time',()=>{

@@ -16,9 +16,7 @@ file wins.
   ignores, or an environment variable, such as `KIT_MAIN_ROOT`. A PC with its own uncommitted kit files
   moves them first: [windows-pc-setup.md](windows-pc-setup.md).
 - **Checks:** `checks.test` runs `scripts/agents/run-tests.sh`: the Python tests (`unittest discover -s
-  tests`, plus `tests/test_server.py` and `tests/test_mcp_server.py`, which are plain scripts discovery
-  does not collect) and the Node tests (`tests/*.test.mjs`), with no installs. GitHub runs the same
-  script (`.github/workflows/checks.yml`, unit job, Node 24, no secrets) on every pull request and on
+  tests`) and the Node tests (`tests/*.test.mjs`), with no installs. GitHub runs the same script (`.github/workflows/checks.yml`, unit job, Node 24, no secrets) on every pull request and on
   every push to `dev`; `kit pr` also runs them here for a code change, then lands after the review. A
   CSS-only change gets a review but no tests. A docs-only change (`paths.docs`) gets neither, as in every
   project.

@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import threading
+import unittest
 from unittest import mock
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -14,7 +15,7 @@ import server
 import loudness
 import media_tools
 
-class ReviewServerTests:
+class ReviewServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory()
@@ -330,13 +331,4 @@ class ReviewServerTests:
                 assert 'could not be saved' in json.load(error)['error']
             else:raise AssertionError('A failed save was reported as saved')
 
-if __name__=='__main__':
-    ReviewServerTests.setUpClass()
-    try:
-        suite=ReviewServerTests()
-        checks=[name for name in dir(suite) if name.startswith('test_')]
-        for name in checks:
-            getattr(suite,name)()
-            print('PASS',name)
-        print(f'{len(checks)} checks passed.')
-    finally:ReviewServerTests.tearDownClass()
+if __name__=='__main__':unittest.main()

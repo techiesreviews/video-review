@@ -38,7 +38,7 @@ function runHosted({call,args}){
   return {...answer,comments:state.comments,deleted:state.deleted??[],videos:state.videos};
 }
 
-test('the table covers every kind of rule',()=>{assert.ok(TABLE.cases.length>40);});
+test('the rule table has more than 40 cases',()=>{assert.ok(TABLE.cases.length>40);});
 for(const c of TABLE.cases){
   test(`hosted: ${c.name}`,()=>{
     let answer;try{answer=runHosted(c);}catch(error){answer={error};}
