@@ -1,30 +1,32 @@
 // Isolated local synchronization failures. Never opens a real review or an agent connection.
-// SYNC_BEFORE=1 captures the pre-fix UI; SYNC_SHOTS saves light/dark desktop/phone evidence.
+// SYNC_SHOTS saves light/dark desktop/phone evidence.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
+import {wav} from './wav.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 await mkdir('.scratch',{recursive:true});
 const root=resolve('.'),temp=await mkdtemp(resolve('.scratch/sync-browser-'));
-const port=Number(process.env.SYNC_PORT||8898),base=`http://127.0.0.1:${port}`,shots=process.env.SYNC_SHOTS,before=!!process.env.SYNC_BEFORE;
+const port=Number(process.env.SYNC_PORT||8898),base=`http://127.0.0.1:${port}`,shots=process.env.SYNC_SHOTS;
 const original={id:'note',videoId:'fixture',author:'you',text:'Original note retained',startMs:0,endMs:null,status:'open',createdAt:'2026-01-01T00:00:00Z',replies:[]};
-const media=join(temp,'silence.wav'),wav=Buffer.alloc(44+8000*8*2);
-wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
-await writeFile(media,wav);
+const media=join(temp,'silence.wav');
+await writeFile(media,wav(8000,8000*8));
 await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'fixture',title:'Review fixture',label:'Synthetic cut',path:media,fps:30,durationMs:8000}]));
 await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[original]}));
 await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/fixture.json'),JSON.stringify({revision:'synthetic',words:[{id:'W1',text:'Review these words',startMs:0,endMs:1000}]}));
-const server=spawn(process.env.VIDEO_REVIEW_PYTHON||'python3',[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,stdio:'ignore'});
 let browser;
 try{
-  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready);
+  await waitForApp(base,{tries:80});
   browser=await chromium.launch({headless:true});if(shots)await mkdir(shots,{recursive:true});
   const focused=['save','restore','restore-failed','agent','restore-poll','remove-failed','poll-held','view-slow'];
   const passed={save:'failed request says Not saved',agent:'held agent status does not block fresh replies','poll-held':'held open-video poll does not block comment sync','view-slow':'slow view success clears the notice'};
   if(process.env.SYNC_REVIEW&&!focused.includes(process.env.SYNC_REVIEW))throw Error('Unknown SYNC_REVIEW case');
-  const reviewCases=process.env.SYNC_REVIEW?[process.env.SYNC_REVIEW]:before?[null]:[null,...focused];
+  const reviewCases=process.env.SYNC_REVIEW?[process.env.SYNC_REVIEW]:[null,...focused];
   for(const width of [1440,390])for(const colorScheme of ['light','dark'])for(const reviewCase of reviewCases){
     await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[original]}));
     const context=await browser.newContext({viewport:{width,height:width===390?844:960},colorScheme});
@@ -133,8 +135,7 @@ try{
     failed='/api/comments';failView=true;
     await page.locator('#seek').evaluate(node=>{node.value='2.3';node.dispatchEvent(new Event('input'));});
     await visibility();await page.waitForTimeout(700);
-    if(shots)await page.screenshot({path:join(shots,`${before?'before':'after'}-${colorScheme}-${width}.png`),fullPage:true});
-    if(before){await context.close();continue;}
+    if(shots)await page.screenshot({path:join(shots,`after-${colorScheme}-${width}.png`),fullPage:true});
     await page.getByText('Agent view not synced',{exact:true}).waitFor();await see('comments');await page.getByText('Review updates stale',{exact:true}).waitFor();
     assert.equal(await page.getByText(original.text,{exact:true}).isVisible(),true);
     // Failed view writes leave playback and ordinary note saving available.
@@ -178,5 +179,5 @@ try{
     // The last refresh can still be on its way: let it end before the page goes.
     assert.deepEqual(errors,[]);await page.unrouteAll({behavior:'wait'});await context.close();
   }
-  console.log(`RESULT: ok sync-browser ${before?'before screenshots':process.env.SYNC_REVIEW?'four '+process.env.SYNC_REVIEW+' regression cases':'24 endpoint failure/recovery cases; 32 save/library/held-poll/slow-view regressions; view and agent recovery; playback, note saving and drafts retained in four layouts'}`);
+  console.log(`RESULT: ok sync-browser ${process.env.SYNC_REVIEW?'four '+process.env.SYNC_REVIEW+' regression cases':'24 endpoint failure/recovery cases; 32 save/library/held-poll/slow-view regressions; view and agent recovery; playback, note saving and drafts retained in four layouts'}`);
 }finally{await browser?.close();server.kill();await new Promise(resolve=>server.once('exit',resolve));await rm(temp,{recursive:true,force:true});}

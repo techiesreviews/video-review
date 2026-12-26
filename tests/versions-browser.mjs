@@ -7,14 +7,16 @@ import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {createInterface} from 'node:readline';
 import {join,resolve} from 'node:path';
+import {waitForApp} from './local-app.mjs';
+import {PYTHON} from './python.mjs';
+import {wav} from './wav.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=resolve('.');await mkdir('.scratch',{recursive:true});
-const python=process.env.VIDEO_REVIEW_PYTHON||'python3',shots=process.env.VERSIONS_SHOTS;
+const shots=process.env.VERSIONS_SHOTS;
 const port=Number(process.env.VERSIONS_PORT||8899),base=`http://127.0.0.1:${port}`;
 
 /** A silent recording of a given length. Another mark makes another file of the same length. */
-function silence(seconds,mark=0){const rate=8000,frames=rate*seconds,wav=Buffer.alloc(44+frames*2);
-  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(frames*2,40);wav.writeInt16LE(mark,44);return wav;}
+function silence(seconds,mark=0){const file=wav(8000,8000*seconds);file.writeInt16LE(mark,44);return file;}
 // Version 1 is 8 seconds. Version 2 leaves out its third and fourth second.
 const first=silence(8),second=silence(6),render={durationMs:6000,keepRanges:[[0,60],[120,240]]};
 const note=(id,text,startMs,status)=>({id,videoId:'demo',author:'you',text,startMs,endMs:null,status,category:'edit',createdAt:'2026-01-01T00:00:00Z',replies:[]});
@@ -24,22 +26,21 @@ const transcript={revision:'synthetic',words:[{id:'W1',text:'Welcome',startMs:0,
 
 const servers=[];
 async function serve(data){
-  const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',data],{cwd:root,stdio:'ignore'});servers.push(server);
-  for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));} // Connection refusal is expected while the temporary test server starts; later navigation verifies startup.
-  throw Error('The local server did not start');
+  const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',data],{cwd:root,stdio:'ignore'});servers.push(server);
+  await waitForApp(base,{tries:80});return server;
 }
 const stop=server=>new Promise(done=>{server.once('exit',done);server.kill();});
 
 /** The agent's own tools, over the same connection an agent uses. */
 function agentFor(data){
-  const child=spawn(python,[join(root,'mcp_server.py'),'--data-dir',data],{stdio:['pipe','pipe','ignore']}),lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();servers.push(child);
+  const child=spawn(PYTHON,[join(root,'mcp_server.py'),'--data-dir',data],{stdio:['pipe','pipe','ignore']}),lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();servers.push(child);
   let id=0;const rpc=async(method,params)=>{child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++id,method,params})+'\n');return JSON.parse((await lines.next()).value).result;};
   return {start:()=>rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test',version:'1'}}),
     async tool(name,args){const r=await rpc('tools/call',{name,arguments:args});assert.ok(!r.isError,r.content[0].text);return JSON.parse(r.content[0].text);},stop:()=>stop(child)};
 }
 
 /** What both apps must show once version 2 is in. */
-async function checkVersions(page,{width,name,reload}){
+async function checkVersions(page,{width,name}){
   const button=page.locator('#versionPicker .trigger'),menu=page.locator('#versionPicker .popup'),phone=width<700;
   const see=async key=>{if(phone)await page.locator(`.panel[data-on] [data-tab=${key}]`).click();};
   const shot=async label=>{if(shots)await page.screenshot({path:join(shots,`${name}-${width}-${label}.png`)});};
@@ -106,6 +107,8 @@ async function browserApp(size,{change={},words=transcript,empty=false,inputOnly
     state:()=>page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const get=open.result.transaction('kv').objectStore('kv').get('state');get.onsuccess=()=>{open.result.close();done(get.result);};};}))};
 }
 let ops=0;
+/** Deletes these keys from the browser's store. */
+const forget=(page,...keys)=>page.evaluate(keys=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of keys)tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}),keys);
 
 let browser;const temps=[];
 try{
@@ -153,7 +156,6 @@ try{
         for(let i=0;i<50&&!loudness.length;i++)await page.waitForTimeout(100); // Give queued version and transcript notifications a chance to run before checking the resulting or unchanged state.
         assert.equal(loudness.length,1,'the loudness is asked for the new file');
         await page.locator('#transcriptNote').fill('');await page.keyboard.press('Escape');
-        await page.waitForFunction(()=>document.querySelector('#waveformCanvas').ariaBusy==='false');
         await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===6&&document.querySelector('#waveformCanvas').ariaBusy==='false');
         assert.equal(await page.locator('#waveformStatus').textContent(),'');assert.equal(await page.locator('#buildWaveform').isVisible(),false);
         assert.equal(await wave.getAttribute('aria-valuemax'),'6');assert.equal(await wave.getAttribute('data-end-ms'),'6000');
@@ -172,26 +174,22 @@ try{
     }
     {// Browser app: the same steps on files this browser has a handle to, with the relay bringing the agent's call.
       const data=await mkdtemp(resolve('.scratch/versions-browser-'));temps.push(data);
-      const server=await serve(data),{context,page,sent,errors}=await browserApp(size);
-      await page.evaluate(bytes=>putFile('edit.wav',bytes),[...first]);await page.evaluate(bytes=>putFile('edit-v1.wav',bytes),[...first]);
+      const server=await serve(data),app=await browserApp(size),{context,page,sent,errors}=app;
+      await app.put('edit.wav',first);await app.put('edit-v1.wav',first);
       await page.locator('#gateBtn').click();await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
       assert.equal(await page.locator('#versionPicker .trigger').isVisible(),false,'a stored video with one version looks as it did');
-      await page.evaluate(bytes=>putFile('edit.wav',bytes),[...second]);
-      const answer=await page.evaluate(async render=>{await relay.onmessage({data:JSON.stringify({type:'op',op:{id:'op-1',cmd:{action:'open-video',videoId:'demo',render}}})});return relay.sent.find(m=>m.type==='op-result');},render);
-      assert.ok(answer.ok,answer.error);
+      await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});
       await page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text==='Version 2');
-      // The older version asks once for the file the agent renamed, and refuses the new one in its place.
+      // Without its private copy, the older version asks for the file the agent renamed, and refuses the new one in its place.
+      await forget(page,'media:demo.v1','handle:demo.v1');
       await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(1).click();
-      await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1'||Math.round(document.querySelector('#video').duration)===8);
-      const asked=await page.locator('#gate').isVisible();
-      if(asked){
-        if(shots)await page.screenshot({path:join(shots,`browser-${width}-gate.png`)});
-        await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/version 2/);
-        await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
-      }
+      await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');assert.equal(await page.locator('#gate').isVisible(),true);
+      if(shots)await page.screenshot({path:join(shots,`browser-${width}-gate.png`)});
+      await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/version 2/);
+      await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await page.waitForFunction(()=>Math.round(document.querySelector('#video').duration)===8);
       await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').first().click();
       await checkVersions(page,{width,name:'browser'});
-      assert.deepEqual(sent,[],'nothing is uploaded');assert.deepEqual(errors,[]);console.log(`PASS ${width} browser app: list, older version${asked?' (asked for its file once)':''}, comments and way back`);
+      assert.deepEqual(sent,[],'nothing is uploaded');assert.deepEqual(errors,[]);console.log(`PASS ${width} browser app: list, older version, comments and way back`);
       await context.close();await stop(server);
     }
   }
@@ -280,7 +278,7 @@ try{
       if(end!=='dropped'){
         await select('demo');await page.evaluate(()=>{window.pick='edit.wav';});await page.locator('#gateBtn').click();await plays();
         // Too large for a private copy, so its file has to be read from the computer again.
-        await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').delete('media:demo');tx.oncomplete=()=>{open.result.close();done();};};}));
+        await forget(page,'media:demo');
         await app.locked();
       }
       await select('demo');await page.locator('#gate').waitFor();
@@ -318,7 +316,7 @@ try{
     if(!process.env.VERSIONS_P2_ONLY){
     {// A cached File is a snapshot, not permission to read the current disk file.
       const app=await begin(),{page}=app;
-      await page.evaluate(()=>new Promise(done=>{delete window.showOpenFilePicker;const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');tx.objectStore('kv').delete('handle:demo');tx.oncomplete=()=>{open.result.close();done();};};}));
+      await page.evaluate(()=>{delete window.showOpenFilePicker;});await forget(page,'handle:demo');
       await app.op({action:'open-video',videoId:'demo',render:{durationMs:8000,keepRanges:entry.keepRanges}});
       assert.equal(await page.locator('#gate').isVisible(),true,'unknown disk identity asks for the render file');
       assert.equal((await app.state()).videos.length,1);await app.context.close();
@@ -405,7 +403,7 @@ try{
       assert.deepEqual([on(state,'demo'),on(state,'demo.v1'),on(state,'demo.v2')],[['open-late'],['done-early'],[]]);
       // An older version takes its own file only, not another video that is just as long.
       await app.put('unrelated.wav',unrelated);await app.put('edit-v1.wav',first);
-      await page.evaluate(()=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of ['media:demo.v1','handle:demo.v1'])tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}));
+      await forget(page,'media:demo.v1','handle:demo.v1');
       await page.locator('#versionPicker .trigger').click();await page.locator('#versionPicker [role=option]').nth(2).click();await page.waitForFunction(()=>document.querySelector('#gateTitle').innerText==='Open version 1');
       await page.evaluate(()=>{window.pick='unrelated.wav';});await page.locator('#gateBtn').click();await page.locator('#toast.error.show').waitFor();assert.match(await page.locator('#toastText').innerText(),/another video/);
       await page.evaluate(()=>{window.pick='edit-v1.wav';});await page.locator('#gateBtn').click();await length(page,8);
@@ -427,11 +425,11 @@ try{
     }
     console.log('PASS words and cuts stay with their version, whichever comes first');
 
+    const backup=async(page,name)=>{await page.locator('#moreBtn').click();const download=page.waitForEvent('download');await page.locator('#backupBtn').click();const path=join(data,name);await (await download).saveAs(path);return path;};
+    const opened=async path=>{const fresh=await browserApp(size,{empty:true});await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await fresh.page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text.startsWith('Version'));return fresh;};
     {// A backup made right after a shorter render opens in another browser.
       const app=await begin(),{page}=app;await app.put('edit.wav',second);await app.op({action:'open-video',videoId:'demo',render});await version(page,2);
-      await page.locator('#moreBtn').click();const download=page.waitForEvent('download');await page.locator('#backupBtn').click();const path=join(data,'backup.json');await (await download).saveAs(path);
-      const fresh=await browserApp(size,{empty:true});
-      await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await version(fresh.page,2);
+      const fresh=await opened(await backup(page,'backup.json'));await version(fresh.page,2);
       const state=await fresh.state();assert.deepEqual(state.videos.map(v=>[v.id,v.durationMs]),[['demo',6000],['demo.v1',8000]]);
       assert.deepEqual(state.transcripts['demo.v1'].words.map(w=>w.text),['Welcome','back']);assert.equal(state.transcripts.demo,undefined,'the words of the longer cut stay with it');
       assert.deepEqual([on(state,'demo'),on(state,'demo.v1')],[['open-late'],['done-early']]);assert.deepEqual([app.errors,fresh.errors],[[],[]]);await app.context.close();await fresh.context.close();
@@ -455,9 +453,6 @@ try{
     const said=(state,id)=>(state.transcripts[id]?.words||[]).map(w=>w.text).join(' ');
     const words=(text,endMs=700)=>({revision:text,fps:entry.fps,words:[{id:'N1',text,startMs:0,endMs}]});
     const render8={durationMs:8000,keepRanges:entry.keepRanges};
-    const backup=async(page,name)=>{await page.locator('#moreBtn').click();const download=page.waitForEvent('download');await page.locator('#backupBtn').click();const path=join(data,name);await (await download).saveAs(path);return path;};
-    const opened=async path=>{const fresh=await browserApp(size,{empty:true});await fresh.page.locator('#moreBtn').click();const chooser=fresh.page.waitForEvent('filechooser');await fresh.page.locator('#importBtn').click();await (await chooser).setFiles(path);await fresh.page.waitForFunction(()=>document.querySelector('#versionSelect').selectedOptions[0]?.text.startsWith('Version'));return fresh;};
-    const forget=(page,...keys)=>page.evaluate(keys=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite');for(const key of keys)tx.objectStore('kv').delete(key);tx.oncomplete=()=>{open.result.close();done();};};}),keys);
     const change=(page,id,keys)=>page.evaluate(({id,keys})=>new Promise(done=>{const open=indexedDB.open('video-review',1);open.onsuccess=()=>{const tx=open.result.transaction('kv','readwrite'),store=tx.objectStore('kv'),get=store.get('state');get.onsuccess=()=>{const state=get.result,v=state.videos.find(x=>x.id===id);for(const key of keys)delete v[key];store.put(state,'state');};tx.oncomplete=()=>{open.result.close();done();};};}),{id,keys});
     const choose=async(page,name)=>{await page.evaluate(name=>{window.pick=name;},name);await page.locator('#moreBtn').click();await page.locator('#otherFile').click();};
 

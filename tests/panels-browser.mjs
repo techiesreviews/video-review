@@ -6,9 +6,10 @@ import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-panels-'));
-const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA,'Programs/Python/Python313/python.exe');
 const port=Number(process.env.PANELS_PORT||8897),base=`http://127.0.0.1:${port}`;
 const media=join(temp,'panels.mp4'),durationMs=20000;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0x1b1f3b:s=640x360:r=30:d=20','-f','lavfi','-i','sine=frequency=330:sample_rate=48000:duration=20','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
@@ -18,10 +19,10 @@ await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'panels',title:'P
 await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[{id:'seeded-note',videoId:'panels',author:'you',text:'Seeded note',startMs:3000,endMs:null,status:'open',createdAt:'2026-01-01T00:00:00Z',replies:[]}]}));
 await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/panels.json'),JSON.stringify({words,cuts:[],revision:'synthetic-panels'}));
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
-  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{/* the server is still starting; try again */}await new Promise(r=>setTimeout(r,100));}
+  await waitForApp(base,{tries:60});
   browser=await chromium.launch({headless:true});
   const errors=[];
   const open=async options=>{

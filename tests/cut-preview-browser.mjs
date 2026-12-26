@@ -7,9 +7,10 @@ import {mkdtemp,writeFile,mkdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,dirname,basename} from 'node:path';
 import assert from 'node:assert/strict';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-cut-preview-')),port=8894,base=`http://127.0.0.1:${port}`;
-const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA,'Programs/Python/Python313/python.exe');
 const media=join(temp,'tone.mp4'),durationMs=8000,fps=30,FRAME=1000/fps;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i',process.env.CUT_PREVIEW_HEAVY?`testsrc2=s=1920x1080:r=${fps}:d=8,noise=alls=25:allf=t`:`color=c=0x1b1f3b:s=320x180:r=${fps}:d=8`,'-f','lavfi','-i',"aevalsrc=exprs='0.5*sin(2*PI*440.25*t)+0.3*sin(2*PI*1700*t)*(between(t,2,2.99999)+between(t,5,5.99999))':s=48000:d=8",'-c:v','libx264','-preset','ultrafast',...(process.env.CUT_PREVIEW_GOP?['-g',process.env.CUT_PREVIEW_GOP]:[]),'-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest',media],{windowsHide:true,encoding:'utf8'});
 assert.equal(encoded.status,0,encoded.stderr);
@@ -67,10 +68,10 @@ function spy(){
 }
 const inRemoval=ms=>removed.some(r=>ms>=r.startMs&&ms<r.endMs);
 
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
-  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+  await waitForApp(base,{tries:60});
   browser=await chromium.launch({headless:true,args:['--autoplay-policy=user-gesture-required']});
   const context=await browser.newContext({viewport:{width:1440,height:1040}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Page error:',e.message);});
   await page.addInitScript(spy);
@@ -239,7 +240,7 @@ try{
   assert.equal((await editsOnDisk()).length,edits+1,'Backspace in the empty box removes the selected words from the cut.');
   assert.equal(await page.locator('.transcript-word.selected').first().innerText(),'word9','The selection moves on to the next words.');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'transcriptNote');
-  await page.keyboard.press('Control+z');await page.waitForFunction(async()=>true);await page.waitForTimeout(250);
+  await page.keyboard.press('Control+z');await page.waitForTimeout(250);
   assert.equal((await editsOnDisk()).length,edits,'Ctrl+Z in the empty box undoes the cut.');
   assert.equal(await page.locator('.transcript-word.selected').first().innerText(),'word8','Ctrl+Z selects the words that came back.');
   assert.match(await text('#barStatus'),/Brought back/);
@@ -380,7 +381,6 @@ try{
   await page.reload();await page.waitForSelector('.transcript-word');
 
   // Evidence of the switch in both states, at desktop and phone width.
-  await mkdir('data/test-artifacts',{recursive:true});
   async function switchShots(size){
     for(const [state,label] of [['true','on'],['false','off']]){
       if(await cuts.getAttribute('aria-checked')!==state)await cuts.click();
@@ -395,7 +395,7 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No sideways scrolling on a phone.');
   await page.locator('.transcript-word').nth(1).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'The edit bar fits a phone without sideways scrolling.');
   await nextToWords('phone');
-  await mkdir('data/test-artifacts',{recursive:true});await page.screenshot({path:'data/test-artifacts/cut-preview-mobile.png',fullPage:true});
+  await page.screenshot({path:'data/test-artifacts/cut-preview-mobile.png',fullPage:true});
   for(const scheme of ['light','dark']){
     await page.emulateMedia({colorScheme:scheme});await page.locator('.transcript-word').nth(6).click();await nextToWords(`phone ${scheme}`);
     await page.screenshot({path:`data/test-artifacts/edit-bar-phone-${scheme}.png`});

@@ -8,16 +8,17 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {chromium} from 'playwright';
 import {DEMO} from '../web/demo-data.js';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-demo-')),port=Number(process.env.DEMO_PORT||8897),base=`http://127.0.0.1:${port}`,shots=process.env.DEMO_SHOTS;
-const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA??'','Programs/Python/Python313/python.exe');
 await writeFile(join(temp,'manifest.json'),'[]');await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));await mkdir(join(temp,'transcripts'));
 if(shots)await mkdir(shots,{recursive:true});
 const open=DEMO.comments.filter(c=>!c.replies?.some(r=>r.status==='done')),done=DEMO.comments.length-open.length;
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
-  for(let i=0;i<60;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));} // Connection refusal is expected while the test server starts; the following page navigation fails if startup never succeeds.
+  await waitForApp(base,{tries:60});
   browser=await chromium.launch();
   for(const mode of ['browser','local'])for(const width of [1440,390]){
     const phone=width===390,context=await browser.newContext({viewport:{width,height:844},hasTouch:phone,isMobile:phone}),page=await context.newPage();

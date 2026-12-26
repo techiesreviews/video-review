@@ -5,8 +5,9 @@ import {mkdtemp,writeFile,mkdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,dirname,basename} from 'node:path';
 import assert from 'node:assert/strict';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-listening-'));
-const python=process.env.VIDEO_REVIEW_PYTHON||join(process.env.LOCALAPPDATA,'Programs/Python/Python313/python.exe');
 const media=join(temp,'listening.mp4'),durationMs=24000;
 const encoded=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=0x1b1f3b:s=640x360:r=30:d=24','-f','lavfi','-i','sine=frequency=330:sample_rate=48000:duration=24','-af',"volume='if(lt(mod(t,1.5),0.95),0.5,0)':eval=frame",'-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest',media],{windowsHide:true,encoding:'utf8'});
 assert.equal(encoded.status,0,encoded.stderr);
@@ -15,10 +16,10 @@ const transcript={words,cuts:[],revision:'synthetic-listening',original:{duratio
 await writeFile(join(temp,'manifest.json'),JSON.stringify([{id:'listening',title:'Listening test',label:'Synthetic',path:media,fps:30,durationMs,keepRanges:[[300,1020]]}]));
 await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/listening.json'),JSON.stringify(transcript));
-const server=spawn(python,[join(root,'server.py'),'--port','8893','--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port','8893','--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
- for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:8893/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ await waitForApp('http://127.0.0.1:8893',{tries:60});
  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1040}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:8893');await page.waitForSelector('.transcript-word');await page.waitForFunction(()=>document.querySelector('video').readyState>=2);
  // Listening: with the Video panel hidden, the sound and everything else go on.

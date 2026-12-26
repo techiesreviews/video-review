@@ -18,9 +18,10 @@ import assert from 'node:assert/strict';
 import {removalBounds} from '../web/cut-core.js';
 import {wordSelection} from '../web/transcript-core.js';
 import {readIndex,soundTrack,stretches,LEAD_FRAMES,LONGEST_READ} from '../web/mp4-audio.js';
+import {PYTHON} from './python.mjs';
+import {waitForApp} from './local-app.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-big-waveform-')),port=Number(process.env.BIG_WAVEFORM_PORT||8898),base=`http://127.0.0.1:${port}`;
-const python=process.env.VIDEO_REVIEW_PYTHON||(process.platform==='win32'?'python':'python3');
 const small=join(temp,'small.mp4'),big=join(temp,'big.mp4'),fps=30,durationMs=70000,PAD=3*1024**3;
 // Noise, loud for 0.95 s of every 1.5 s: noise has no repeating shape, so a stretch placed a little off would show.
 // The picture is noise too, held at 8 Mbit/s: it does not compress, so the file weighs what a recording of that rate does.
@@ -98,10 +99,10 @@ await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[]}));
 await mkdir(join(temp,'transcripts'));
 await writeFile(join(temp,'transcripts/big.json'),JSON.stringify({words,cuts:[],revision:'synthetic'}));
 
-const server=spawn(python,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
+const server=spawn(PYTHON,[join(root,'server.py'),'--port',String(port),'--data-dir',temp],{cwd:root,windowsHide:true,stdio:'ignore'});
 let browser;
 try{
-  for(let i=0;i<80;i++){try{if((await fetch(base+'/api/local')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+  await waitForApp(base,{tries:80});
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:960}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -233,8 +234,13 @@ try{
   assert.ok(reads.every(read=>read.bytes<=LONGEST_READ&&read.bytes===span(read.range).end-span(read.range).start),`no read is longer than 4 MB: ${reads.map(read=>mb(read.bytes))} MB`);
   const perStretch=stretchReads(reads.map(read=>span(read.range)),'from the server');
   assert.ok(total<=bytes.length+MB,`the media is read through once at most: ${mb(total)} MB of a file of 3 GB`);
-  const heap=(await (await page.context().newCDPSession(page)).send('Performance.getMetrics').catch(()=>null))?.metrics?.find(m=>m.name==='JSHeapUsedSize')?.value;
-  if(heap!=null)assert.ok(heap<150*1024*1024,`the page holds little: ${(heap/1024/1024).toFixed(0)} MB`);
+  const measure=await page.context().newCDPSession(page);
+  try{
+    await measure.send('Performance.enable');
+    const heap=(await measure.send('Performance.getMetrics')).metrics.find(m=>m.name==='JSHeapUsedSize')?.value;
+    assert.ok(Number.isFinite(heap),'the page\'s memory is measured');
+    assert.ok(heap<150*1024*1024,`the page holds little: ${(heap/1024/1024).toFixed(0)} MB`);
+  }finally{await measure.detach();}
 
   // Reloading just the transcript keeps the waveform and its measurement when the server has no loudness.
   const updated=JSON.parse(await readFile(join(temp,'transcripts/big.json'),'utf8'));
