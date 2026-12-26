@@ -21,7 +21,8 @@ export function previewPage(html, sha) {
 function build() {
   const git = (...args) => execFileSync('git', args, {encoding:'utf8'});
   const sha = git('rev-parse', 'HEAD').trim();
-  if (process.env.GITHUB_SHA && sha !== process.env.GITHUB_SHA) throw Error('Wrong checkout');
+  const pushed = process.env.WORKERS_CI_COMMIT_SHA;
+  if (pushed && sha !== pushed) throw Error('Wrong checkout');
   git('diff', '--exit-code', '--quiet', 'HEAD', '--', 'web', 'cloud', 'wrangler.jsonc', 'scripts/preview.mjs');
   rmSync(assets, {recursive:true, force:true});
   for (const file of git('ls-files', '-z', 'web/').split('\0').filter(Boolean)) {

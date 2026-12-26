@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {delimiter, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const sha = '12345678' + 'a'.repeat(32);
@@ -39,13 +43,53 @@ test('check rejects stale versions (even the same short ID), indexing and failed
   await assert.rejects(verify(new Response(page, {headers, status:503}), sha));
 });
 
-test('GitHub only tests, and publishing stops when dev has moved on', () => {
+test('GitHub only tests and holds no Cloudflare secrets', () => {
   assert.doesNotMatch(read('.github/workflows/checks.yml'), /wrangler|\$\{\{\s*secrets/);
-  const script = read('scripts/publish-preview.sh');
-  const guard = script.indexOf('if [[ "$tip" != "$sha" ]]');
-  const deploy = script.indexOf('deploy --env preview');
-  assert.match(script, /^set -euo pipefail$/m);
-  assert.ok(guard > 0 && guard < deploy);
-  assert.equal(script.match(/wrangler@\S+ deploy/g)?.length, 1);
-  assert.ok(script.indexOf('node scripts/preview.mjs check "$sha"') > deploy);
+});
+
+// Runs the real script with stand-ins for git, npx and node, and returns its exit code, output and the calls it made.
+function publish({tips}) {
+  const dir = mkdtempSync(join(tmpdir(), 'publish-preview-'));
+  try {
+    const log = join(dir, 'calls');
+    const put = (name, body) => writeFileSync(join(dir, name), '#!/usr/bin/env bash\n' + body, {mode:0o755});
+    writeFileSync(log, '');
+    writeFileSync(join(dir, 'tips'), tips.map(tip => tip + '\n').join(''));
+    put('git', `if [[ $1 == rev-parse ]]; then echo ${sha}; exit; fi
+tip=$(head -n 1 "${dir}/tips"); sed -i 1d "${dir}/tips"
+if [[ $tip == fail ]]; then exit 2; fi
+printf '%s\\trefs/heads/dev\\n' "$tip"\n`);
+    put('npx', `echo "npx $*" >> "${log}"\n`);
+    put('node', `echo "node $*" >> "${log}"\n`);
+    const script = fileURLToPath(new URL('../scripts/publish-preview.sh', import.meta.url));
+    const run = spawnSync('bash', [script], {encoding:'utf8', env:{...process.env, PATH:dir + delimiter + process.env.PATH}});
+    return {status:run.status, output:run.stdout, calls:readFileSync(log, 'utf8')};
+  } finally {
+    rmSync(dir, {recursive:true, force:true});
+  }
+}
+const newer = 'b'.repeat(40);
+const posix = {skip:process.platform === 'win32' && 'the stand-ins need Linux'};
+
+test('publishing deploys the newest dev commit and then checks the page', posix, () => {
+  const run = publish({tips:[sha, sha]});
+  assert.equal(run.status, 0);
+  assert.match(run.calls, new RegExp(`deploy --env preview --message ${sha}\\nnode scripts/preview.mjs check ${sha}\\n$`));
+  assert.doesNotMatch(run.output, /WARNING/);
+});
+
+test('publishing stops when dev has a newer commit or cannot be read', posix, () => {
+  const old = publish({tips:[newer]});
+  assert.equal(old.status, 0);
+  assert.match(old.output, /Preview unchanged/);
+  assert.doesNotMatch(old.calls, /deploy/);
+  const unknown = publish({tips:['fail']});
+  assert.notEqual(unknown.status, 0);
+  assert.doesNotMatch(unknown.calls, /deploy/);
+});
+
+test('publishing warns when dev moves during the publish', posix, () => {
+  const run = publish({tips:[sha, newer]});
+  assert.equal(run.status, 0);
+  assert.match(run.output, /WARNING: dev moved/);
 });
