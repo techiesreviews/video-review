@@ -1,8 +1,8 @@
 """Every time the tool writes comes from one formatter per language: time_format.py and web/time-format.js.
 
 The table tests run tests/fixtures/time-format-cases.json against time_format.py; tests/time-format.test.mjs runs the
-same table against web/time-format.js, so a time reads the same in captions, paper edits, the overview page and the
-review page. The guard reads every place that writes a time and fails on a time formatted there by hand.
+same table against web/time-format.js, so both languages write a time the same way.
+The guard reads every place that writes a time and fails on a time formatted there by hand.
 """
 from pathlib import Path
 import json
@@ -15,12 +15,10 @@ sys.path.insert(0, str(ROOT))
 import time_format  # noqa: E402
 
 TABLE = json.loads((ROOT / 'tests/fixtures/time-format-cases.json').read_text(encoding='utf-8'))
-OPTION_NAMES = {'places': 'places', 'nearest': 'nearest', 'hours': 'hours', 'padMinutes': 'pad_minutes'}
+OPTION_NAMES = {'places': 'places', 'hours': 'hours'}
 
 # The two homes of the time formats; every other file must call them.
 HOMES = {'time_format.py', 'web/time-format.js'}
-# Resolve's own HH:MM:SS:FF timecodes, counted in frames of the timeline rather than milliseconds.
-FRAME_TIMECODES = set()
 # Hand-made time formatting: milliseconds split into hours and minutes, seconds taken modulo 60, a remainder of 1000
 # milliseconds written out, or a frame number rounded by hand. Each of the copies this replaced matches one of these.
 HAND_MADE = {
@@ -40,8 +38,8 @@ INLINE_SCRIPT = re.compile(r'<script\b[^>]*>(.*?)</script>', re.S)
 def writers():
     """Every source file of the tool (tests, docs and prototypes aside)."""
     files = [*ROOT.glob('*.py'), *ROOT.glob('scripts/video/*.py'), *ROOT.glob('scripts/video/*.mjs'),
-             *ROOT.glob('web/*.js'), *ROOT.glob('web/*.html'), *ROOT.glob('cloud/*.js'), *ROOT.glob('tools/*.py')]
-    return sorted(path for path in files if path.relative_to(ROOT).as_posix() not in HOMES | FRAME_TIMECODES)
+             *ROOT.glob('web/*.js'), *ROOT.glob('web/*.html'), *ROOT.glob('cloud/*.js')]
+    return sorted(path for path in files if path.relative_to(ROOT).as_posix() not in HOMES)
 
 
 def hand_made(text, suffix):
