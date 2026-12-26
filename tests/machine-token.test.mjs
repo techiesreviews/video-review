@@ -336,6 +336,12 @@ test('exactly 7 days still works, a millisecond more does not',async()=>{
   }
 });
 
+test('a use within seconds of the one before also counts',async()=>{
+  const s=setup(),token=await s.connect();await s.mcp(token,initialize('agent'));
+  later(20_000);await s.mcp(token);
+  later(WEEK);assert.equal((await s.mcp(token)).status,200);
+});
+
 test('an expired machine token leaves a live Connect agent key and what the tab shared alone',async()=>{
   const s=setup(),token=await s.connect(),machine=(await s.mint()).json.token;
   await s.mcp(machine,initialize('fleet'));await s.mcp(token,initialize('agent'));await s.shareContext(SHARED);

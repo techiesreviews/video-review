@@ -15,8 +15,8 @@ const MAX_CHANGES=50, CHANGE_TTL_MS=3_600_000, MAX_KEPT_RESULT=8_000;
 const KEY_IDLE_MS=7*86_400_000;
 // Connect agent keys made before this moment stop working: they were found readable in logs and saved chats.
 const CONNECT_KEYS_FROM=Date.parse('2026-12-26T16:00:00Z');
-// A key counts from its last use, or from when it was made. Uses within 30 seconds of a saved one are not saved (see mcp).
-const expired=key=>Date.now()-Math.max(key.lastSeen||0,key.createdAt||0)>KEY_IDLE_MS;
+// A key counts from its last use, or from when it was made.
+const expired=(key,now)=>now-Math.max(key.lastSeen||0,key.createdAt||0)>KEY_IDLE_MS;
 
 export default {
   async fetch(request,env){
@@ -135,12 +135,12 @@ export class ReviewSession extends DurableObject{
 
   tabs(){return this.ctx.getWebSockets().filter(ws=>ws.deserializeAttachment()?.authed);}
   broadcast(message){const text=JSON.stringify(message);for(const ws of this.tabs()){try{ws.send(text);}catch{}}}
-  /** The connections that still work: Connect agent's `tokens`, and the fleet's `machine` connection ({hash,...} while it
-   * works, {blocked:true} after Disconnect, or null). Expired ones are deleted here, and with the last one everything
+  /** Deletes expired connections and returns the ones that still work: Connect agent's `tokens`, and the fleet's `machine`
+   * connection ({hash,...} while it works, {blocked:true} after Disconnect, or null). With the last one goes everything
    * shared with agents. No await other than storage, so nothing else can change the keys in between. */
-  async connections(){
-    const {storage}=this.ctx,saved=(await storage.get('tokens'))||[],savedMachine=(await storage.get('machine'))||null;
-    const tokens=saved.filter(t=>t.createdAt>=CONNECT_KEYS_FROM&&!expired(t)),machine=savedMachine?.hash&&expired(savedMachine)?null:savedMachine;
+  async dropExpired(){
+    const {storage}=this.ctx,now=Date.now(),saved=(await storage.get('tokens'))||[],savedMachine=(await storage.get('machine'))||null;
+    const tokens=saved.filter(t=>t.createdAt>=CONNECT_KEYS_FROM&&!expired(t,now)),machine=savedMachine?.hash&&expired(savedMachine,now)?null:savedMachine;
     if(tokens.length<saved.length||machine!==savedMachine){
       await storage.put('tokens',tokens);
       if(!machine)await storage.delete('machine');
@@ -150,7 +150,7 @@ export class ReviewSession extends DurableObject{
     }
     return {tokens,machine};
   }
-  async status(){return this.statusOf(await this.connections());}
+  async status(){return this.statusOf(await this.dropExpired());}
   statusOf({tokens,machine}){
     const used=tokens.filter(t=>t.usedAt);
     if(machine?.usedAt)used.push(machine);
@@ -175,12 +175,12 @@ export class ReviewSession extends DurableObject{
       await this.ctx.storage.put('context',{videos:state.videos,comments:state.comments,view,at:Date.now()});
       for(const wake of this.waiters)wake();
     }else if(msg.type==='create-token'){
-      const tokens=(await this.connections()).tokens.filter(t=>t.usedAt);
+      const tokens=(await this.dropExpired()).tokens.filter(t=>t.usedAt);
       if(tokens.length>=MAX_TOKENS)tokens.shift();
       const secret=randomKey();tokens.push({hash:await sha256(secret),createdAt:Date.now()});
       await this.ctx.storage.put('tokens',tokens);
       // Connect agent lifts a Disconnect's block on the machine connection; the fleet then renews its token.
-      if((await this.connections()).machine?.blocked)await this.ctx.storage.delete('machine');
+      if((await this.dropExpired()).machine?.blocked)await this.ctx.storage.delete('machine');
       ws.send(JSON.stringify({type:'token',token:`vr_${await this.ctx.storage.get('hash')}_${secret}`}));
       this.broadcast(await this.status());
     }else if(msg.type==='disconnect'){
@@ -347,7 +347,7 @@ export class ReviewSession extends DurableObject{
     // No await other than storage between reading the block and saving, so a Disconnect cannot slip in between.
     const session=await this.ctx.storage.get('hash');
     if(!session)return {};
-    const {machine:old}=await this.connections();
+    const {machine:old}=await this.dropExpired();
     if(old?.blocked)return {blocked:true};
     // A renew is not a new agent: keep its name and last use, so the agent button and the tab's sharing do not drop.
     await this.ctx.storage.put('machine',{client:old?.client,usedAt:old?.usedAt,lastSeen:old?.lastSeen,hash,createdAt:Date.now()});
@@ -357,13 +357,14 @@ export class ReviewSession extends DurableObject{
 
   /** One MCP JSON-RPC message from an agent holding this session's token. */
   async mcp(message,secret,origin){
-    const hash=await sha256(secret),{tokens,machine}=await this.connections();
+    const hash=await sha256(secret),{tokens,machine}=await this.dropExpired();
     let found=tokens.find(t=>t.hash===hash),save=()=>this.ctx.storage.put('tokens',tokens);
     if(!found&&machine?.hash===hash){found=machine;save=()=>this.ctx.storage.put('machine',machine);}
     if(!found)return {unauthorized:true};
     const now=Date.now(),first=!found.usedAt;
     if(message?.method==='initialize'&&message.params?.clientInfo?.name)found.client=String(message.params.clientInfo.name).slice(0,60);
-    if(first||now-(found.lastSeen||0)>30_000||message?.method==='initialize'){found.usedAt??=now;found.lastSeen=now;await save();if(first)this.broadcast(await this.status());}
+    found.usedAt??=now;found.lastSeen=now;await save();
+    if(first)this.broadcast(await this.status());
     if(!message||message.id===undefined||message.id===null)return {};
     const reply=result=>({response:{jsonrpc:'2.0',id:message.id,result}});
     const params=message.params||{};
