@@ -38,7 +38,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         route=self.path.split('?',1)[0]
         if route=='/api/videos':
-            return self.send_json([{**{k:v for k,v in x.items() if k!='path'},'fileVersion':store.file_version(store.available_file(x)),'wordsVersion':store.words_version(DATA,x['id'])} for x in store.videos(DATA)])
+            entries=store.videos(DATA)
+            listed_ids={video['id'] for video in entries}
+            return self.send_json([
+                {**{k:v for k,v in video.items() if k!='path'},
+                 'fileVersion':store.file_version(store.available_file(video)),
+                 'wordsVersion':store.words_version(DATA,video['id'],listed_ids=listed_ids)}
+                for video in entries])
         if route=='/api/comments':return self.send_json({'comments':store.comments(DATA)})
         if route=='/api/local':return self.send_json({'local':True})
         if route=='/api/agent':return self.send_json({'connected':store.agent_connected(DATA)})

@@ -42,6 +42,37 @@ class ReviewServerTests(unittest.TestCase):
             assert r.headers['Content-Range']=='bytes 12-31/256'
             assert r.read()==bytes(range(12,32))
 
+    def test_library_requests_read_the_manifest_once(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(server,'DATA',Path(tmp)):
+            data=Path(tmp)
+            (data/'transcripts').mkdir()
+            ids=['good','missing','broken','../outside','older']
+            videos=[dict(id=key,title='Example',label='v1',path='') for key in ids]
+            videos[-1].update(versionOf='good',version=1)
+            (data/'manifest.json').write_text(json.dumps(videos))
+            words=json.dumps({'words':[{'text':'Found','startMs':123}]})
+            for key in ('good','older','../outside','unlisted'):
+                (data/'transcripts'/(key+'.json')).write_text(words)
+            (data/'transcripts'/'broken.json').write_text('{')
+            for route in ('/api/library/search?q=found','/api/videos'):
+                with self.subTest(route=route), mock.patch.object(server.store,'read',wraps=server.store.read) as read:
+                    with self.request(route) as response:
+                        rows=json.load(response)
+                    if route=='/api/videos':
+                        self.assertEqual([row['id'] for row in rows],ids)
+                        good,missing,broken,invalid,older=[row['wordsVersion'] for row in rows]
+                        self.assertIsNone(missing)
+                        self.assertEqual(good,older)
+                        self.assertNotEqual(good,broken)
+                        self.assertEqual(invalid,broken)
+                    else:
+                        self.assertEqual([(row['id'],row['atMs']) for row in rows],[('good',123)])
+                    self.assertEqual(sum(call.args[0]==data/'manifest.json' for call in read.call_args_list),1)
+            for key in ('broken','../outside','unlisted'):
+                with self.assertRaises(ValueError):
+                    server.store.get_transcript(data,key)
+                self.assertEqual(server.store.library_transcript(data,key),{})
+
     def test_manifest_does_not_expose_local_path(self):
         with self.request('/api/videos') as r:
             item=json.load(r)[0]
