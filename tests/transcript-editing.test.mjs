@@ -76,7 +76,7 @@ test('a Delete on selected words saves one cut with their ids, linked to its not
   assert.equal(edit.commentId,state.comments[0].id,'the cut knows its note');
   assert.equal(state.transcripts.v.draftEdits.length,1,'saved through the shared transcript rules');
   assert.equal(result.next,3);assert.equal(result.first,1);assert.equal(result.last,2);assert.equal(result.wasWords,true);
-  assert.equal(result.line,'Deleted, with your note. Ctrl+Z brings both back.');
+  assert.equal(result.line,'Deleted, with your note.');
   assert.equal(editing.selection,null,'the saved cut clears the selection; the panel then picks the next word');
   assert.equal(editing.busy,false);
 });

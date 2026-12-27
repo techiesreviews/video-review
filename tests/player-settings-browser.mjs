@@ -213,7 +213,7 @@ const panel=key=>`.panel[data-panel=${key}]`;
  assert.ok(Math.abs(await ms()-before-1000)<=2,'→ steps one second in the "1 second" setting.');
  before=await ms();await page.keyboard.press('.');
  assert.ok(Math.abs(await ms()-before-33)<=2,'. still steps one frame.');
- assert.equal(await page.locator('#nextFrame').getAttribute('title'),'Next frame (.)');
+ assert.equal(await page.locator('#nextFrame').getAttribute('title'),'Next frame');
  before=await ms();await page.locator('#transcriptText').focus();await page.keyboard.press('ArrowRight');
  assert.equal(await ms(),before,'Arrow keys inside the transcript are left to the transcript.');
  // The waveform choice survives a reload.

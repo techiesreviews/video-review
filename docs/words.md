@@ -74,7 +74,7 @@ Each line: **the word on screen or in speech** — what it means. *Not:* words t
 ## Comments and the agent
 
 - **comment** — a note pinned to one frame or a range, with replies. It can be resolved or reopened. *Not:* annotation, ticket, issue. "Note" is allowed only for the edit bar's text (below). `code:` `comment`, `list_comments`.
-- **note** — the words typed for the agent in the edit bar (placeholder "Tell the agent what to change…"); Enter saves it as a comment. The edit bar's note and a plain comment are both comments in the list. `code:` `editRequest`.
+- **note** — the words typed for the agent in the edit bar (placeholder "Note for agent"); Enter saves it as a comment. The edit bar's note and a plain comment are both comments in the list. `code:` `editRequest`.
 - **marker** — a comment on the timeline. L means Lex and AI means the agent. An … marker groups nearby comments; open it to choose one. `code:` `pins`.
 - **Labels** — Edit, Graphics, Important, Music and SFX. Choose several while writing or change them on a comment. **All labels** filters the list. `code:` `labels`, `set_comment_labels`.
 - **Send** — save the comment at the moment or range shown on the time chip. Open the chip to change the time or choose **Ask agent**.

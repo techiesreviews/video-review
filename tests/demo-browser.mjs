@@ -126,7 +126,7 @@ try{
     assert.equal(await count(),String(open.length));
     assert.deepEqual([...new Set(await page.locator('.pin-author').allTextContents())].sort(),['AI','L','…']);
     await page.getByRole('button',{name:'Choose comment at this time'}).first().click();
-    await page.locator('#markerMenu button',{hasText:'Try the dots on this crowded bit.'}).click();
+    await page.locator('#markerMenu button',{hasText:'Fade in the opening title.'}).click();
     assert.equal(await page.locator('#markerMenu').isVisible(),false);
     const filter=page.locator('#labelFilter');
     await pick('#labelFilter','Music');assert.equal(await page.locator('.comment').count(),open.filter(c=>c.labels.includes('Music')).length);
@@ -151,11 +151,11 @@ try{
 
     // What needs a second tab or an agent plays by itself: an edit that clashes, and a request while a reply is typed.
     const box=async(text,name)=>{const comment=page.locator('.comment',{hasText:text});await comment.hover();await comment.getByRole('button',{name,exact:true}).click();return page.locator('.comment',{has:page.locator('.edit-box')});};
-    const clash=await box('Another tab changes it at the same time.','Edit');await clash.locator('.edit-box').fill('My own version');await clash.getByRole('button',{name:'Save',exact:true}).click();
+    const clash=await box('Slow down the third shape.','Edit');await clash.locator('.edit-box').fill('My own version');await clash.getByRole('button',{name:'Save',exact:true}).click();
     await clash.getByText('This comment changed while you were editing it.').waitFor();
-    assert.equal(await clash.locator('.saved-now').innerText(),'Edit this comment and save it. Another tab wrote this line.');await shot('clash');
+    assert.equal(await clash.locator('.saved-now').innerText(),'Slow down all three shapes.');await shot('clash');
     await clash.getByRole('button',{name:'Save your words',exact:true}).click();await page.locator('.comment',{hasText:'My own version'}).waitFor();
-    const answer=await box('I ask to open version 1.','Reply');await answer.locator('.edit-box').fill('Half a reply');
+    const answer=await box('Did you prefer the timing in version 1?','Reply');await answer.locator('.edit-box').fill('Half a reply');
     await page.locator('#agentWants').waitFor();assert.equal(await page.locator('#agentWantsText').innerText(),'The AI wants to open Moving shapes, version 1.');await shot('wants');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The request fits the screen.');
     await page.locator('#agentWantsOpen').click();await page.waitForFunction(()=>Math.abs(document.querySelector('video').duration-18)<.1);

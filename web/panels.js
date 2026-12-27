@@ -97,7 +97,7 @@ export function createPanels({dock,menu,menuButton,reset,storage,onChange,onMove
     if(tabs.dataset.list===names)return;
     tabs.dataset.list=names;tabs.classList.toggle('several',list.length>1);
     tabs.replaceChildren(...list.map(tab=>{
-      const button=make('button','panel-tab',{type:'button',textContent:NAMES[tab],title:'Drag to move, or press Shift and an arrow key',tabIndex:tab===key?0:-1});
+      const button=make('button','panel-tab',{type:'button',textContent:NAMES[tab],tabIndex:tab===key?0:-1});
       button.dataset.tab=tab;button.setAttribute('role','tab');
       button.setAttribute('aria-selected',tab===key);button.setAttribute('aria-controls',panels[tab].body.id);
       button.setAttribute('aria-keyshortcuts','Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown');

@@ -218,11 +218,10 @@ try{
   assert.equal((await page.locator('#transcriptSelection button:visible').first().innerText()).trim(),'Delete','Delete is the first button.');
   assert.deepEqual(await page.locator('#transcriptSelection button:visible').allInnerTexts(),['Delete','×'],'Only Delete and the close x: the quick buttons are gone.');
   await nextToWords('a click on one word');
-  assert.equal(await page.locator('#barTab').isVisible(),false,'The Tab key shows only while there is a suggestion.');
   const before=await page.locator('#transcriptSelection').boundingBox(),boxBefore=await page.locator('#transcriptNote').boundingBox();
   await page.keyboard.type('Tigh');
   assert.ok((await page.locator('#transcriptGhost').textContent()).endsWith('ten this and keep the laugh'),'A grey suggestion appears, from the note sent a moment ago.');
-  assert.equal(await page.locator('#barTab').isVisible(),true,'The Tab key shows on the box while a suggestion is there.');
+  assert.equal(await page.locator('#barTab').count(),0,'The suggestion has no shortcut reminder.');
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('#transcriptNote').inputValue(),'Tighten this and keep the laugh','Tab takes the suggestion.');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'transcriptNote','Tab does not leave the box when it completes.');

@@ -416,7 +416,7 @@ export function createTranscriptEditing({saveTranscript,request,updateRequest,ca
       // words are not selected on the new one, as an Undo or Restore ends (see commitThenClose).
       if(stale(at))throw Object.assign(Error(RELOADED_TEXT),{saved:true,videoId:target.id});
       return {edit,wasWords,first,last,next,noteOpen,
-        line:said?'Deleted, with your note. Ctrl+Z brings both back.':'Deleted. Ctrl+Z brings it back.'};
+        line:said?'Deleted, with your note.':'Deleted.'};
     });
   }
 

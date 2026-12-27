@@ -6,7 +6,6 @@
 button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0}button:disabled{cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 svg{width:18px;height:18px;flex:none}
-kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--surface);font:500 11px var(--mono);color:var(--muted)}
 
 /* Header */
 /* The top bar stays above the panels and everything that floats over them. */
@@ -206,7 +205,6 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .empty-art span::after{content:'';position:absolute;left:40px;right:16px;top:15px;height:7px;border-radius:4px;background:#ececf2;box-shadow:0 14px 0 #f1f1f5,-20px 28px 0 #f4f4f7}
 .empty-art span:first-child{left:0;top:0}.empty-art span:last-child{right:0;bottom:0}
 .empty strong{display:block;color:var(--text);font-size:16px;font-weight:600}
-.empty p{margin:6px 0 0;font-size:13px}
 
 /* Toast */
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);display:flex;align-items:center;gap:16px;padding:11px 16px;border-radius:12px;background:#1d1d22;color:#fff;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:10;max-width:calc(100vw - 40px)}
@@ -296,7 +294,7 @@ techies-select{--font-ui:'DM Sans','Segoe UI',sans-serif;--font-mono:var(--mono)
 .dialog techies-select{margin-top:5px;color:var(--text);--dropdown-height:38px;--dropdown-radius:9px;--dropdown-font:400 14px/1 var(--font-ui)}
 .dialog small{display:block;margin-top:5px;font-weight:400;color:var(--faint)}
 .dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:18px}
-.drop-hint{position:fixed;inset:12px;display:grid;place-items:center;border:3px dashed var(--accent);border-radius:20px;background:var(--accent-faint);color:var(--accent-ink);font-size:22px;font-weight:600;pointer-events:none;z-index:30}
+.drop-hint{position:fixed;inset:12px;border:3px dashed var(--accent);border-radius:20px;background:var(--accent-faint);pointer-events:none;z-index:30}
 /* The app owns mouse range selection, including whitespace and wrapped lines; the browser's own text highlight is off. */
 .transcript-text{user-select:none;-webkit-user-select:none}
 .transcript-word,.transcript-space{user-select:none;-webkit-user-select:none;touch-action:pan-y}
@@ -367,12 +365,10 @@ techies-select{--font-ui:'DM Sans','Segoe UI',sans-serif;--font-mono:var(--mono)
 .edit-bar :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .bar-input{position:relative;flex:1 1 auto;min-width:0;height:36px;margin:0;border-radius:8px;background:var(--canvas);border:1px solid var(--line)}
 .bar-input:focus-within{box-shadow:0 0 0 2px var(--accent);border-color:var(--accent)}
-/* The grey rest of the suggestion sits right after the typed words, which are drawn here too, unseen, to push it into place.
-   Both leave room on the right for the Tab key, which shows only while there is a suggestion. */
-.bar-input input,.bar-ghost{position:absolute;inset:0;width:100%;height:100%;padding:0 46px 0 10px;border:0;margin:0;font:14px/34px 'DM Sans','Segoe UI',sans-serif;letter-spacing:normal;white-space:pre;overflow:hidden}
+/* The grey rest of the suggestion sits right after the typed words, which are drawn here too, unseen, to push it into place. */
+.bar-input input,.bar-ghost{position:absolute;inset:0;width:100%;height:100%;padding:0 10px;border:0;margin:0;font:14px/34px 'DM Sans','Segoe UI',sans-serif;letter-spacing:normal;white-space:pre;overflow:hidden}
 .bar-input input{background:transparent;color:var(--text);outline:none}
 .bar-ghost{color:var(--faint);pointer-events:none;text-overflow:clip}.bar-ghost b{font-weight:400;visibility:hidden}
-.bar-tab{position:absolute;right:7px;top:50%;translate:0 -50%;pointer-events:none}
 /* On a phone the bar spans the width, docked at the bottom of the words (or the top when it would cover them). 16px text stops the zoom on focus. */
 @media(max-width:650px){.transcript-selection.edit-bar{width:calc(100vw - 16px)}.bar-input input,.bar-ghost{font-size:16px}.bar-primary{padding:0 12px}}
 @media(pointer:coarse){.edit-bar button,.bar-input{min-height:44px;height:44px}.bar-input input,.bar-ghost{line-height:42px}.bar-x{width:44px}}

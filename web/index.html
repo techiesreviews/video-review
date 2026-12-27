@@ -29,9 +29,9 @@
   <section class="panel dark" data-panel="timeline"><div class="panel-body"><div class="controls">
         <div class="control-row">
           <button id="play" class="ctl" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
-          <button id="prevFrame" class="ctl" title="Previous frame (←)" aria-label="Previous frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-          <button id="nextFrame" class="ctl" title="Next frame (→)" aria-label="Next frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-          <button id="playCut" class="ctl text" type="button" title="Play from the start of the cut, skipping every removal">Play whole cut</button>
+          <button id="prevFrame" class="ctl" title="Previous frame" aria-label="Previous frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button id="nextFrame" class="ctl" title="Next frame" aria-label="Next frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button id="playCut" class="ctl text" type="button">Play whole cut</button>
           <span class="time"><span id="currentTime">0:00.000</span><span class="dim"> / <span id="duration">0:00</span></span><small id="frameInfo"></small></span>
           <button id="cutsSwitch" class="ctl text cuts-switch" type="button" role="switch" aria-checked="true" aria-label="Cuts" aria-describedby="cutsFade"><span class="switch-track" aria-hidden="true"></span><span><span id="cutsState">Cuts on</span><span id="cutsFade" aria-live="polite"></span></span></button>
           <button id="waveformToggle" class="ctl text" type="button" aria-pressed="false">Waveform</button>
@@ -49,7 +49,7 @@
         </div>
         <div class="track"><div id="pins" class="pins"></div><input id="seek" type="range" min="0" max="100" value="0" step="0.001" aria-label="Seek video"></div>
       <section id="waveformPanel" class="waveform-panel" aria-label="Audio waveform editor" hidden>
-        <div class="waveform-toolbar"><span id="waveformStatus" role="status"></span><button id="buildWaveform" type="button" hidden>Retry</button><label title="Ctrl + scroll zooms around the playhead">View <techies-select><select id="waveformZoom" aria-label="Waveform visible time"><option value="fit" selected>Fit video</option><option value="4">4 s</option><option value="8">8 s</option><option value="16">16 s</option><option value="32">32 s</option><option value="custom" disabled>Custom</option></select></techies-select></label></div>
+        <div class="waveform-toolbar"><span id="waveformStatus" role="status"></span><button id="buildWaveform" type="button" hidden>Retry</button><label>View <techies-select><select id="waveformZoom" aria-label="Waveform visible time"><option value="fit" selected>Fit video</option><option value="4">4 s</option><option value="8">8 s</option><option value="16">16 s</option><option value="32">32 s</option><option value="custom" disabled>Custom</option></select></techies-select></label></div>
         <div id="waveformOverviewWrap" class="waveform-overview" hidden><canvas id="waveformOverview" role="slider" tabindex="0" aria-label="Seek across the full video"></canvas></div>
         <div id="waveformWrap" class="waveform-wrap"><canvas id="waveformCanvas" role="slider" tabindex="0" aria-label="Seek using the audio waveform"></canvas><button id="waveformStart" class="waveform-handle" type="button" role="slider" aria-label="Cut start" hidden></button><button id="waveformEnd" class="waveform-handle end" type="button" role="slider" aria-label="Cut end" hidden></button></div>
         <div id="waveformRange" class="waveform-range" hidden><label>Cut from <input id="waveformIn" type="number" min="0" step="0.001" aria-label="Cut start in seconds"></label><label>to <input id="waveformOut" type="number" min="0" step="0.001" aria-label="Cut end in seconds"></label><span id="waveformCutLength"></span><button id="auditionWaveformCut" type="button">Hear cut</button></div>
@@ -58,8 +58,8 @@
   <section class="panel" data-panel="text"><div class="panel-body">
     <div id="transcriptPanel" aria-label="Transcript">
       <span id="transcriptSummary" class="sr-only" role="status"></span>
-      <div class="transcript-tools"><label class="transcript-search"><input id="transcriptSearch" type="search" aria-label="Find in transcript" placeholder="Find a word or phrase…"></label><label class="follow-words"><input id="followTranscript" type="checkbox" checked>Follow playback</label><label class="pause-threshold">Pauses ≥ <techies-select><select id="pauseThreshold" aria-label="Show pauses longer than"><option value="250">0.25 s</option><option value="450" selected>0.45 s</option><option value="650">0.65 s</option><option value="1000">1 s</option></select></techies-select></label><button id="importTranscript" class="ghost small" type="button">Import transcript</button></div>
-      <div id="transcriptText" class="transcript-text" aria-label="Timed transcript" tabindex="0"><p class="transcript-empty">Your transcript will appear here. Import the existing word-timed JSON; no new transcription is needed.</p></div>
+      <div class="transcript-tools"><label class="transcript-search"><input id="transcriptSearch" type="search" aria-label="Find in transcript" placeholder="Search transcript"></label><label class="follow-words"><input id="followTranscript" type="checkbox" checked>Follow playback</label><label class="pause-threshold">Pauses ≥ <techies-select><select id="pauseThreshold" aria-label="Show pauses longer than"><option value="250">0.25 s</option><option value="450" selected>0.45 s</option><option value="650">0.65 s</option><option value="1000">1 s</option></select></techies-select></label><button id="importTranscript" class="ghost small" type="button">Import transcript</button></div>
+      <div id="transcriptText" class="transcript-text" aria-label="Timed transcript" tabindex="0"><p class="transcript-empty">No transcript</p></div>
       <p id="viewSyncState" class="transcript-notice" role="status"></p>
       <p id="transcriptNotice" class="transcript-notice" role="status"></p>
       <div id="cutPreviewBar" class="cut-preview-bar" hidden><span id="cutPreviewStatus" role="status"></span><button id="undoTranscriptCut" type="button">Undo cut</button><button id="exportTranscriptCut" type="button">Export cut list</button></div>
@@ -67,13 +67,12 @@
         <div class="edit-bar-label"><span id="selectionTime"></span><span id="selectionQuote" class="sr-only"></span><span id="barStatus" role="status" aria-live="polite"></span></div>
         <div class="edit-bar-row">
           <button type="button" id="restoreOriginalSelection" class="bar-primary" hidden>Request restore in Resolve</button>
-          <button type="button" class="bar-primary bar-delete" data-transcript-action="remove" title="Remove the selected words from the cut. Backspace or Delete does the same when the box is empty. Ctrl+Z undoes.">Delete</button>
+          <button type="button" class="bar-primary bar-delete" data-transcript-action="remove">Delete</button>
           <form id="transcriptNoteForm" class="bar-input" autocomplete="off">
             <span id="transcriptGhost" class="bar-ghost" aria-hidden="true"></span>
-            <input id="transcriptNote" type="text" maxlength="10000" autocomplete="off" spellcheck="true" aria-label="Note or request for the selected words" aria-describedby="barHint" placeholder="Tell the agent what to change…">
-            <kbd id="barTab" class="bar-tab" aria-hidden="true" hidden>Tab</kbd>
+            <input id="transcriptNote" type="text" maxlength="10000" autocomplete="off" spellcheck="true" aria-label="Note or request for the selected words" aria-describedby="barHint" placeholder="Note for agent">
           </form>
-          <button id="clearTranscriptSelection" class="bar-x" type="button" aria-label="Clear selection (Esc)" title="Clear selection (Esc)">×</button>
+          <button id="clearTranscriptSelection" class="bar-x" type="button" aria-label="Clear selection (Esc)" title="Clear selection">×</button>
         </div>
         <span id="barHint" class="sr-only">Enter sends it for your agent. Tab takes the grey suggestion. Esc clears.</span>
       </div>
@@ -82,10 +81,10 @@
   <section class="panel" data-panel="comments"><div class="panel-body">
   <aside class="sidebar" id="sidePanel" aria-label="Comments">
     <form id="composer" class="composer" autocomplete="off" inert>
-      <textarea id="noteText" rows="1" placeholder="Leave a comment…" aria-label="Comment"></textarea>
+      <textarea id="noteText" rows="1" placeholder="Comment" aria-label="Comment"></textarea>
       <div id="draftLabels" class="label-options" role="group" aria-label="Labels"></div>
       <div class="composer-tools">
-        <button type="button" id="stamp" class="stamp" title="Set a time or range, or ask the agent" aria-controls="rangeEditor" aria-expanded="false">0:00.000</button>
+        <button type="button" id="stamp" class="stamp" title="Comment time and options" aria-controls="rangeEditor" aria-expanded="false">0:00.000</button>
         <button type="button" id="clearRange" class="link" hidden>Clear range</button>
         <button type="submit" id="saveNote" class="primary" disabled>Send</button>
       </div>
@@ -113,6 +112,6 @@
   <label>Frame rate<techies-select block><select id="addFps"><option>23.976</option><option>24</option><option>25</option><option>29.97</option><option selected>30</option><option>48</option><option>50</option><option>59.94</option><option>60</option></select></techies-select><small id="addFpsNote"></small></label>
   <div class="dialog-actions"><button value="cancel" class="link" formnovalidate>Cancel</button><button value="add" class="primary" id="addConfirm">Add video</button></div>
 </form></dialog>
-<div id="dropHint" class="drop-hint" hidden>Drop a video to review it</div>
-<dialog id="localVideoDialog" class="dialog"><form method="dialog" id="localVideoForm"><h2>Add a video</h2><p class="dialog-note">Reference a file on this PC. The recording stays where it is.</p><label>Full file path<input id="localVideoPath" required placeholder="D:\Recordings\video.mp4"></label><label>Title (optional)<input id="localVideoTitle" maxlength="120"></label><p id="localVideoError" role="alert"></p><div class="dialog-actions"><button value="cancel" class="link" formnovalidate>Cancel</button><button value="add" class="primary" id="localVideoConfirm">Add video</button></div></form></dialog>
+<div id="dropHint" class="drop-hint" hidden></div>
+<dialog id="localVideoDialog" class="dialog"><form method="dialog" id="localVideoForm"><h2>Add a video</h2><p class="dialog-note">The recording stays where it is.</p><label>Full file path<input id="localVideoPath" required></label><label>Title (optional)<input id="localVideoTitle" maxlength="120"></label><p id="localVideoError" role="alert"></p><div class="dialog-actions"><button value="cancel" class="link" formnovalidate>Cancel</button><button value="add" class="primary" id="localVideoConfirm">Add video</button></div></form></dialog>
 <script type="module" src="/app.js"></script></body></html>
