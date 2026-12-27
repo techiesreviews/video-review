@@ -209,7 +209,7 @@ function resetComposer(){
 function autosize(){const t=$('#noteText');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';}
 function updateSend(){const off=!!composer.sent||!active||!$('#noteText').value.trim();$('#saveNote').disabled=off;$('#askAgentNote').disabled=off;}
 function markStart(){video.pause();const ms=currentMs();pin(ms,pinnedEnd!==null&&pinnedEnd<=ms?null:pinnedEnd);renderStamp();toast(`Start set at ${precise(pinnedStart)}`);}
-function markEnd(){video.pause();const ms=currentMs();if(pinnedStart===null||ms<=pinnedStart){showToastError('The end must come after the start.');return;}pin(pinnedStart,ms);renderStamp();openComposer();}
+function markEnd(){video.pause();const ms=currentMs();if(pinnedStart===null||ms<=pinnedStart){showToastError(pinnedStart===null?'No start is set.':'The end must come after the start.');return;}pin(pinnedStart,ms);renderStamp();openComposer();}
 function readRangeEditor(){const start=parse($('#noteStart').value),end=parse($('#noteEnd').value);if(start===null||start<0||start>active.durationMs)throw Error('Start must be inside the video.');if(end!==null&&(end<=start||end>active.durationMs))throw Error('End must be after the start and inside the video.');pin(start,end);}
 async function submit(e,askAgent=false){
   e?.preventDefault();
