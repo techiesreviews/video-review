@@ -147,10 +147,31 @@ export function originalOmissions(transcript,video){
   const original=transcript.original,keptIds=new Set(transcript.words.map(w=>w.id)),ranges=[];
   for(const [a,b] of [...video.keepRanges].sort((x,y)=>x[0]-y[0])){const start=a/video.fps*1000,end=b/video.fps*1000,last=ranges.at(-1);if(last&&start<=last[1])last[1]=Math.max(last[1],end);else ranges.push([start,end]);}
   let at=0;const gaps=[];for(const [a,b] of ranges){if(a-at>=100)gaps.push([at,a]);at=Math.max(at,b);}if(original.durationMs-at>=100)gaps.push([at,original.durationMs]);
-  const rawById=new Map(original.words.map(w=>[w.id,w]));
-  const used=new Set();return gaps.map(([startMs,endMs],index)=>{
-    const words=original.words.filter(w=>!keptIds.has(w.id)&&!used.has(w.id)&&w.startMs<endMs&&w.endMs>startMs);words.forEach(w=>used.add(w.id));
-    const next=transcript.words.find(w=>(w.sourceStartMs??rawById.get(w.id)?.startMs??Infinity)>=endMs-.5);
+  if(!gaps.length)return [];
+  const rawById=new Map(),byGap=gaps.map(()=>[]);
+  for(const word of original.words){
+    rawById.set(word.id,word);
+    if(keptIds.has(word.id))continue;
+    // Find the first gap this word can overlap, even if it spans several cuts.
+    let low=0,high=gaps.length;
+    while(low<high){
+      const mid=(low+high)>>1;
+      if(word.startMs<gaps[mid][1])high=mid;else low=mid+1;
+    }
+    if(low<gaps.length&&word.endMs>gaps[low][0])byGap[low].push(word);
+  }
+  let cursor=0;
+  const used=new Set();
+  return gaps.map(([startMs,endMs],index)=>{
+    const words=byGap[index].filter(w=>!used.has(w.id));
+    words.forEach(w=>used.add(w.id));
+    // Gap ends increase. A skipped word cannot qualify later, even in a reordered edit.
+    while(cursor<transcript.words.length){
+      const w=transcript.words[cursor];
+      if((w.sourceStartMs??rawById.get(w.id)?.startMs??Infinity)>=endMs-.5)break;
+      cursor++;
+    }
+    const next=transcript.words[cursor];
     return {id:'source-gap-'+index,sourceStartMs:Math.round(startMs),sourceEndMs:Math.round(endMs),words,beforeWordId:next?.id??null,atMs:reviewMsAt(startMs*video.fps/1000,video.keepRanges,video.fps,video.durationMs)};
   });
 }
