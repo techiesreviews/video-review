@@ -41,13 +41,22 @@ TOOLS=[
         'fingerprint':{'type':'string','description':'Optional; a SHA-256 of the file is computed if omitted.'}},['id','title','label','path','fps','durationMs'])},
 ]
 
-def counts(video_id):
-    items=[c for c in store.comments(DATA) if c['videoId']==video_id]
+def grouped(items,key):
+    groups={}
+    for item in items:
+        groups.setdefault(item[key],[]).append(item)
+    return groups
+
+def older_versions(entries):
+    return grouped((v for v in entries if v.get('versionOf')),'versionOf')
+
+def counts(items):
     return {'open':sum(c['status']=='open' for c in items),'done':sum(c['status']=='done' for c in items)}
 
-def video_info(v):
+def video_info(v,entries=None):
+    if entries is None:entries=store.videos(DATA)
     older={'versionOf':v['versionOf']} if v.get('versionOf') else {}
-    return {'id':v['id'],'title':v['title'],'label':v['label'],'version':store.version_number(store.videos(DATA),v),**older,'path':store.available_file(v) or None,'fps':v['fps'],'duration':store.timecode(v['durationMs']),'durationMs':v['durationMs'],'fingerprint':v.get('fingerprint')}
+    return {'id':v['id'],'title':v['title'],'label':v['label'],'version':store.version_number(entries,v),**older,'path':store.available_file(v) or None,'fps':v['fps'],'duration':store.timecode(v['durationMs']),'durationMs':v['durationMs'],'fingerprint':v.get('fingerprint')}
 
 def comment_view(cid):
     c=next((x for x in store.comments(DATA) if x['id']==cid),None)
@@ -62,16 +71,27 @@ def call(name,args):
         return {'videoId':args['videoId'],'words':len(transcript['words']),'revision':transcript['revision']}
     if name=='list_videos':
         view=store.view(DATA);entries=store.videos(DATA)
-        def row(v):return {**video_info(v),'selected':v['id']==view.get('videoId'),'comments':counts(v['id'])}
+        newest=store.newest_videos(entries)
+        older=older_versions(entries)
+        comments=grouped(store.comments(DATA),'videoId') if newest else {}
+        def row(v):
+            return {**video_info(v,older.get(v['id'],[])),'selected':v['id']==view.get('videoId'),
+                'comments':counts(comments.get(v['id'],[]))}
+        def family(v):
+            versions=store.versions_of([v,*older.get(v['id'],[])],v['id'])
+            return {**row(v),'olderVersions':[row(x) for x in versions[1:]]}
         return {'reviewUrl':f'http://127.0.0.1:{PORT}','selectedVideoId':view.get('videoId'),'playhead':store.timecode(view['playheadMs']) if view.get('playheadMs') is not None else None,
-            'videos':[{**row(v),'olderVersions':[row(x) for x in store.versions_of(entries,v['id'])[1:]]} for v in store.newest_videos(entries)]}
+            'videos':[family(v) for v in newest]}
     if name=='list_comments':
         status=args.get('status','open');result=[]
-        for v in store.videos(DATA):
-            if args.get('videoId') and v['id']!=args['videoId']:continue
-            items=sorted((c for c in store.comments(DATA) if c['videoId']==v['id'] and (status=='all' or c['status']==status)),key=lambda c:c['startMs'])
-            if items:result.append({'video':video_info(v),'comments':[store.describe(v,c) for c in items]})
-        if args.get('videoId') and not result:store.find_video(DATA,args['videoId'])
+        entries=store.videos(DATA)
+        selected=[v for v in entries if not args.get('videoId') or v['id']==args['videoId']]
+        if args.get('videoId') and not selected:raise ValueError(store.MESSAGES['unknownVideo'])
+        older=older_versions(entries)
+        comments=grouped(store.comments(DATA),'videoId') if selected else {}
+        for v in selected:
+            items=sorted((c for c in comments.get(v['id'],[]) if status=='all' or c['status']==status),key=lambda c:c['startMs'])
+            if items:result.append({'video':video_info(v,older.get(v['id'],[])),'comments':[store.describe(v,c) for c in items]})
         return {'status':status,'versions':result,'total':sum(len(x['comments']) for x in result)}
     if name=='get_comment':return comment_view(args['commentId'])
     if name=='reply_to_comment':
