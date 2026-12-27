@@ -108,3 +108,34 @@ test('the last fifty results are kept, and the tool and its answer say so',async
   const gone=await call('get_change',{changeId:sent[0],waitSeconds:0});assert.equal(gone.isError,true);assert.match(gone.said,/last 50/);
   assert.match((await tools()).find(tool=>tool.name==='get_change').description,/last 50/);
 });
+
+test('playhead updates belong only to the accepted review and never renew it',async t=>{
+  const {stored,says,call}=await setup(t);
+  const state={...stored.get('context'),view:{videoId:'v',playheadMs:0}};
+  const snapshot=crypto.randomUUID();
+  await says({type:'context',snapshot,state});
+  const shared=stored.get('context').at;
+  t.mock.timers.tick(1000);
+  const seek={type:'playhead',snapshot,playheadMs:123.9};
+  await says(seek);
+  assert.equal(stored.get('context').view.playheadMs,124);
+  assert.equal((await call('list_videos',{})).json.sharedAt,new Date(shared).toISOString());
+  const rejected=crypto.randomUUID();
+  await says({type:'context',snapshot:rejected,state:{...state,comments:['x'.repeat(2_000_001)]}});
+  await says({...seek,snapshot:rejected,playheadMs:999});
+  assert.equal(stored.get('context').view.playheadMs,124);
+  await says({type:'context',snapshot:crypto.randomUUID(),state});
+  await says(seek);
+  assert.equal(stored.get('context').view.playheadMs,0);
+  await says({type:'context',snapshot,state});
+  const tokens=stored.get('tokens');
+  t.mock.timers.tick(8*24*60*60*1000);
+  await says(seek);
+  assert.equal(stored.has('context'),false);
+  stored.set('tokens',tokens.map(token=>({...token,createdAt:Date.now()})));
+  await says({type:'context',snapshot,state});
+  assert.ok(stored.has('context'));
+  await says({type:'disconnect'});
+  await says(seek);
+  assert.equal(stored.has('context'),false);
+});

@@ -406,17 +406,39 @@ async function browserBackend(events){
       window.addEventListener('online',reconnect);document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect();});
     },
     open(){
-      const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/tab/${this.hash}`);this.ws=ws;
+      const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/tab/${this.hash}`);this.ws=ws;this.base=null;
       ws.onopen=()=>{this.retry=1000;ws.send(JSON.stringify({type:'hello',key:this.key}));};
       ws.onmessage=async e=>{const msg=JSON.parse(e.data);
-        if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});if(msg.connected)this.share(true);}
+        if(this.ws!==ws)return;
+        if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});this.share(true);}
+        else if(msg.type==='need-context'&&msg.snapshot===this.base?.snapshot)this.share(true);
         else if(msg.type==='token'){this.pendingToken?.(msg.token);this.pendingToken=null;}
         else if(msg.type==='op'){if(this.ws===ws)this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
           // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
           if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
       ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.status={...this.status,reconnecting:true};events.onAgentStatus?.(this.status);channel.postMessage({type:'relay-status',status:this.status});this.retryTimer=setTimeout(()=>this.open(),this.retry);this.retry=Math.min(this.retry*2,30000);};
     },
-    share(now){if(!this.status.connected||this.ws?.readyState!==1)return;clearTimeout(this.timer);const send=()=>this.ws?.readyState===1&&this.ws.send(JSON.stringify({type:'context',state:contextState()}));now?send():this.timer=setTimeout(send,150);},
+    share(now,viewOnly=false){
+      // A seek can replace the timer for an edit, but must still send the whole edit.
+      if(!viewOnly)this.base=null;
+      clearTimeout(this.timer);
+      const ws=this.ws;
+      if(!this.status.connected||ws?.readyState!==1||this.known!==ws)return;
+      const send=()=>{
+        if(this.ws!==ws||ws.readyState!==1||!this.status.connected)return;
+        const context=contextState(),base=this.base;
+        // File availability can change without a saved edit, for example after discovery.
+        const videos=JSON.stringify(context.videos);
+        if(base&&base.state===state&&base.videos===videos&&base.videoId===view.videoId){
+          ws.send(JSON.stringify({type:'playhead',snapshot:base.snapshot,playheadMs:view.playheadMs}));
+          return;
+        }
+        const snapshot=this.status.playheadUpdates?crypto.randomUUID():undefined;
+        ws.send(JSON.stringify({type:'context',snapshot,state:context}));
+        this.base=snapshot?{snapshot,state,videos,videoId:view.videoId}:null;
+      };
+      now?send():this.timer=setTimeout(send,150);
+    },
     remote(method){return new Promise((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>{remoteRequests.delete(id);reject(Error('The review connection is restarting. Please try again shortly.'));},10000);remoteRequests.set(id,{resolve,reject,timer});channel.postMessage({type:'relay-command',method,id});});},
     async connect(){if(!this.owner)return this.remote('connect');if(this.ws?.readyState!==1)throw Error('Reconnecting to Video Review; please try again shortly.');const token=new Promise((resolve,reject)=>{this.pendingToken=resolve;setTimeout(()=>reject(Error('No answer from Video Review; try again.')),8000);});this.ws.send(JSON.stringify({type:'create-token'}));return token;},
     disconnect(){if(!this.owner)return this.remote('disconnect');this.ws?.readyState===1&&this.ws.send(JSON.stringify({type:'disconnect'}));},
@@ -454,7 +476,7 @@ async function browserBackend(events){
       // Another tab may have saved what this one has not heard of, and the panel shows the newest after a refusal.
       catch(error){take(await idbGet('state').catch(()=>null)||state);throw error;} // A second read that fails is safe to drop: what this tab has stays, and the save's own error is shown.
     },
-    setView(next){view=next;relay.share();},
+    setView(next){view=next;relay.share(false,true);},
     /** The video to play: a URL once the file is open, or what the reviewer needs to do first. */
     async media({id}){
       const v=current(id);

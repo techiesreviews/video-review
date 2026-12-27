@@ -154,7 +154,7 @@ export class ReviewSession extends DurableObject{
   statusOf({tokens,machine}){
     const used=tokens.filter(t=>t.usedAt);
     if(machine?.usedAt)used.push(machine);
-    return {type:'status',agents:used.map(t=>({client:t.client||'Agent',lastSeen:t.lastSeen})),waiting:tokens.some(t=>!t.usedAt),connected:tokens.length>0||!!machine?.usedAt};
+    return {type:'status',playheadUpdates:true,agents:used.map(t=>({client:t.client||'Agent',lastSeen:t.lastSeen})),waiting:tokens.some(t=>!t.usedAt),connected:tokens.length>0||!!machine?.usedAt};
   }
 
   async webSocketMessage(ws,data){
@@ -172,8 +172,19 @@ export class ReviewSession extends DurableObject{
       const state=msg.state;
       if(!state||!Array.isArray(state.videos)||!Array.isArray(state.comments)||JSON.stringify(state).length>MAX_CONTEXT)return;
       const view=state.view&&typeof state.view==='object'?{videoId:typeof state.view.videoId==='string'?state.view.videoId:null,playheadMs:Number.isFinite(state.view.playheadMs)?Math.round(state.view.playheadMs):null}:null;
-      await this.ctx.storage.put('context',{videos:state.videos,comments:state.comments,view,at:Date.now()});
+      const snapshot=typeof msg.snapshot==='string'&&msg.snapshot.length===36?msg.snapshot:null;
+      await this.ctx.storage.put('context',{videos:state.videos,comments:state.comments,view,at:Date.now(),snapshot});
       for(const wake of this.waiters)wake();
+    }else if(msg.type==='playhead'){
+      if(typeof msg.snapshot!=='string'||msg.snapshot.length!==36||!(await this.status()).connected)return;
+      const context=await this.ctx.storage.get('context');
+      // Another tab may have replaced this review, or the full message may have been rejected.
+      if(!context?.view||!context.snapshot||context.snapshot!==msg.snapshot){
+        ws.send(JSON.stringify({type:'need-context',snapshot:msg.snapshot}));
+        return;
+      }
+      context.view.playheadMs=Number.isFinite(msg.playheadMs)?Math.round(msg.playheadMs):null;
+      await this.ctx.storage.put('context',context);
     }else if(msg.type==='create-token'){
       const tokens=(await this.dropExpired()).tokens.filter(t=>t.usedAt);
       if(tokens.length>=MAX_TOKENS)tokens.shift();
