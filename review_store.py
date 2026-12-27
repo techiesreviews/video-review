@@ -169,13 +169,15 @@ def check_edit_request(request,video,start,end):
         result['sourceSpans']=[{'sourceStartFrame':round3(a*video['fps']/1000),'sourceEndFrame':round3(b*video['fps']/1000),'sourceStartMs':round3(a),'sourceEndMs':round3(b)}]
     return result
 
-def transcript_path(directory,video_id):
-    find_video(directory,video_id)
+def transcript_path(directory,video_id,*,listed_ids=None):
+    """Only library scans pass ids from the manifest they just read."""
+    if listed_ids is None:find_video(directory,video_id)
+    elif video_id not in listed_ids:raise ValueError(MESSAGES['unknownVideo'])
     if not VIDEO_ID.fullmatch(video_id):raise ValueError('Invalid video id')
     return directory/'transcripts'/(video_id+'.json')
 
-def get_transcript(directory,video_id):
-    return read(transcript_path(directory,video_id),None)
+def get_transcript(directory,video_id,*,listed_ids=None):
+    return read(transcript_path(directory,video_id,listed_ids=listed_ids),None)
 
 def page_transcript(directory,video_id):
     """A transcript for the page, with the version it was read on, which the page sends back with its cuts. The version is
@@ -183,29 +185,32 @@ def page_transcript(directory,video_id):
     entries=videos(directory);video=next((v for v in entries if v['id']==video_id),None);saved=get_transcript(directory,video_id)
     return {**saved,'onVersion':version_number(entries,video)} if video and isinstance(saved,dict) else saved
 
-def library_transcript(directory,video_id):
+def library_transcript(directory,video_id,*,listed_ids=None):
     """A video's transcript for the lists that go over every video: one that cannot be read counts as none, so it does
     not take the rest of the library with it. Opening that video still says what is wrong."""
-    try:saved=get_transcript(directory,video_id)
+    try:saved=get_transcript(directory,video_id,listed_ids=listed_ids)
     except (ValueError,OSError):return {}
     words=saved.get('words') if isinstance(saved,dict) else 0
     readable=words is None or isinstance(words,list) and all(isinstance(w,dict) and isinstance(w.get('text'),str) and isinstance(w.get('startMs'),(int,float)) for w in words)
     return saved if readable else {}
 
-def words_version(directory,video_id):
+def words_version(directory,video_id,*,listed_ids=None):
     """Changes when the transcript or its preview cuts change, so an open page loads what another tab or an agent saved.
     None while there is no transcript."""
     path=directory/'transcripts'/(video_id+'.json');stamp=file_version(path)
     if stamp is None:return None
     if WORDS_SEEN.get(path,('',''))[0]!=stamp:
-        WORDS_SEEN[path]=(stamp,hashlib.sha256(json.dumps(library_transcript(directory,video_id),sort_keys=True).encode('utf-8')).hexdigest()[:16])
+        saved=library_transcript(directory,video_id,listed_ids=listed_ids)
+        WORDS_SEEN[path]=(stamp,hashlib.sha256(json.dumps(saved,sort_keys=True).encode('utf-8')).hexdigest()[:16])
     return WORDS_SEEN[path][1]
 WORDS_SEEN={}
 
 def search_library(directory,query=''):
     term=query.strip().casefold()[:200];results=[]
-    for video in newest_videos(videos(directory)):
-        words=library_transcript(directory,video['id']).get('words') or []
+    entries=newest_videos(videos(directory))
+    listed_ids={video['id'] for video in entries}
+    for video in entries:
+        words=library_transcript(directory,video['id'],listed_ids=listed_ids).get('words') or []
         text=' '.join(w['text'] for w in words);position=text.casefold().find(term) if term else -1
         at=None;snippet=''
         if position>=0:
