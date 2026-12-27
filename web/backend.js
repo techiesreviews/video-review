@@ -413,7 +413,7 @@ async function browserBackend(events){
         if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});this.share(true);}
         else if(msg.type==='need-context'&&msg.snapshot===this.base?.snapshot)this.share(true);
         else if(msg.type==='token'){this.pendingToken?.(msg.token);this.pendingToken=null;}
-        else if(msg.type==='op'){if(this.ws===ws)this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
+        else if(msg.type==='op'){this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
           // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
           if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
       ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.status={...this.status,reconnecting:true};events.onAgentStatus?.(this.status);channel.postMessage({type:'relay-status',status:this.status});this.retryTimer=setTimeout(()=>this.open(),this.retry);this.retry=Math.min(this.retry*2,30000);};

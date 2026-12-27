@@ -15,7 +15,7 @@ async function setup(t){
   t.mock.timers.enable({apis:['setTimeout','Date'],now:1_800_000_000_000});
   const video={id:'v',title:'V',label:'V',fps:30,durationMs:1000};
   const stored=new Map([['tokens',await Promise.all(['one','two'].map(async s=>({hash:await sha(s),createdAt:Date.now(),usedAt:1,lastSeen:Date.now()})))],['context',{videos:[video,{...video,id:'w'}],comments:[],view:null,at:0}]]);
-  const ops=[],tab={deserializeAttachment:()=>({authed:true}),send(text){const msg=JSON.parse(text);if(msg.type==='op')ops.push(msg.op);}};
+  const requests=[],ops=[],tab={deserializeAttachment:()=>({authed:true}),send(text){const msg=JSON.parse(text);if(msg.type==='op')ops.push(msg.op);if(msg.type==='need-context')requests.push(msg.snapshot);}};
   const storage={get:async key=>structuredClone(stored.get(key)),put:async(key,value)=>{stored.set(key,structuredClone(value));},delete:async keys=>{for(const key of [].concat(keys))stored.delete(key);}};
   const session=new ReviewSession({storage,getWebSockets:()=>[tab]},{});let n=0;
   const says=async msg=>{await session.webSocketMessage(tab,JSON.stringify(msg));await settle();};
@@ -27,7 +27,7 @@ async function setup(t){
     for(let i=0;i<200&&ops.length===before;i++)await settle();
     assert.equal(ops.length,before+1,'the change reached the tab');t.mock.timers.tick(10_000);return answer;};
   tools=async()=>(await session.mcp({jsonrpc:'2.0',id:++n,method:'tools/list'},'one',ORIGIN)).response.result.tools;
-  return {stored,ops,says,call,slow,finish:(op,answer)=>says({type:'op-result',id:op.id,...answer})};
+  return {stored,requests,ops,says,call,slow,finish:(op,answer)=>says({type:'op-result',id:op.id,...answer})};
 }
 const render={videoId:'v',durationMs:900};
 
@@ -110,7 +110,7 @@ test('the last fifty results are kept, and the tool and its answer say so',async
 });
 
 test('playhead updates belong only to the accepted review and never renew it',async t=>{
-  const {stored,says,call}=await setup(t);
+  const {stored,requests,says,call}=await setup(t);
   const state={...stored.get('context'),view:{videoId:'v',playheadMs:0}};
   const snapshot=crypto.randomUUID();
   await says({type:'context',snapshot,state});
@@ -120,6 +120,7 @@ test('playhead updates belong only to the accepted review and never renew it',as
   await says(seek);
   assert.equal(stored.get('context').view.playheadMs,124);
   assert.equal((await call('list_videos',{})).json.sharedAt,new Date(shared).toISOString());
+  assert.deepEqual(requests,[]);
   const rejected=crypto.randomUUID();
   await says({type:'context',snapshot:rejected,state:{...state,comments:['x'.repeat(2_000_001)]}});
   await says({...seek,snapshot:rejected,playheadMs:999});
@@ -128,6 +129,7 @@ test('playhead updates belong only to the accepted review and never renew it',as
   await says(seek);
   assert.equal(stored.get('context').view.playheadMs,0);
   await says({type:'context',snapshot,state});
+  assert.deepEqual(requests,[rejected,snapshot]);
   const tokens=stored.get('tokens');
   t.mock.timers.tick(8*24*60*60*1000);
   await says(seek);
