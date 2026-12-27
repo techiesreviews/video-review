@@ -138,3 +138,30 @@ test('a joined cut keeps the cuts it took in for its Undo, checked like cuts, an
   const out=exportCut({revision:'r',draftEdits:[cut]},{id:'v',durationMs:2000,fps:30});
   assert.equal('takenIn' in out.draftEdits[0],false);
 });
+
+test('original gaps do not rescan both transcripts for every cut',()=>{
+  let reads=0;
+  const words=Array.from({length:400},(_,i)=>({get id(){reads++;return i;},startMs:i*400,endMs:i*400+300}));
+  const kept=words.filter((_,i)=>i%10);
+  const keepRanges=Array.from({length:40},(_,i)=>[i*120+12,i*120+120]);
+  const groups=originalOmissions({words:kept,original:{words,durationMs:160000}},{fps:30,keepRanges,durationMs:144000});
+  assert.ok(reads<words.length*12,`read ${reads} word IDs for ${words.length} words`);
+  assert.deepEqual(groups.map(g=>[g.words.map(w=>w.id),g.beforeWordId]),keepRanges.map((_,i)=>[[i*10],i*10+1]));
+});
+
+test('original gaps keep the first overlap and the first qualifying word in review order',()=>{
+  const video={fps:30,keepRanges:[[90,120],[30,50],[45,60]],durationMs:2167};
+  const original={durationMs:5000,words:[
+    {startMs:4200,endMs:4300},{startMs:100,endMs:200},
+    {id:'late',startMs:4200,endMs:4300},{id:'span',startMs:800,endMs:4300},
+    {id:'edge',startMs:1000,endMs:2000},{id:'fallback',startMs:3100,endMs:3200},
+    {id:'middle',startMs:2100,endMs:2200},{id:'early',startMs:0,endMs:900}
+  ]};
+  const words=[{id:'early',sourceStartMs:999.5},{id:'fallback'},{id:'edge',sourceStartMs:2500},{id:'missing'}];
+  const groups=originalOmissions({words,original},video);
+  assert.deepEqual(groups,[
+    {id:'source-gap-0',sourceStartMs:0,sourceEndMs:1000,words:[original.words[1],original.words[3]],beforeWordId:'early',atMs:1000},
+    {id:'source-gap-1',sourceStartMs:2000,sourceEndMs:3000,words:[original.words[6]],beforeWordId:'fallback',atMs:2167},
+    {id:'source-gap-2',sourceStartMs:4000,sourceEndMs:5000,words:[original.words[2]],beforeWordId:'missing',atMs:1000}
+  ]);
+});
