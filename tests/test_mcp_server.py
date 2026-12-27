@@ -4,10 +4,46 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import review_store as store
+import mcp_server
+
+class LibraryListTests(unittest.TestCase):
+    def test_lists_read_each_file_once_per_call(self):
+        def video(key,**extra):
+            return dict(id=key,title=key,label=key,path='',fps=30,durationMs=60000,**extra)
+        entries=[video('b'),video('a'),video('old',versionOf='a',version=1),video('middle',versionOf='a',version=2)]
+        comments=[dict(id=str(i),videoId=key,startMs=start,text='Trim',status=status)
+                  for i,(key,start,status) in enumerate([('a',500,'open'),('b',200,'open'),
+                      ('a',100,'open'),('a',100,'open'),('old',300,'done')])]
+        with tempfile.TemporaryDirectory() as folder,patch.object(mcp_server,'DATA',Path(folder)):
+            (Path(folder)/'manifest.json').write_text(json.dumps(entries))
+            path=Path(folder)/'comments.json'
+            path.write_text(json.dumps({'comments':comments}))
+            def listed(name,**args):
+                with patch.object(store,'read',wraps=store.read) as read:
+                    result=mcp_server.call(name,args)
+                    files=[call.args[0].name for call in read.call_args_list]
+                    for file in ('manifest.json','comments.json'):
+                        self.assertEqual(files.count(file),1,(name,args,file))
+                    return result
+            b,a=listed('list_videos')['videos']
+            self.assertEqual((b['id'],a['version'],a['comments']),('b',3,{'open':3,'done':0}))
+            self.assertEqual([x['id'] for x in a['olderVersions']],['middle','old'])
+            self.assertEqual(a['olderVersions'][1]['comments'],{'open':0,'done':1})
+            b,a=listed('list_comments')['versions']
+            self.assertEqual([c['id'] for c in a['comments']],['2','3','0'])
+            self.assertEqual(listed('list_comments',videoId='old')['total'],0)
+            comments[0]['status']='done'
+            path.write_text(json.dumps({'comments':comments}))
+            self.assertEqual(listed('list_comments',status='done')['total'],2)
+            self.assertEqual(listed('list_comments',status='all')['total'],5)
+            with self.assertRaisesRegex(ValueError,store.MESSAGES['unknownVideo']):
+                mcp_server.call('list_comments',{'videoId':'missing'})
+
 
 class McpServerTests(unittest.TestCase):
     @classmethod
