@@ -98,6 +98,20 @@ export async function openBackend(events){
 
 function localBackend(events){
   let videos=[],comments=[],viewTimer=null;const urls=new Map();
+  // Each save advances the affected list past every read already in flight.
+  let sequence=0,videoVersion=0,commentVersion=0;
+  async function refresh(){
+    const read=++sequence;
+    const [library,review]=await Promise.all([api('/api/videos'),api('/api/comments')]);
+    if(read>videoVersion){videos=library;videoVersion=read;}
+    if(read>commentVersion){comments=review.comments;commentVersion=read;}
+    return comments;
+  }
+  async function changeLibrary(cmd){
+    const result=await api('/api/library',cmd);
+    videoVersion=commentVersion=++sequence;
+    return result;
+  }
   let latestView,viewVersion=0,viewReady=false,viewSending=false;
   async function sendView(){
     if(viewSending||!viewReady)return;
@@ -109,13 +123,14 @@ function localBackend(events){
   return {
     mode:'local',
     async agentConnected(){try{const {connected}=await poll('/api/agent');return typeof connected==='boolean'?connected:null;}catch{return null;}},
-    async load(){videos=await api('/api/videos');comments=(await api('/api/comments')).comments;},
+    load:refresh,
     videos:()=>videos, comments:()=>comments,
     async apply(cmd){
       ({comments}=await change('/api/comments',cmd,now=>commentLanded(cmd,now.comments)));
+      commentVersion=++sequence;
       return comments;
     },
-    async refresh(){[videos,{comments}]=await Promise.all([api('/api/videos'),api('/api/comments')]);return comments;},
+    refresh,
     // fileVersion changes when the file is replaced; while it is missing (mid-render) keep the last URL.
     async media(v){const current=videos.find(x=>x.id===v.id)||v;if(current.fileVersion||!urls.has(v.id))urls.set(v.id,`/media/${encodeURIComponent(v.id)}?v=${current.fileVersion||''}`);return {url:urls.get(v.id)};},
     setView(view){
@@ -126,9 +141,9 @@ function localBackend(events){
     async viewRequest(){return poll('/api/view-request');},
     async searchVideos(query){return api('/api/library/search?q='+encodeURIComponent(query));},
     async removedVideos(){return api('/api/library/removed');},
-    async removeVideo(id){return api('/api/library',{action:'remove',videoId:id});},
-    async restoreVideo(id){return api('/api/library',{action:'restore',videoId:id});},
-    async addPath(path,title){const video=await api('/api/library',{action:'add',path,title});videos=await api('/api/videos');return video;},
+    async removeVideo(id){return changeLibrary({action:'remove',videoId:id});},
+    async restoreVideo(id){return changeLibrary({action:'restore',videoId:id});},
+    async addPath(path,title){const video=await changeLibrary({action:'add',path,title});await refresh();return video;},
     /** Changes when a video's words, preview cuts or version change, also from another tab or an agent. */
     wordsVersion(v){const now=videos.find(x=>x.id===v.id);return now?.wordsVersion?`${versionNumber(videos,now)} ${now.wordsVersion}`:null;},
     async transcript(v){return api('/api/transcript/'+encodeURIComponent(v.id));},

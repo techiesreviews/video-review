@@ -39,3 +39,20 @@ test('Escape closes Add after an earlier confirmation',async()=>{
   await close(); // Escape can leave the last return value in place.
   assert.equal(added,1);
 });
+
+test('refresh draws the latest comments after the player finishes loading',async()=>{
+  let drawn,current=['before'];
+  const page={viewStale:false,requestPoll:true,agentRefresh:true,reviewStale:false,
+    backend:{refresh:async()=>current,comments:()=>current},syncVideos(){},renderSyncState(){},
+    async reloadIfChanged(){current=['saved'];},showChanges(list){drawn=list;}};
+  await runInNewContext(section('async function refreshNotes','// Offline app')+';refreshNotes()',page);
+  assert.deepEqual(drawn,['saved']);
+});
+
+test('a background library update leaves an empty player empty',()=>{
+  let opened=false;
+  const page={backend:{videos:()=>[{id:'new'}]},active:null,videos:[],newestVideos:list=>list,
+    $:()=>({replaceChildren(){}}),el:()=>({}),selectVideo(){opened=true;}};
+  runInNewContext(section('function syncVideos','// Keeps the open version')+';syncVideos()',page);
+  assert.equal(opened,false);
+});
