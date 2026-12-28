@@ -629,7 +629,7 @@ async function chooseNewVideo(){try{await addFile(await pickVideoFile());}catch(
 function chooseVideoForBackend(){if(backend?.mode==='local'){$('#localVideoError').textContent='';$('#localVideoDialog').showModal();}else chooseNewVideo();}
 async function addFile({file,handle}){
   if(!file.type.startsWith('video/')&&!/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))return showToastError('That is not a video file.');
-  const dialog=$('#addDialog');$('#addFile').textContent=file.name;$('#addTitle').value=file.name.replace(/\.[^.]+$/,'').replace(/_+/g,' ').replace(/\s+/g,' ').trim();$('#addFpsNote').textContent='Detecting…';$('#addConfirm').disabled=true;dialog.showModal();
+  const dialog=$('#addDialog');$('#addFile').textContent=file.name;$('#addTitle').value=file.name.replace(/\.[^.]+$/,'').replace(/_+/g,' ').replace(/\s+/g,' ').trim();$('#addFpsNote').textContent='Detecting…';$('#addConfirm').disabled=true;dialog.returnValue='';dialog.showModal();
   pendingAdd={file,handle,durationMs:null};
   try{const info=await probe(file);if(pendingAdd?.file!==file)return;pendingAdd.durationMs=info.durationMs;if(info.fps)$('#addFps').value=String(info.fps);$('#addFpsNote').textContent=info.fps?'Detected from the video. Change it if it looks wrong.':'Could not detect it; pick the frame rate the video was exported at.';$('#addConfirm').disabled=false;}
   catch(e){dialog.close();pendingAdd=null;showToastError(e.message);}
