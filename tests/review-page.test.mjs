@@ -24,3 +24,18 @@ test('Try again reads local video details and loads the replacement',async()=>{
   check();
   assert.equal(label,'Choose updated video…');
 });
+
+test('Escape closes Add after an earlier confirmation',async()=>{
+  let close,added=0;
+  const dialog={returnValue:'',showModal(){},addEventListener(event,fn){close=fn;}};
+  const page={pendingAdd:null,$:id=>id==='#addDialog'?dialog:{value:''},probe:async()=>({durationMs:1000}),
+    backend:{async addVideo(){return {id:++added};}},syncVideos(){},selectVideo(){},toast(){}};
+  const add=runInNewContext(section('async function addFile','// Agent connection')+';addFile',page);
+  await add({file:{name:'one.mp4',type:'video/mp4'}});
+  dialog.returnValue='add';
+  await close();
+  assert.equal(added,1);
+  await add({file:{name:'two.mp4',type:'video/mp4'}});
+  await close(); // Escape can leave the last return value in place.
+  assert.equal(added,1);
+});

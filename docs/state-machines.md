@@ -349,10 +349,11 @@ States: **closed**; **reading the file**; **ready**; **adding**.
 | --- | --- | --- | --- |
 | closed | a file is chosen | reading the file | it must look like a video |
 | reading the file | the length is known | ready | a newer file wins |
+| reading the file, ready | Escape | closed | Each opening starts with an empty answer. |
 | ready | Add | adding | the length must be known |
 | adding | saved | closed, video open | — |
 
-Tests: `tests/comment-fixes-browser.mjs`.
+Tests: “Escape closes Add” in `tests/review-page.test.mjs`, `tests/comment-fixes-browser.mjs`.
 
 ## Link to the Studio Helper
 
