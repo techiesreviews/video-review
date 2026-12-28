@@ -189,10 +189,8 @@ export class ReviewSession extends DurableObject{
       // Finish hashing before reading the list. Only storage calls may separate the read and write.
       const secret=randomKey(),hash=await sha256(secret);
       const {tokens}=await this.dropExpired();
-      if(tokens.length>=MAX_TOKENS){
-        ws.send(JSON.stringify({type:'token',id:msg.id,error:'All five connections are taken. Try again after a connection expires or you disconnect agents.'}));
-        return;
-      }
+      // A full list makes room with its oldest unused prompt, or else its oldest agent.
+      if(tokens.length>=MAX_TOKENS)tokens.splice(Math.max(0,tokens.findIndex(t=>!t.usedAt)),1);
       tokens.push({hash,createdAt:Date.now()});
       await this.ctx.storage.put('tokens',tokens);
       // Connect agent lifts a Disconnect's block on the machine connection; the fleet then renews its token.

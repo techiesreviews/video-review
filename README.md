@@ -64,7 +64,7 @@ npx wrangler deploy
 
 ### Machine connection
 
-**Connect agent** keeps at most five agent connections per session, including prompts waiting for an agent. When all five places are taken, the app keeps them and refuses a new request. An agent that must stay connected without anyone pressing Connect agent (the fleet's bridge) uses a machine token instead: it does not count toward the five and is never pushed out. **Disconnect agents** blocks it until Connect agent is chosen again ([docs/adr/0007](docs/adr/0007-a-machine-connection-for-the-fleet.md)).
+**Connect agent** keeps at most five agent connections per session, including prompts waiting for an agent. When all five places are taken, a new one pushes out the oldest unused prompt, or the oldest agent when there is none. An agent that must stay connected without anyone pressing Connect agent (the fleet's bridge) uses a machine token instead: it does not count toward the five and is never pushed out. **Disconnect agents** blocks it until Connect agent is chosen again ([docs/adr/0007](docs/adr/0007-a-machine-connection-for-the-fleet.md)).
 
 Set the admin key once, as a Worker secret of at least 32 characters: `npx wrangler secret put MACHINE_ADMIN_KEY`. Without it the route answers 401 to everyone. Then mint, and later renew, the token:
 

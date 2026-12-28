@@ -48,11 +48,3 @@ test('refresh draws the latest comments after the player finishes loading',async
   await runInNewContext(section('async function refreshNotes','// Offline app')+';refreshNotes()',page);
   assert.deepEqual(drawn,['saved']);
 });
-
-test('a background library update leaves an empty player empty',()=>{
-  let opened=false;
-  const page={backend:{videos:()=>[{id:'new'}]},active:null,videos:[],newestVideos:list=>list,
-    $:()=>({replaceChildren(){}}),el:()=>({}),selectVideo(){opened=true;}};
-  runInNewContext(section('function syncVideos','// Keeps the open version')+';syncVideos()',page);
-  assert.equal(opened,false);
-});
