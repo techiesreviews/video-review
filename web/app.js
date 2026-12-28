@@ -103,8 +103,24 @@ video.addEventListener('pause',()=>reportView());video.addEventListener('seeked'
 video.addEventListener('error',()=>{if(!video.getAttribute('src'))return;$('#loading').style.display='grid';$('#loading').textContent=backend?.mode==='local'?'Could not load this video. Check that the original file is still available.':'This browser cannot play this file. Try Chrome or Edge, or an MP4 (H.264) export.';clearTimeout(reloadTimer);reloadTimer=setTimeout(()=>reloadIfChanged().catch(()=>{}),3000);});
 function renderDuration(){$('#duration').textContent=shownTime(0).duration;$('#seek').max=active.durationMs/1000;}
 // An older local file must never overwrite the new render's declared cut/map.
+let wrongLength=null;
 function syncDuration(){const ms=Math.round(video.duration*1000);if(!active||!isFinite(ms))return false;if(Math.abs(ms-active.durationMs)<=Math.max(60,1000/active.fps))return true;
-  video.pause();video.removeAttribute('src');video.load();gate('Choose the updated video',`This file is ${short(ms)}, while this review is ${short(active.durationMs)}. Choose the updated render of ${active.fileName||'the video file'}; your transcript and comments are kept.`,'Choose updated video…',()=>attachFile(active));return false;}
+  video.pause();video.removeAttribute('src');video.load();
+  if(backend.mode==='local'){
+    const id=active.id;
+    wrongLength=mediaStamp(active);
+    gate('The video length has changed',`The video on disk is ${short(ms)}. This review expects ${short(active.durationMs)}. Your transcript and comments are kept.`,'Try again',async()=>{
+      try{
+        await backend.refresh();
+        syncVideos();
+        if(active?.id!==id)return;
+        const media=await backend.media(active);
+        if(active?.id===id)play(media.url);
+      }catch(error){if(active?.id===id)showToastError(error.message);}
+    });
+    return false;
+  }
+  gate('Choose the updated video',`This file is ${short(ms)}, while this review is ${short(active.durationMs)}. Choose the updated render of ${active.fileName||'the video file'}; your transcript and comments are kept.`,'Choose updated video…',()=>attachFile(active));return false;}
 function seekWhenReady(ms){if(video.readyState>=1)seek(ms);else pendingSeek=ms;}
 function seek(ms,snap=false){if(!active)return;previewStop=null;video.pause();$('#bigPlay').hidden=true;ms=clamp(ms);if(snap)ms=frame(ms,active.fps)*1000/active.fps;explicitTime=Math.round(ms);video.currentTime=ms/1000;renderTime();}
 function step(direction){seek((frameOf(currentMs())+direction)*1000/active.fps);}
@@ -595,10 +611,10 @@ async function showForAgent({videoId,atMs=null,commentId=null}){
   toast(`The AI opened ${v.title}${atMs!==null?' at '+short(atMs):''}.`);
 }
 // The agent replaced the open video's file under the same name: play the new render from the same moment.
-async function reloadIfChanged(){if(!active)return;const id=active.id,media=await backend.media(active);if(active?.id!==id)return;
+async function reloadIfChanged(){if(!active||wrongLength===mediaStamp(active))return;const id=active.id,media=await backend.media(active);if(active?.id!==id)return;
   if(!media.url){if(media.newRender&&video.getAttribute('src')){video.pause();video.removeAttribute('src');video.load();offerMedia(active,media);}return;}if(media.url===video.getAttribute('src'))return;
   pendingSeek=currentMs();$('#loading').textContent='Loading the new render…';$('#loading').style.display='grid';announceReload=true;forceWords(active);play(media.url);}
-function play(url,{replacement=true}={}){if(active&&replacement)transcriptPanel.mediaReplaced(active);$('#gate').hidden=true;panels.need(null);setVideoSource(video,url);video.load();$('#bigPlay').hidden=false;}
+function play(url,{replacement=true}={}){wrongLength=null;if(active&&replacement)transcriptPanel.mediaReplaced(active);$('#gate').hidden=true;panels.need(null);setVideoSource(video,url);video.load();$('#bigPlay').hidden=false;}
 async function attachFile(v,pick=pickVideoFile){try{const {file,handle}=await pick();if(v.fileName&&!v.versionOf&&file.name!==v.fileName&&!confirm(`You picked ${file.name}, but this version is ${v.fileName}. Use it anyway?`))return;const media=await backend.attach(v,file,handle);if(active?.id!==v.id)return;play(media.url);if(media.remembered)toast('Video remembered. It will reopen after refresh.');}catch(e){if(e.name!=='AbortError'&&active?.id===v.id)showToastError(e.message);}}
 
 // Adding a video: read its duration and estimate its frame rate from the frames the browser presents.
