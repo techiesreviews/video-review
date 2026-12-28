@@ -294,7 +294,7 @@ change that was pending, as long as it is kept: from `get_change`, or once with 
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| any | a key is made | made, not used | Each key keeps its place. At five keys the server refuses another request. |
+| any | a key is made | made, not used | Earlier keys keep working. At five keys the oldest unused one is dropped, or the oldest agent when all five are used. |
 | made, not used | the agent calls | in use | — |
 | made, not used; in use | 7 days without use | none | every use starts the 7 days again; an expired machine key can be renewed at once |
 | any | the key was made before 2026-12-26 16:00 UTC | none | Connect agent keys only, not the machine connection |
@@ -306,7 +306,7 @@ change that was pending, as long as it is kept: from `get_change`, or once with 
 | pending, no answer | the tab answers | answered | the agent hears it, and why when it failed |
 | pending `open_video` | it failed and the agent has not heard it | answered | new words for that video are refused once, with the reason |
 
-Tests: “two pending connections” and “five connected agents” in `tests/machine-token.test.mjs`, `tests/agent-changes.test.mjs`.
+Tests: “two pending connections” and “with all five places taken” in `tests/machine-token.test.mjs`, `tests/agent-changes.test.mjs`.
 
 ## Library
 
@@ -318,11 +318,11 @@ Must always hold: all versions move together, and no comments or words are lost.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| listed or removed | refresh | latest library | Ignore reads from before removal or restore. Without a selection, a background update leaves the player empty. |
+| listed or removed | refresh | latest library | Ignore reads from before removal or restore. |
 | listed | remove | removed | the local app writes the archive first, under a file lock |
 | removed | restore | listed | a version that is already listed is skipped |
 
-Tests: “remove and restore” in `tests/backend.test.mjs`, “a background library update” in `tests/review-page.test.mjs`, `tests/test_transcript_review.py`, `tests/test_versions.py`, `tests/backend-browser.mjs`, `tests/sync-browser.mjs`.
+Tests: “remove and restore” in `tests/backend.test.mjs`, `tests/test_transcript_review.py`, `tests/test_versions.py`, `tests/backend-browser.mjs`, `tests/sync-browser.mjs`.
 
 ## Telling the local agent what is on screen
 

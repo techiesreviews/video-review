@@ -534,7 +534,7 @@ function toast(text,undo,label='Undo'){clearTimeout(toastTimer);$('#toastText').
 function showToastError(text){toast(text);$('#toast').classList.add('error');}
 
 // Video versions. In the browser the file comes from the reviewer's disk; the gate asks for it when needed.
-function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!active)return;if(!videos.some(v=>v.id===active.id))videos.length?selectVideo(newestVideos(videos)[0].id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
+function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo(newestVideos(videos)[0].id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration or words.
 function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&Number($('#seek').max)!==v.durationMs/1000,replaced=v&&mediaStamp(v)!==mediaShown;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(replaced){const dropSelection=!!reviewShown&&JSON.stringify([reviewShown.fps,reviewShown.keepRanges])!==JSON.stringify([v.fps,v.keepRanges??null]);pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;renderStamp();reviewShown=structuredClone(reviewStamp(v));mediaShown=mediaStamp(v);forceWords(v,{dropSelection});}else if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
 const mediaStamp=v=>JSON.stringify([v.id,v.durationMs,v.fileVersion,v.mediaRevision,v.fps,v.keepRanges]);
@@ -780,7 +780,7 @@ async function init(){
     let saved=null;try{saved=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
     await backend.load();notes=backend.comments();lastSnapshot=JSON.stringify(notes);
     try{bringDraftsBack(keptWords);}catch{} // Kept by another version of this page: what cannot be read is left out.
-    draftsBack=true;syncVideos();
+    draftsBack=true;syncVideos(); // This shows a video, so what was typed is back by then.
     if(!videos.length)showEmpty();
     else selectVideo(videos.some(v=>v.id===saved)?saved:newestVideos(videos)[0].id);
     $('#composer').inert=false; // From here on what is typed is kept, and showing the first video no longer clears it.

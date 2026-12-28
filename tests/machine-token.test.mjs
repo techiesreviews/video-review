@@ -145,18 +145,26 @@ test('two pending connections both work and carry their request ids',async()=>{
   assert.deepEqual(replies.map(m=>m.id),['one','two']);
 });
 
-test('five connected agents and the machine stay connected at the limit',async()=>{
+test('five Connect agent connections and a sixth leave the machine token working',async()=>{
   const s=setup();
   const machine=(await s.mint()).json.token;
   assert.equal((await s.mcp(machine,initialize('fleet'))).status,200);
   const tokens=[];
-  for(let i=0;i<5;i++){const token=await s.connect();assert.equal((await s.mcp(token,initialize(`agent ${i}`))).status,200);tokens.push(token);}
-  await s.session.webSocketMessage(s.tab,JSON.stringify({type:'create-token',id:'extra'}));
-  assert.match(s.tab.sent.at(-1).error,/try again/i);
-  for(const token of tokens)assert.equal((await s.mcp(token)).status,200);
+  for(let i=0;i<6;i++){const token=await s.connect();assert.equal((await s.mcp(token,initialize(`agent ${i}`))).status,200);tokens.push(token);}
+  assert.equal((await s.mcp(tokens[0])).status,401,'the oldest normal connection is pushed out, as before');
+  assert.equal((await s.mcp(tokens[5])).status,200);
   assert.equal((await s.mcp(machine)).status,200,'the machine token is never pushed out');
   const status=s.tab.sent.filter(m=>m.type==='status').at(-1);
   assert.ok(status.agents.some(a=>a.client==='fleet'),'the fleet shows as a connected agent');
+});
+
+test('with all five places taken, an unused prompt makes room before a connected agent',async()=>{
+  const s=setup();
+  const agents=[];
+  for(let i=0;i<4;i++){const token=await s.connect();assert.equal((await s.mcp(token,initialize(`agent ${i}`))).status,200);agents.push(token);}
+  const unused=await s.connect(),latest=await s.connect();
+  assert.equal((await s.mcp(unused)).status,401);
+  for(const token of [...agents,latest])assert.equal((await s.mcp(token)).status,200);
 });
 
 test('the machine token alone counts as connected: the tab shares its comments and the agent reads them',async()=>{
