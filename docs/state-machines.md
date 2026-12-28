@@ -252,9 +252,10 @@ Must always hold: the player never shows another version's file.
 | loading | no file, or no permission | needs file or needs permission | — |
 | needs file, needs permission | the file is given | playing | the answer for a video that is no longer open is kept for it and shows nothing |
 | playing | the length does not fit the review | wrong length | a margin of 60 ms or one frame |
+| wrong length | Try again locally, or choose the updated video on the web | loading | The local app reads the review and file again. |
 | playing | a new render comes in | loading | an answer for another video is dropped |
 
-Tests: `tests/backend-browser.mjs`, `tests/demo-browser.mjs`, `tests/versions-browser.mjs`.
+Tests: “Try again reads local video details” in `tests/review-page.test.mjs`, `tests/backend-browser.mjs`, `tests/demo-browser.mjs`, `tests/versions-browser.mjs`.
 
 ## Link between this browser and the agent
 
