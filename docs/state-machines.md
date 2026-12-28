@@ -271,12 +271,12 @@ read that gives no answer for a minute (`readInTime`) fails its change, writes n
 | follower | the tab with the lock closes | connecting | Web Lock |
 | connecting | the socket opens | on, no agent | — |
 | on | the socket closes | connecting, after a growing pause | a newer socket wins |
-| on | Connect agent | agent waiting | — |
+| on | Connect agent | agent waiting | Tabs share a pending request. Only its matching answer counts before timeout. |
 | on | a change from the agent | on | a change applied before is not applied again; it waits for the changes before it on the same video |
 | on | words that waited behind a render that did not open | on | refused, so they do not land on the version before it |
 | on | a change is done while the connection is down | on, after the connection is back | its answer waits until the server knows this tab again |
 
-Tests: `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`, `tests/versions-browser.mjs`.
+Tests: “the owner shares a pending connection” in `tests/connect.test.mjs`, `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`, `tests/versions-browser.mjs`.
 
 ## Agent session on the server
 
@@ -292,7 +292,7 @@ change that was pending, as long as it is kept: from `get_change`, or once with 
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| any | a key is made | made, not used | earlier unused keys are dropped |
+| any | a key is made | made, not used | Each key keeps its place. At five keys the server refuses another request. |
 | made, not used | the agent calls | in use | — |
 | made, not used; in use | 7 days without use | none | every use starts the 7 days again; an expired machine key can be renewed at once |
 | any | the key was made before 2026-12-26 16:00 UTC | none | Connect agent keys only, not the machine connection |
@@ -304,7 +304,7 @@ change that was pending, as long as it is kept: from `get_change`, or once with 
 | pending, no answer | the tab answers | answered | the agent hears it, and why when it failed |
 | pending `open_video` | it failed and the agent has not heard it | answered | new words for that video are refused once, with the reason |
 
-Tests: `tests/machine-token.test.mjs`, `tests/agent-changes.test.mjs`.
+Tests: “two pending connections” and “five connected agents” in `tests/machine-token.test.mjs`, `tests/agent-changes.test.mjs`.
 
 ## Library
 
