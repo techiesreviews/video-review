@@ -412,7 +412,7 @@ async function browserBackend(events){
         if(this.ws!==ws)return;
         if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});this.share(true);}
         else if(msg.type==='need-context'&&msg.snapshot===this.base?.snapshot)this.share(true);
-        else if(msg.type==='token'){this.pendingToken?.(msg.token);this.pendingToken=null;}
+        else if(msg.type==='token'&&this.pendingToken?.id===msg.id)this.pendingToken?.finish(msg);
         else if(msg.type==='op'){this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
           // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
           if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
@@ -440,7 +440,25 @@ async function browserBackend(events){
       now?send():this.timer=setTimeout(send,150);
     },
     remote(method){return new Promise((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>{remoteRequests.delete(id);reject(Error('The review connection is restarting. Please try again shortly.'));},10000);remoteRequests.set(id,{resolve,reject,timer});channel.postMessage({type:'relay-command',method,id});});},
-    async connect(){if(!this.owner)return this.remote('connect');if(this.ws?.readyState!==1)throw Error('Reconnecting to Video Review; please try again shortly.');const token=new Promise((resolve,reject)=>{this.pendingToken=resolve;setTimeout(()=>reject(Error('No answer from Video Review; try again.')),8000);});this.ws.send(JSON.stringify({type:'create-token'}));return token;},
+    async connect(){
+      if(!this.owner)return this.remote('connect');
+      if(this.ws?.readyState!==1)throw Error('Reconnecting to Video Review. Please try again shortly.');
+      if(this.pendingToken)return this.pendingToken.promise;
+      const id=crypto.randomUUID();
+      let finish;
+      const promise=new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>finish({error:'No answer from Video Review. Try again.'}),8000);
+        finish=({token,error})=>{
+          clearTimeout(timer);
+          this.pendingToken=null;
+          if(token)resolve(token);else reject(Error(error||'Could not connect. Try again.'));
+        };
+      });
+      this.pendingToken={id,promise,finish};
+      try{this.ws.send(JSON.stringify({type:'create-token',id}));}
+      catch{finish({error:'Could not connect. Try again.'});}
+      return promise;
+    },
     disconnect(){if(!this.owner)return this.remote('disconnect');this.ws?.readyState===1&&this.ws.send(JSON.stringify({type:'disconnect'}));},
   };
 

@@ -641,7 +641,8 @@ function renderAgent(status){agentStatus=status;const btn=$('#agentBtn'),names=[
   btn.disabled=!!status.reconnecting;if(status.reconnecting){$('#agentLabel').textContent='Reconnecting…';$('#agentInfo').textContent='Your saved agent connection will reconnect automatically. No new connection prompt is needed.';return;}
   $('#agentLabel').textContent=names.length?(names.length===1?names[0]:`${names.length} agents`)+' connected':status.waiting?'Waiting for agent…':'Connect agent';
   $('#agentInfo').textContent=names.length?`${names.join(', ')} can read your comments in this browser and reply. Keep this tab open while it works.`:'Paste the copied prompt into Claude Code or Codex. This button changes once the agent connects.';}
-async function connectAgent(){try{const token=await backend.agent.connect();await copy(connectionPrompt(token));toast('Copied a prompt to connect your agent. Paste it into Claude Code or Codex.');}catch(e){showToastError(e.message);}}
+let copyingAgent=false;
+async function connectAgent(){if(copyingAgent)return;copyingAgent=true;try{const token=await backend.agent.connect();await copy(connectionPrompt(token));toast('Copied a prompt to connect your agent. Paste it into Claude Code or Codex.');}catch(e){showToastError(e.message);}finally{copyingAgent=false;}}
 function toggleMenu(menu,show){for(const m of document.querySelectorAll('.menu'))if(m!==menu)m.hidden=true;if(menu)menu.hidden=show===undefined?!menu.hidden:!show;$('#libraryBtn').setAttribute('aria-expanded',String(!$('#libraryMenu').hidden));
   for(const m of document.querySelectorAll('.player-menu'))$(`[aria-controls="${m.id}"]`)?.setAttribute('aria-expanded',String(!m.hidden));}
 $('#agentBtn').onclick=e=>{e.stopPropagation();agentStatus.connected?toggleMenu($('#agentMenu')):connectAgent();};

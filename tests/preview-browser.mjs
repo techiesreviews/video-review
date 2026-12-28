@@ -18,7 +18,7 @@ try {
     });
     await page.routeWebSocket('**/api/tab/**', socket => socket.onMessage(data => {
       if (JSON.parse(data).type === 'hello') socket.send(JSON.stringify({type:'status', agents:[], connected:false}));
-      else socket.send(JSON.stringify({type:'token', token:'fixture'}));
+      else socket.send(JSON.stringify({type:'token', id:JSON.parse(data).id, token:'fixture'}));
     }));
     await page.addInitScript(() => {
       navigator.clipboard.writeText = async text => {

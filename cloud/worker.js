@@ -186,13 +186,18 @@ export class ReviewSession extends DurableObject{
       context.view.playheadMs=Number.isFinite(msg.playheadMs)?Math.round(msg.playheadMs):null;
       await this.ctx.storage.put('context',context);
     }else if(msg.type==='create-token'){
-      const tokens=(await this.dropExpired()).tokens.filter(t=>t.usedAt);
-      if(tokens.length>=MAX_TOKENS)tokens.shift();
-      const secret=randomKey();tokens.push({hash:await sha256(secret),createdAt:Date.now()});
+      // Finish hashing before reading the list. Only storage calls may separate the read and write.
+      const secret=randomKey(),hash=await sha256(secret);
+      const {tokens}=await this.dropExpired();
+      if(tokens.length>=MAX_TOKENS){
+        ws.send(JSON.stringify({type:'token',id:msg.id,error:'All five connections are taken. Try again after a connection expires or you disconnect agents.'}));
+        return;
+      }
+      tokens.push({hash,createdAt:Date.now()});
       await this.ctx.storage.put('tokens',tokens);
       // Connect agent lifts a Disconnect's block on the machine connection; the fleet then renews its token.
       if((await this.dropExpired()).machine?.blocked)await this.ctx.storage.delete('machine');
-      ws.send(JSON.stringify({type:'token',token:`vr_${await this.ctx.storage.get('hash')}_${secret}`}));
+      ws.send(JSON.stringify({type:'token',id:msg.id,token:`vr_${await this.ctx.storage.get('hash')}_${secret}`}));
       this.broadcast(await this.status());
     }else if(msg.type==='disconnect'){
       // Forget every connection and everything shared with agents, and block the machine connection until Connect agent.

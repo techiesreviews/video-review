@@ -137,14 +137,23 @@ test('a wrong machine key gets 401',async()=>{
   assert.equal(out.status,401);
 });
 
-test('five Connect agent connections and a sixth leave the machine token working',async()=>{
+test('two pending connections both work and carry their request ids',async()=>{
+  const s=setup();
+  for(const id of ['one','two'])await s.session.webSocketMessage(s.tab,JSON.stringify({type:'create-token',id}));
+  const replies=s.tab.sent.filter(m=>m.type==='token');
+  for(const reply of replies)assert.equal((await s.mcp(reply.token)).status,200);
+  assert.deepEqual(replies.map(m=>m.id),['one','two']);
+});
+
+test('five connected agents and the machine stay connected at the limit',async()=>{
   const s=setup();
   const machine=(await s.mint()).json.token;
   assert.equal((await s.mcp(machine,initialize('fleet'))).status,200);
   const tokens=[];
-  for(let i=0;i<6;i++){const token=await s.connect();assert.equal((await s.mcp(token,initialize(`agent ${i}`))).status,200);tokens.push(token);}
-  assert.equal((await s.mcp(tokens[0])).status,401,'the oldest normal connection is pushed out, as before');
-  assert.equal((await s.mcp(tokens[5])).status,200);
+  for(let i=0;i<5;i++){const token=await s.connect();assert.equal((await s.mcp(token,initialize(`agent ${i}`))).status,200);tokens.push(token);}
+  await s.session.webSocketMessage(s.tab,JSON.stringify({type:'create-token',id:'extra'}));
+  assert.match(s.tab.sent.at(-1).error,/try again/i);
+  for(const token of tokens)assert.equal((await s.mcp(token)).status,200);
   assert.equal((await s.mcp(machine)).status,200,'the machine token is never pushed out');
   const status=s.tab.sent.filter(m=>m.type==='status').at(-1);
   assert.ok(status.agents.some(a=>a.client==='fleet'),'the fleet shows as a connected agent');
