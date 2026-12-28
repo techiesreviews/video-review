@@ -60,10 +60,10 @@ test('the demo works when the browser keeps nothing',async()=>{
 
 test('the demo plays another tab and an agent once: a clash on one comment, a request to open a version on another',async()=>{
   const asked=[],backend=demoBackend(tab(),{onOpenVideo:request=>asked.push(request)}),find=start=>backend.comments().find(c=>c.text.startsWith(start));
-  const {id,text}=find('Edit this comment'),edit={action:'update',id,text:'Mine',textWas:text},error=await backend.apply(edit).catch(e=>e);
-  assert.equal(error.now,'Edit this comment and save it. Another tab wrote this line.');assert.equal(find('Edit this').text,error.now);
+  const {id,text}=find('Slow down the third'),edit={action:'update',id,text:'Mine',textWas:text},error=await backend.apply(edit).catch(e=>e);
+  assert.equal(error.now,'Slow down all three shapes.');assert.equal(find('Slow down').text,error.now);
   await backend.apply({...edit,textWas:error.now});assert.equal(backend.comments().find(c=>c.id===id).text,'Mine');
-  const reply=find('Type a reply');backend.typing(reply.id);backend.typing(reply.id);
+  const reply=find('Did you prefer');backend.typing(reply.id);backend.typing(reply.id);
   await new Promise(done=>setTimeout(done,700));
   assert.deepEqual(asked,[{videoId:DEMO.olderVideo.id}]);
 });

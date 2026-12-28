@@ -182,6 +182,4 @@ test('a deleted pause has no words to hold typed letters, so the focus goes back
 test('Undo and Restore bring words back with one and the same line',()=>{
   assert.equal(broughtBackLine(),'Brought back.');
   assert.equal(broughtBackLine({noteResolved:true}),'Brought back. Its note is under Resolved.');
-  assert.equal(broughtBackLine({selectedAgain:true}),'Brought back. Backspace deletes it again.');
-  assert.equal(broughtBackLine({noteResolved:true,selectedAgain:true}),'Brought back. Its note is under Resolved. Backspace deletes it again.');
 });

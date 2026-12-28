@@ -134,7 +134,7 @@ or pass its new place to `open_video` as `previousPath`.
 
 ### Leave comments
 
-Pause anywhere and type in **Leave a comment…**. The time chip shows the frame or range. Choose any labels you need and press Enter or **Send**. Click a timeline marker (**L** for Lex, **AI** for the agent) or its comment to jump back.
+Pause anywhere and type in **Comment**. The time chip shows the frame or range. Choose any labels you need and press Enter or **Send**. Click a timeline marker (**L** for Lex, **AI** for the agent) or its comment to jump back.
 
 Use **Labels** on a saved comment to change its labels. **All labels** lets you narrow the open or resolved list to Edit, Graphics, Important, Music or SFX. Older comments start with no labels.
 

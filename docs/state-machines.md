@@ -355,7 +355,7 @@ Tests: `tests/comment-fixes-browser.mjs`.
 
 ## Link to the Studio Helper
 
-Kept in `web/suite/suite-nav.js`, the shared suite file; change it there, not here.
+The picker in `web/suite/suite-nav.js` comes from the shared techies-suite build (6696161). Edit it in the suite and copy the build here. When the helper has no active video, the picker says “No video selected”. Video Review waits for a choice before looking for renders so it does not open the first video by mistake.
 
 States: **not found** (looks again when the tab is shown); **connected**; **lost** (tries again after a growing pause); **stopped**.
 

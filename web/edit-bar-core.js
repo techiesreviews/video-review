@@ -80,10 +80,9 @@ export function afterDelete({next,draft='',wasWords=true}){
   return {show:'none',draft:'',focus:'words'};
 }
 
-/** The one line shown when deleted words are back, whether by Undo or by Restore. noteResolved: their note was closed;
- *  selectedAgain: the bar is on the brought-back words, so Backspace would delete them again. */
-export function broughtBackLine({noteResolved=false,selectedAgain=false}={}){
-  return 'Brought back.'+(noteResolved?' Its note is under Resolved.':'')+(selectedAgain?' Backspace deletes it again.':'');
+/** Undo and Restore share the same status. */
+export function broughtBackLine({noteResolved=false}={}){
+  return 'Brought back.'+(noteResolved?' Its note is under Resolved.':'');
 }
 
 /** The one plain line shown after a request is saved. agentConnected: true, false, null when unknown, or 'demo'. */

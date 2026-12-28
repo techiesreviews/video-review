@@ -822,15 +822,21 @@ export class TechiesSuiteElement extends BaseElement {
     }
     this._videoRow.hidden = false;
     this._videoSelect.innerHTML = '';
+    if (!this._videos.some((v) => v.id === this._activeId)) {
+      // No video is picked: say so, and never open or show one nobody chose.
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'No video selected';
+      none.disabled = true;
+      none.selected = true;
+      this._videoSelect.appendChild(none);
+    }
     for (const v of this._videos) {
       const opt = document.createElement('option');
       opt.value = v.id;
       opt.textContent = v.title || v.name || v.id;
       if (v.id === this._activeId) opt.selected = true;
       this._videoSelect.appendChild(opt);
-    }
-    if (!this._activeId && this._videos[0]) {
-      this._activeId = this._videos[0].id;
     }
   }
 

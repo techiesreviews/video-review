@@ -87,7 +87,7 @@ try{
     await page.waitForFunction(()=>document.querySelectorAll('.transcript-word.removed-word').length===1);
     assert.deepEqual(await deleted(),['word2'],`${name}: the deleted word stays in the text, struck through.`);
     assert.deepEqual((await onDisk()).map(e=>e.wordIds),[['W2']],`${name}: the cut is saved.`);
-    assert.match(await page.locator('#barStatus').innerText(),/^Deleted\. Ctrl\+Z brings it back\.$/);
+    assert.equal(await page.locator('#barStatus').innerText(),'Deleted.');
     assert.deepEqual(await page.locator('.transcript-word.selected').allInnerTexts(),['word3'],`${name}: the next word is selected.`);
 
     // A Delete over words 1–4 takes word2's cut into it: one cut, one note (TOOLS-463).

@@ -96,8 +96,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   // the page, so screen readers announce it.
   function notice(text=''){$('#transcriptNotice').textContent=text;}
   // The first button deletes; on words that are all deleted already it brings them back instead.
-  const DELETE_TITLE='Remove the selected words from the cut. Backspace or Delete does the same when the box is empty. Ctrl+Z undoes.';
-  function primaryState(){const button=$('.bar-delete'),back=editing.toRestore().length>0;button.textContent=back?'Restore':'Delete';button.title=back?'Bring these deleted words back into the cut.':DELETE_TITLE;}
+  function primaryState(){const button=$('.bar-delete'),back=editing.toRestore().length>0;button.textContent=back?'Restore':'Delete';}
   $('#pauseThreshold').onchange=()=>{pauseThreshold=Number($('#pauseThreshold').value);try{pageStorage().setItem('techies-review-pause-threshold',String(pauseThreshold));}catch{}takeAlong();render();tick(media.currentTime*1000,!media.paused);}; // Blocked storage keeps this tab’s chosen pause threshold in memory.
   function selectionState(){const selected=editing.selection;if(!selected)return;$('#selectionTime').textContent=`${stamp(selected.startMs)} – ${stamp(selected.endMs)}`;$('#selectionQuote').textContent=selected.quote;waveform.setRange(editing.bounds());}
   function adjustSelection(range){if(!range){clear();return;}if(editing.adjust(range))selectionState();}
@@ -109,7 +108,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     // A suggestion that runs past the edge of the box could be accepted unseen, so it is not offered.
     // Once the typed text itself is wider than the box this is always true, so long notes get no suggestion, on purpose.
     if(full&&ghost.scrollWidth>ghost.clientWidth+1){ghost.replaceChildren();full='';}
-    noteBox.dataset.suggestion=full;$('#barTab').hidden=!full;return full;
+    noteBox.dataset.suggestion=full;return full;
   }
   function barStatus(text=''){$('#barStatus').textContent=text;}
   /** True while newer words load. An edit or a note waits for them, so it never lands on words nobody has seen. */
@@ -149,7 +148,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
   function render(){
     clear();body.replaceChildren();wordNodes=[];spaceNodes=[];pauseNodes=[];currentNode=null;highlighted=-1;
     const transcript=editing.transcript;
-    if(!transcript){body.append(element('p','transcript-empty','No transcript attached to this version yet. Import its word-timed JSON, or ask your connected agent to attach the HappyScribe words.'));return;}
+    if(!transcript){body.append(element('p','transcript-empty','No transcript attached to this version yet.'));return;}
     let count=0,paragraph=null;drawnJoins=null;drawnCutPauses=null;
     for(let i=0;i<transcript.words.length;i++){
       const word=transcript.words[i],previous=transcript.words[i-1];
@@ -158,7 +157,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       }
       if(previous&&word.startMs-previous.endMs>pauseThreshold){
         const pause=element('button','transcript-join transcript-pause',((word.startMs-previous.endMs)/1000).toFixed(1)+' s pause');
-        pause.type='button';pause.title='Review this gap; keep natural breaths and deliberate emphasis';
+        pause.type='button';pause.title='Pause';
         pause.dataset.startMs=previous.endMs;pause.dataset.endMs=word.startMs;
         pause.onclick=()=>choosePause(previous,word,pause);
         pauseNodes.push(pause);
@@ -234,7 +233,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const i=pauseOfCut(words,cut),previous=words[i-1]||null,word=words[i]||null,startMs=previous?previous.endMs:0;
       if(!words.length||pauseNodes.some(n=>Number(n.dataset.startMs)===startMs))continue;
       const pause=element('button','transcript-join transcript-pause cut-only','');
-      pause.type='button';pause.title='A cut pause; select it to bring it back';
+      pause.type='button';pause.title='Deleted pause';
       pause.dataset.startMs=startMs;pause.dataset.endMs=word?word.startMs:videoRef.durationMs;
       pause.onclick=()=>choosePause(previous,word,pause);
       pauseNodes.push(pause);
@@ -249,7 +248,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const transcript=editing.transcript,edits=editing.edits(),gone=deletedIds(edits),busy=editing.busy;
     for(const block of body.querySelectorAll('.source-removal'))block.remove();
     drawJoins();drawCutPauses();
-    for(let i=0;i<wordNodes.length;i++){const word=transcript.words[i],removed=gone.has(word.id);wordNodes[i].classList.toggle('removed-word',removed);wordNodes[i].setAttribute('aria-label',removed?`Deleted: ${word.text}, ${stamp(word.startMs)}, press Enter to bring it back`:`${word.text}, ${stamp(word.startMs)}`);wordNodes[i].title=removed?`${stamp(word.startMs)} · click to bring this word back`:stamp(word.startMs);}
+    for(let i=0;i<wordNodes.length;i++){const word=transcript.words[i],removed=gone.has(word.id);wordNodes[i].classList.toggle('removed-word',removed);wordNodes[i].setAttribute('aria-label',removed?`Deleted: ${word.text}, ${stamp(word.startMs)}, press Enter to bring it back`:`${word.text}, ${stamp(word.startMs)}`);wordNodes[i].title=stamp(word.startMs);}
     markSpaces();
     const ranges=removedRanges(edits);
     // A cut with no words inside a word marks the pause it belongs to as cut, though none of that pause's time is.
@@ -282,7 +281,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const block=element('span','source-removal');block.dataset.sourceGap=group.id;
       const head=element('span','source-removal-head',`Removed in Resolve · original ${stamp(group.sourceStartMs)} – ${stamp(group.sourceEndMs)}`);block.append(head);
       const text=element('span','source-removal-words');
-      if(group.words.length)group.words.forEach((word,i)=>{const node=element('span','source-word',word.text);node.dataset.wordId=word.id;node.tabIndex=0;node.setAttribute('role','button');node.title='Select to request this word back from the original';node.onclick=e=>chooseSource(group,i,e);node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseSource(group,i,e);}};text.append(node,document.createTextNode(' '));});
+      if(group.words.length)group.words.forEach((word,i)=>{const node=element('span','source-word',word.text);node.dataset.wordId=word.id;node.tabIndex=0;node.setAttribute('role','button');node.title='Request restore';node.onclick=e=>chooseSource(group,i,e);node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseSource(group,i,e);}};text.append(node,document.createTextNode(' '));});
       else text.textContent=((group.sourceEndMs-group.sourceStartMs)/1000).toFixed(2)+' s of pause';
       const whole=editing.wholeGap(group),requested=editing.alreadyAsked(whole,asked);
       const restore=element('button','restore-cut source-restore',requested?'Restore requested':'Restore in Resolve');restore.type='button';restore.disabled=editing.busy||requested;restore.onclick=()=>requestSourceRestore(whole,restore);
@@ -393,7 +392,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const draft=draftAfter(done);clearView();refreshCuts();seek(done.edit.startMs);
       // The words that came back are selected again, so a mistaken undo is one Backspace from being redone. A note waiting
       // from a refused edit is in the box once they are selected, and stays next to the cut's own note.
-      if(done.first>=0&&done.last>=done.first){editing.anchor=done.first;choose(done.first,done.last,{focus:false});keepDraft([done.note,draft,noteBox.value].filter(Boolean).join(' '));barStatus(broughtBackLine({selectedAgain:!noteBox.value}));if(fromBar)focusBar();}
+      if(done.first>=0&&done.last>=done.first){editing.anchor=done.first;choose(done.first,done.last,{focus:false});keepDraft([done.note,draft,noteBox.value].filter(Boolean).join(' '));barStatus(broughtBackLine());if(fromBar)focusBar();}
     }
     catch(error){failed(error);}finally{refreshCuts();}
   }
@@ -403,7 +402,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const stay=fromBar||hasDraft();
     try{
       const done=await editing.restore(ids,{keep:stay});if(!done)return;
-      if(stay)barStatus(broughtBackLine({noteResolved:done.noteResolved,selectedAgain:fromBar&&!noteBox.value}));
+      if(stay)barStatus(broughtBackLine({noteResolved:done.noteResolved}));
       else{clearView();refreshCuts();seek(done.back[0].startMs);}
     }catch(error){failed(error);}finally{refreshCuts();}
   }
@@ -415,7 +414,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const done=await editing.restoreWords([word.id],{keep:stay});if(!done)return;
       if(stay)barStatus(broughtBackLine({noteResolved:done.noteResolved}));
       // The word that came back is selected, so a mistaken click is one Backspace from being redone.
-      else{clearView();refreshCuts();seek(Math.max(0,word.startMs-500));focusWords(i);editing.anchor=i;choose(i,i,{focus:false});barStatus(broughtBackLine({noteResolved:done.noteResolved,selectedAgain:true}));}
+      else{clearView();refreshCuts();seek(Math.max(0,word.startMs-500));focusWords(i);editing.anchor=i;choose(i,i,{focus:false});barStatus(broughtBackLine({noteResolved:done.noteResolved}));}
     }catch(error){failed(error);}finally{refreshCuts();}
   }
   /** The bar's Restore on a selection that is all cut: those words come back (only those), or the selected pause's cut. */
@@ -423,7 +422,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const selected=editing.selection;if(!selected||editing.busy||loadingWords())return;
     if(selected.kind==='pause'){await restoreCut(editing.toRestore().map(e=>e.id),{fromBar:true});return;}
     notice();pause();
-    try{const done=await editing.restoreWords(editing.selectedIds(),{keep:true});if(done)barStatus(broughtBackLine({noteResolved:done.noteResolved,selectedAgain:!noteBox.value}));}
+    try{const done=await editing.restoreWords(editing.selectedIds(),{keep:true});if(done)barStatus(broughtBackLine({noteResolved:done.noteResolved}));}
     catch(error){failed(error);}finally{refreshCuts();}
   }
   $('#undoTranscriptCut').onclick=undoCut;

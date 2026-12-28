@@ -218,11 +218,10 @@ try{
   assert.equal((await page.locator('#transcriptSelection button:visible').first().innerText()).trim(),'Delete','Delete is the first button.');
   assert.deepEqual(await page.locator('#transcriptSelection button:visible').allInnerTexts(),['Delete','×'],'Only Delete and the close x: the quick buttons are gone.');
   await nextToWords('a click on one word');
-  assert.equal(await page.locator('#barTab').isVisible(),false,'The Tab key shows only while there is a suggestion.');
   const before=await page.locator('#transcriptSelection').boundingBox(),boxBefore=await page.locator('#transcriptNote').boundingBox();
   await page.keyboard.type('Tigh');
   assert.ok((await page.locator('#transcriptGhost').textContent()).endsWith('ten this and keep the laugh'),'A grey suggestion appears, from the note sent a moment ago.');
-  assert.equal(await page.locator('#barTab').isVisible(),true,'The Tab key shows on the box while a suggestion is there.');
+  assert.equal(await page.locator('#barTab').count(),0,'The suggestion has no shortcut reminder.');
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('#transcriptNote').inputValue(),'Tighten this and keep the laugh','Tab takes the suggestion.');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'transcriptNote','Tab does not leave the box when it completes.');
@@ -311,7 +310,7 @@ try{
   assert.equal(await removedAt(4),false);
   // The word that came back is selected, so a mistaken click is one Backspace from being redone.
   assert.equal((await page.locator('.transcript-word.selected').allInnerTexts()).join(' '),'word4','The word that came back is selected.');
-  assert.equal(await text('#barStatus'),'Brought back. Backspace deletes it again.');
+  assert.equal(await text('#barStatus'),'Brought back.');
   await page.keyboard.press('Backspace');await page.waitForTimeout(250);
   assert.deepEqual(await cutWords(),[['W4','W5'],['W10','W11']],'Backspace cuts it again, as one cut with its neighbour.');
   await page.keyboard.press('Escape');await page.locator('.transcript-word').nth(4).click();await page.waitForTimeout(250);
@@ -328,7 +327,7 @@ try{
   assert.equal(await removedAt(10),false);
   assert.equal(await page.locator('.transcript-word.selected').first().innerText(),'word10','The words stay selected.');
   assert.equal((await page.locator('#transcriptSelection button:visible').first().innerText()).trim(),'Delete','and the button is Delete again.');
-  assert.equal(await text('#barStatus'),'Brought back. Backspace deletes it again.','Restore says the same as Undo.');assert.equal(await page.evaluate(()=>document.activeElement.id),'transcriptNote');
+  assert.equal(await text('#barStatus'),'Brought back.','Restore says the same as Undo.');assert.equal(await page.evaluate(()=>document.activeElement.id),'transcriptNote');
   await page.locator('[data-transcript-action="remove"]').click();await page.waitForTimeout(250);
   assert.deepEqual(await cutWords(),[['W5'],['W10','W11']],'Delete cuts them again.');
   // Delete over kept and deleted words makes one cut, which takes in the cut already there.
