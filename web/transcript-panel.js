@@ -392,7 +392,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const draft=draftAfter(done);clearView();refreshCuts();seek(done.edit.startMs);
       // The words that came back are selected again, so a mistaken undo is one Backspace from being redone. A note waiting
       // from a refused edit is in the box once they are selected, and stays next to the cut's own note.
-      if(done.first>=0&&done.last>=done.first){editing.anchor=done.first;choose(done.first,done.last,{focus:false});keepDraft([done.note,draft,noteBox.value].filter(Boolean).join(' '));barStatus(broughtBackLine({selectedAgain:!noteBox.value}));if(fromBar)focusBar();}
+      if(done.first>=0&&done.last>=done.first){editing.anchor=done.first;choose(done.first,done.last,{focus:false});keepDraft([done.note,draft,noteBox.value].filter(Boolean).join(' '));barStatus(broughtBackLine());if(fromBar)focusBar();}
     }
     catch(error){failed(error);}finally{refreshCuts();}
   }
@@ -402,7 +402,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const stay=fromBar||hasDraft();
     try{
       const done=await editing.restore(ids,{keep:stay});if(!done)return;
-      if(stay)barStatus(broughtBackLine({noteResolved:done.noteResolved,selectedAgain:fromBar&&!noteBox.value}));
+      if(stay)barStatus(broughtBackLine({noteResolved:done.noteResolved}));
       else{clearView();refreshCuts();seek(done.back[0].startMs);}
     }catch(error){failed(error);}finally{refreshCuts();}
   }
@@ -414,7 +414,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
       const done=await editing.restoreWords([word.id],{keep:stay});if(!done)return;
       if(stay)barStatus(broughtBackLine({noteResolved:done.noteResolved}));
       // The word that came back is selected, so a mistaken click is one Backspace from being redone.
-      else{clearView();refreshCuts();seek(Math.max(0,word.startMs-500));focusWords(i);editing.anchor=i;choose(i,i,{focus:false});barStatus(broughtBackLine({noteResolved:done.noteResolved,selectedAgain:true}));}
+      else{clearView();refreshCuts();seek(Math.max(0,word.startMs-500));focusWords(i);editing.anchor=i;choose(i,i,{focus:false});barStatus(broughtBackLine({noteResolved:done.noteResolved}));}
     }catch(error){failed(error);}finally{refreshCuts();}
   }
   /** The bar's Restore on a selection that is all cut: those words come back (only those), or the selected pause's cut. */
@@ -422,7 +422,7 @@ export function createTranscriptPanel({media,seek,playContext,request,updateRequ
     const selected=editing.selection;if(!selected||editing.busy||loadingWords())return;
     if(selected.kind==='pause'){await restoreCut(editing.toRestore().map(e=>e.id),{fromBar:true});return;}
     notice();pause();
-    try{const done=await editing.restoreWords(editing.selectedIds(),{keep:true});if(done)barStatus(broughtBackLine({noteResolved:done.noteResolved,selectedAgain:!noteBox.value}));}
+    try{const done=await editing.restoreWords(editing.selectedIds(),{keep:true});if(done)barStatus(broughtBackLine({noteResolved:done.noteResolved}));}
     catch(error){failed(error);}finally{refreshCuts();}
   }
   $('#undoTranscriptCut').onclick=undoCut;
