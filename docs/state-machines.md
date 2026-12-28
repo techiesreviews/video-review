@@ -38,6 +38,7 @@ Must always hold:
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
+| any | refresh | latest saved list | A read started before a save cannot replace its result. The page draws the current list after loading the video. |
 | none | `add` | open | the same stamp, text, range and author returns the first comment |
 | open or done | `update` with text | same | only the reviewer's own comments; with `textWas`, another text saved since is refused (`textChanged`) and sent back as `now` |
 | open or done | `update` with labels | same | with `labelsWere`, only the labels the person changed count |
@@ -46,7 +47,7 @@ Must always hold:
 | open or done | `delete` | deleted | — |
 | deleted | `restore` | as it was | refused when it is already back or its video is unknown |
 
-Tests: `tests/fixtures/review-rule-cases.json`, run by `tests/review-rules.test.mjs` and `tests/test_review_rules.py`; `tests/test_review_store_safety.py`; `test_an_edit_of_text_that_changed_elsewhere_answers_with_the_text_saved_now` in `tests/test_server.py`.
+Tests: “local comment saves” in `tests/backend.test.mjs`, “refresh draws the latest comments” in `tests/review-page.test.mjs`, `tests/fixtures/review-rule-cases.json`, run by `tests/review-rules.test.mjs` and `tests/test_review_rules.py`; `tests/test_review_store_safety.py`; `test_an_edit_of_text_that_changed_elsewhere_answers_with_the_text_saved_now` in `tests/test_server.py`.
 
 ## Writing a new comment
 
@@ -317,10 +318,11 @@ Must always hold: all versions move together, and no comments or words are lost.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
+| listed or removed | refresh | latest library | Ignore reads from before removal or restore. Without a selection, a background update leaves the player empty. |
 | listed | remove | removed | the local app writes the archive first, under a file lock |
 | removed | restore | listed | a version that is already listed is skipped |
 
-Tests: `tests/test_transcript_review.py`, `tests/test_versions.py`, `tests/backend-browser.mjs`, `tests/sync-browser.mjs`.
+Tests: “remove and restore” in `tests/backend.test.mjs`, “a background library update” in `tests/review-page.test.mjs`, `tests/test_transcript_review.py`, `tests/test_versions.py`, `tests/backend-browser.mjs`, `tests/sync-browser.mjs`.
 
 ## Telling the local agent what is on screen
 

@@ -257,3 +257,41 @@ test('a comment added or closed while its answer was lost is not sent again; one
   app.answer=refused;
   assert.equal((await backend.apply({action:'delete',id:'N1'}).catch(e=>e)).unsure,true,'a command it cannot look up stays unsure');
 }));
+
+test('local comment saves take precedence over a pending refresh',()=>throughTunnel(async(backend,app)=>{
+  for(const cmd of [{action:'add'},{action:'reply'},{action:'update',status:'done'},{action:'delete'},{action:'restore'}]){
+    const saved=[{id:'one',text:cmd.action}];
+    app.answer=()=>response(200,{comments:saved});
+    app.comments=[];
+    const waiting=Promise.withResolvers(),fetch=globalThis.fetch;
+    globalThis.fetch=(route,options)=>route==='/api/videos'?waiting.promise:fetch(route,options);
+    const before=backend.refresh();
+    await backend.apply(cmd);
+    waiting.resolve(response(200,[]));
+    assert.deepEqual(await before,saved);
+    assert.deepEqual(backend.comments(),saved);
+    app.comments=[{id:'later'}];
+    assert.deepEqual(await backend.refresh(),app.comments);
+    globalThis.fetch=fetch;
+  }
+}));
+
+test('remove and restore keep the latest video list',async t=>{
+  let videos=[localVideo],hold;
+  t.mock.method(globalThis,'fetch',async route=>{
+    if(route==='/api/local')return response(200,{local:true});
+    if(route==='/api/videos')return hold?.promise??response(200,videos);
+    return response(200,{comments:[]});
+  });
+  const backend=await openBackend({});
+  await backend.load();
+  for(const action of ['removeVideo','restoreVideo']){
+    const old=videos,waiting=hold=Promise.withResolvers();
+    const before=backend.refresh();
+    await backend[action](localVideo.id);
+    videos=old.length?[]:[localVideo];hold=null;
+    await backend.refresh();
+    waiting.resolve(response(200,old));await before;
+    assert.deepEqual(backend.videos(),videos);
+  }
+});
