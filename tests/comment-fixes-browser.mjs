@@ -237,6 +237,13 @@ await check('ordinary file input opens an existing review and adds a new video',
   const choose=async selector=>{const [picker]=await Promise.all([page.waitForEvent('filechooser'),page.locator(selector).click()]);await picker.setFiles(tenSeconds);};
   await choose('#gateBtn');await page.waitForFunction(()=>document.querySelector('#video').readyState>=1||document.querySelector('#toast').classList.contains('error'));
   assert.equal(await page.locator('#video').evaluate(v=>Math.round(v.duration)),10,'ordinary file input opens the existing review copy');
+  // If the player gets an older render, choose the matching file again.
+  await page.locator('#video').evaluate((player,bytes)=>{
+    player.src=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'video/mp4'}));
+  },[...fiveSeconds.buffer]);
+  await page.getByRole('button',{name:'Choose updated video…'}).waitFor();
+  await choose('#gateBtn');
+  await page.waitForFunction(()=>document.querySelector('#video').duration===10&&document.querySelector('#gate').hidden);
   const previousUrl=await page.locator('#video').getAttribute('src');
   await page.locator('#libraryBtn').click();await choose('#libraryAdd');await page.waitForFunction(()=>!document.querySelector('#addConfirm').disabled);await page.locator('#addConfirm').click();
   await page.waitForFunction(()=>document.querySelector('#videoSelect').options.length===2||document.querySelector('#toast').classList.contains('error'));
