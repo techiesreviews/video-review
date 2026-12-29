@@ -77,22 +77,32 @@ try {
   const context = await browser.newContext();
   await context.route('**/*', serveWeb);
   await context.addInitScript(() => {
-    navigator.clipboard.writeText = async text => { window.promptText = text; };
+    window.prompts = [];
+    navigator.clipboard.writeText = async text => { prompts.push(text); };
     const channel = new BroadcastChannel('video-review');
     channel.onmessage = ({data}) => { if (data.type === 'relay-command') window.received = true; };
-    window.requests = [];
+    // Each connection keeps its own requests, so an answer comes through the connection it is given to.
+    window.sockets = [];
     window.WebSocket = class {
       readyState = 1;
+      requests = [];
       constructor() {
-        window.answer = (index,token) => this.onmessage({data:JSON.stringify({type:'token',id:requests[index],token})});
+        sockets.push(this);
         queueMicrotask(() => this.onmessage({data:JSON.stringify({type:'status',agents:[],connected:false})}));
       }
       send(text) {
         const {type,id} = JSON.parse(text);
-        if (type === 'create-token') requests.push(id);
+        if (type === 'create-token') this.requests.push(id);
       }
+      close() {
+        this.readyState = 3;
+        queueMicrotask(() => this.onclose?.());
+      }
+      answer(token, id = this.requests.at(-1)) { this.onmessage({data:JSON.stringify({type:'token',id,token})}); }
     };
   });
+  const connections = tab => tab.evaluate(() => sockets.map(({readyState,requests}) => ({readyState, requests:requests.length})));
+  const tokens = tab => tab.evaluate(() => prompts.map(text => text.match(/Bearer (\w+)/)[1]));
   const owner = await context.newPage(), follower = await context.newPage();
   for (const tab of [owner,follower]) {
     tab.setDefaultTimeout(5000);
@@ -100,16 +110,24 @@ try {
     await tab.getByRole('button',{name:'Connect agent'}).click();
   }
   await owner.waitForFunction(() => window.received);
-  await owner.evaluate(() => answer(0,'shared'));
-  for (const tab of [owner,follower]) await tab.waitForFunction(() => window.promptText?.includes('Bearer shared'));
-  assert.equal(await owner.evaluate(() => requests.length),1);
+  await owner.evaluate(() => sockets[0].answer('shared'));
+  for (const tab of [owner,follower]) await tab.waitForFunction(() => prompts.at(-1)?.includes('Bearer shared'));
+  assert.deepEqual(await connections(owner), [{readyState:1, requests:1}]);
+  // No answer for 8 seconds: the page closes that connection and the next click asks on a new one.
   await owner.clock.install();
   await owner.locator('#agentBtn').click();
   await owner.clock.fastForward(8001);
   await owner.locator('#toast.error').waitFor();
+  assert.deepEqual(await connections(owner), [{readyState:3, requests:2}, {readyState:1, requests:0}]);
   await owner.locator('#agentBtn').click();
-  await owner.evaluate(() => { answer(1,'expired'); answer(2,'retry'); });
-  await owner.waitForFunction(() => window.promptText?.includes('Bearer retry'));
+  await owner.waitForFunction(() => sockets[1].requests.length === 1);
+  // A late answer on the closed connection does not count, not even with the id of the new request.
+  await owner.evaluate(() => { sockets[0].answer('expired'); sockets[0].answer('expired', sockets[1].requests[0]); });
+  assert.deepEqual(await tokens(owner), ['shared']);
+  await owner.evaluate(() => sockets[1].answer('retry'));
+  await owner.waitForFunction(() => prompts.length > 1);
+  assert.deepEqual(await tokens(owner), ['shared', 'retry']);
+  assert.deepEqual(await connections(owner), [{readyState:3, requests:2}, {readyState:1, requests:1}]);
   await context.close();
   console.log('Header fits and agent names stay separate.');
 } finally {

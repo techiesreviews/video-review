@@ -8,10 +8,10 @@ const source=readFileSync(new URL('../web/backend.js',import.meta.url),'utf8');
 const OLD={type:'status',agents:[],waiting:false,connected:false},NEW={...OLD,playheadUpdates:true};
 
 /** The relay of one tab with made-up connections and a clock that only moves when asked. */
-function startRelay(channel={postMessage(){}}){
+function startRelay(channel={postMessage(){}},runAgentOp){
   const sockets=[],timers=new Map(),remoteRequests=new Map(),view={videoId:'v',playheadMs:0};
   const relay=runInNewContext(source.slice(source.indexOf('const NO_ANSWER='),source.indexOf("  return {\n    mode:'browser'"))+';relay',{
-    crypto,location:{},events:{},channel,remoteRequests,performance:{now:()=>0},state:{},view,contextState:()=>({videos:[],view:{...view}}),
+    crypto,location:{},events:{},channel,remoteRequests,runAgentOp,performance:{now:()=>0},state:{},view,contextState:()=>({videos:[],view:{...view}}),
     WebSocket:class {readyState=1;sent=[];constructor(){sockets.push(this);}send(text){this.sent.push(JSON.parse(text));}close(){this.readyState=2;}},
     setTimeout(fn,ms){const timer={};timers.set(timer,{fn,ms});return timer;},clearTimeout(timer){timers.delete(timer);}
   });
@@ -178,6 +178,25 @@ test('a connection that is still opening takes no request, and closing the old o
   assert.equal(await outcome(retry),'mine');
 });
 
+test('an agent\'s change that is busy while the connection is replaced gets one answer, on the new connection',async()=>{
+  for(const status of [OLD,NEW]){
+    let finish,runs=0;
+    const tab=startRelay(undefined,()=>{runs++;return new Promise(done=>{finish=done;});}),[ws]=tab.sockets;
+    await tab.say(ws,status);
+    const busy=tab.say(ws,{type:'op',op:{id:'op-1'}});
+    const attempt=tab.relay.connect();
+    tab.run(TIMEOUT);
+    assert.equal(await tab.outcome(attempt),NO_ANSWER);
+    finish({ok:true,result:'done'});await busy;
+    const answers=socket=>socket.sent.filter(m=>m.type==='op-result');
+    assert.deepEqual(tab.sockets.map(socket=>answers(socket).length),[0,0],'waits for the new server to know this tab');
+    await tab.say(tab.sockets[1],status);await tab.say(tab.sockets[1],status);
+    assert.equal(answers(ws).length,0);
+    assert.deepEqual(answers(tab.sockets[1]),[{type:'op-result',id:'op-1',ok:true,result:'done'}]);
+    assert.equal(runs,1);
+  }
+});
+
 test('a request from a lost connection takes no answer from the next one, and leaves it open',async()=>{
   const {relay,sockets,say,drop,run,outcome}=startRelay();
   await say(sockets[0],OLD);
@@ -263,6 +282,37 @@ test('however fast the seeks come, an older server is never more than 30 seconds
     const sent=tab.log.length;tab.run(600000);
     assert.equal(tab.log.length,sent,`${where}: quiet afterwards`);
   }
+});
+
+test('a server known as older gets every seek at once as a full message, and nothing extra',()=>{
+  // It ignores short messages. The page that was live before works the same way.
+  const tab=review({...OLD,connected:true});
+  assert.ok(tab.scrub(500,120000)<=150);
+  assert.deepEqual([tab.full().length-1,tab.short().length],[240,0]);
+  tab.run(600000);
+  assert.equal(tab.full().length-1,240);
+  // Seeks without a pause still wait for the deadline.
+  const fast=review({...OLD,connected:true});
+  assert.ok(fast.scrub(50,120000)<=30000);
+  assert.deepEqual([fast.full().length-1,fast.short().length],[4,0]);
+});
+
+test('a server that asks for the whole state gets it once, and the wait starts afresh',()=>{
+  const tab=review();
+  tab.seek(1);tab.run(150);
+  const {snapshot}=tab.short().at(-1);
+  tab.run(5000);tab.say({type:'need-context',snapshot});
+  assert.deepEqual([tab.full().length,tab.read().view.playheadMs],[2,1]);
+  tab.say({type:'need-context',snapshot});
+  assert.equal(tab.full().length,2,'an old question gets no second answer');
+  tab.run(60000);
+  assert.deepEqual([tab.full().length,tab.short().length],[2,1]);
+  // The next deadline counts from the next seek, not from the one before the question.
+  const from=tab.log.length;
+  assert.ok(tab.scrub(500,29500)<=30000);
+  assert.ok(tab.log.slice(from).every(m=>m.type==='playhead'));
+  assert.ok(tab.scrub(500,1000)<=30000);
+  assert.equal(tab.full().length,3);
 });
 
 test('one seek sends one short message and, once it is quiet, one full message, also long after the last one',()=>{
