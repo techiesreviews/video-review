@@ -113,7 +113,7 @@ States: **nothing kept**; **kept** (what every box in `BOXES` holds, per video v
 Must always hold:
 
 - A duplicated tab starts with a copy of the original's storage. It leaves those words to the original and starts empty. It asks for the tab's lock once and never waits for it; only a page that loads again waits, up to two seconds, for the page it was. The comment box takes no words until the first video shows. A browser without Web Locks cannot tell the two apart: there the duplicate offers the words too.
-- They are back before the first video shows, also when a refresh reads the library faster than the page's start does, or after the start failed to read it. That first video is the one that was open before, and a video that an agent opened by then stays open. Only the local app reads its library after the page can refresh; hosted and in the demo no refresh comes in between.
+- They are back before the first video shows: at the page's start, also with an empty library. That holds too when a refresh reads the library faster than the page's start does, or after the start failed to read it. That first video is the one that was open before, and a video that an agent opened by then stays open. Only the local app reads its library after the page can refresh; hosted and in the demo no refresh comes in between.
 - Nothing of it goes to a server or an agent. The words last as long as the tab: closing it ends them, unless the browser opens that tab again.
 - Words that were saved, sent or cleared do not come back. Words that were on their way count as not saved, unless the saved comments hold them.
 - Full or blocked storage never stops typing or saving.
