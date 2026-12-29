@@ -458,6 +458,8 @@ export class TechiesSuiteElement extends BaseElement {
     this._helperConnected = false;
     this._helperAbort = null;
     this._helperActiveId = ''; // the active video as the helper last told it, not a pick made here
+    this._pickNumber = 0;
+    this._savedPick = 0;
     this._mounted = false;
     this._onDocPointerDown = (e) => {
       if (!this._open) return;
@@ -647,7 +649,7 @@ export class TechiesSuiteElement extends BaseElement {
   }
 
   // Tells whether the list came in.
-  async _refreshHelperLibrary({ signal, reconnected = false }) {
+  async _refreshHelperLibrary({ signal, reconnected = false, replay = [], refusedPick }) {
     const base = this._helperBaseUrl();
     try {
       const [listRes, activeRes] = await Promise.all([
@@ -658,17 +660,21 @@ export class TechiesSuiteElement extends BaseElement {
         const data = await listRes.json();
         const videos = Array.isArray(data?.videos) ? data.videos : [];
         const active = activeRes.ok ? await activeRes.json() : null;
-        if (signal.aborted) return false;
+        if (signal?.aborted || (refusedPick && refusedPick !== this._pickNumber)) return false;
         const before = this._helperActiveId;
         this._helperActiveId = active?.id || data?.activeId || '';
+        // An older reply must not undo a change we already heard from Studio.
+        if (before !== this._helperActiveId) this._savedPick = this._pickNumber;
         this.setVideos(videos, this._helperActiveId);
+        if (refusedPick) return true;
         this.dispatchEvent(new CustomEvent('techies:helperready', {
           bubbles: true,
           composed: true,
           detail: { videos, activeId: this._activeId, reconnected },
         }));
         // The event for a video picked while this page was cut off never came.
-        if (reconnected && this._helperActiveId !== before) {
+        if (reconnected && this._helperActiveId !== before &&
+            !replay.some(event => event.type === 'active-changed')) {
           this._sendHelperEvent({ type: 'active-changed', videoId: this._helperActiveId });
         }
         return true;
@@ -688,13 +694,19 @@ export class TechiesSuiteElement extends BaseElement {
     let answered = false;
     try {
       while (!signal.aborted) {
-        const data = await this._fetchEvents(since, 25000, signal);
-        if (!data) break;
+        let data = await this._fetchEvents(since, 25000, signal);
+        if (!data || signal.aborted) break;
         answered = true;
+        const reconnected = Boolean(data.reset || data.seq < since);
+        if (!data.reset && data.seq < since && data.seq > 0) {
+          // Older helpers filter out the first changes. Read them before refreshing once.
+          data = await this._fetchEvents(0, 25000, signal);
+          if (!data || signal.aborted) break;
+        }
         if (typeof data.seq === 'number') since = data.seq;
         const events = Array.isArray(data.events) ? data.events : [];
-        if (events.some((ev) => ev.type === 'active-changed' || ev.type === 'file-changed')) {
-          await this._refreshHelperLibrary({ signal });
+        if (reconnected || events.some(ev => ev.type === 'active-changed' || ev.type === 'file-changed')) {
+          if (!await this._refreshHelperLibrary({ signal, reconnected, replay: events }) && reconnected) break;
         }
         if (signal.aborted) break;
         for (const ev of events) this._sendHelperEvent(ev);
@@ -758,19 +770,40 @@ export class TechiesSuiteElement extends BaseElement {
     this._pop.addEventListener('keydown', (e) => this._handleNavKey(e));
 
     this._videoSelect.addEventListener('change', async () => {
+      const pick = ++this._pickNumber;
       const id = this._videoSelect.value;
       const video = this._videos.find((v) => v.id === id) || null;
       this._activeId = id;
       this._renderApps();
       if (this._helperConnected && this.hasAttribute('enable-helper') && id) {
+        const signal = this._helperAbort?.signal;
         try {
-          await fetch(`${this._helperBaseUrl()}/api/active`, {
+          const response = await fetch(`${this._helperBaseUrl()}/api/active`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id }),
+            signal,
           });
+          if (signal?.aborted) return;
+          if (response.ok && (pick === this._pickNumber || pick > this._savedPick)) {
+            this._savedPick = pick;
+            this._helperActiveId = id;
+          }
+          if (pick !== this._pickNumber) return;
+          if (!response.ok) {
+            this.setActiveVideo(this._helperActiveId);
+            await this._refreshHelperLibrary({ signal, refusedPick: pick });
+            if (pick !== this._pickNumber || signal?.aborted) return;
+            this.dispatchEvent(new CustomEvent('techies:videorefused', {
+              bubbles: true,
+              composed: true,
+              detail: { id, restoredId: this._helperActiveId },
+            }));
+            return;
+          }
         } catch {
-          // Helper offline fallback.
+          if (pick !== this._pickNumber || signal?.aborted) return;
+          // Keep the local choice while offline.
         }
       }
       this.dispatchEvent(new CustomEvent('techies:videoselect', {
@@ -822,15 +855,21 @@ export class TechiesSuiteElement extends BaseElement {
     }
     this._videoRow.hidden = false;
     this._videoSelect.innerHTML = '';
+    if (!this._videos.some((v) => v.id === this._activeId)) {
+      // No video is picked: say so, and never open or show one nobody chose.
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'No video selected';
+      none.disabled = true;
+      none.selected = true;
+      this._videoSelect.appendChild(none);
+    }
     for (const v of this._videos) {
       const opt = document.createElement('option');
       opt.value = v.id;
       opt.textContent = v.title || v.name || v.id;
       if (v.id === this._activeId) opt.selected = true;
       this._videoSelect.appendChild(opt);
-    }
-    if (!this._activeId && this._videos[0]) {
-      this._activeId = this._videos[0].id;
     }
   }
 
