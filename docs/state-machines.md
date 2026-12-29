@@ -275,7 +275,7 @@ read that gives no answer for a minute (`readInTime`) fails its change, writes n
 | on | the socket closes | connecting, after a growing pause | a newer socket wins |
 | on | Connect agent | agent waiting | Tabs share a pending request. Only its matching answer counts before timeout. The older server answers without an id. The one open request takes that only when no status on this connection ever had `playheadUpdates`. |
 | on | no answer to Connect agent for 8 seconds, or an answer without an id from a server not known as older | connecting, at once (`renew`) | the open request fails; the new connection's status tells which server answers, and a late answer stays on the old connection |
-| on | the server changes and the connection stays open | on | Cloudflare can do this. Connect agent then fails once at most. The older server skips short position messages, so the whole state follows after 10 quiet seconds. |
+| on | the server changes and the connection stays open | on | Cloudflare can do this. Connect agent then fails once at most. The older server skips short position messages, so the whole state follows after 10 quiet seconds, and within 30 seconds of the first change while seeks keep coming (`fullBy`). |
 | on | a change from the agent | on | a change applied before is not applied again; it waits for the changes before it on the same video |
 | on | words that waited behind a render that did not open | on | refused, so they do not land on the version before it |
 | on | a change is done while the connection is down | on, after the connection is back | its answer waits until the server knows this tab again |

@@ -409,7 +409,7 @@ async function browserBackend(events){
 
   // The relay: one tab per browser talks to this session's Durable Object over a WebSocket.
   const NO_ANSWER={error:'No answer from Video Review. Try again.'};
-  const relay={ws:null,known:null,unsent:[],owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,retry:1000,retryTimer:null,
+  const relay={ws:null,known:null,unsent:[],owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,fullBy:null,retry:1000,retryTimer:null,
     async start(){
       const getKey=async()=>{let key=await idbGet('session-key');if(!key){key=randomKey();await idbSet('session-key',key);}return key;};
       this.key=navigator.locks?await navigator.locks.request('video-review-session-key',getKey):await getKey();
@@ -448,22 +448,26 @@ async function browserBackend(events){
       clearTimeout(this.timer);
       const ws=this.ws;
       if(!this.status.connected||ws?.readyState!==1||this.known!==ws)return;
+      // From the first change on, the whole state is due within 30 seconds. Later seeks do not move this deadline.
+      this.fullBy??=performance.now()+30000;
+      const wait=ms=>Math.max(0,Math.min(ms,this.fullBy-performance.now()));
       const send=()=>{
         if(this.ws!==ws||ws.readyState!==1||!this.status.connected)return;
         const context=contextState(),base=this.base;
         // File availability can change without a saved edit, for example after discovery.
         const videos=JSON.stringify(context.videos);
-        if(base&&base.state===state&&base.videos===videos&&base.videoId===view.videoId){
+        if(base&&base.state===state&&base.videos===videos&&base.videoId===view.videoId&&performance.now()<this.fullBy){
           ws.send(JSON.stringify({type:'playhead',snapshot:base.snapshot,playheadMs:view.playheadMs}));
-          // An older server that came back under this connection skips that message, so the whole state follows once it is quiet.
-          this.timer=setTimeout(()=>this.share(true),10000);
+          // An older server that came back under this connection skips that message, so the whole state follows after 10 quiet seconds.
+          this.timer=setTimeout(()=>this.share(true),wait(10000));
           return;
         }
         const snapshot=this.status.playheadUpdates?crypto.randomUUID():undefined;
         ws.send(JSON.stringify({type:'context',snapshot,state:context}));
+        this.fullBy=null;
         this.base=snapshot?{snapshot,state,videos,videoId:view.videoId}:null;
       };
-      now?send():this.timer=setTimeout(send,150);
+      now?send():this.timer=setTimeout(send,wait(150));
     },
     remote(method){return new Promise((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>{remoteRequests.delete(id);reject(Error('The review connection is restarting. Please try again shortly.'));},10000);remoteRequests.set(id,{resolve,reject,timer});channel.postMessage({type:'relay-command',method,id});});},
     async connect(){
