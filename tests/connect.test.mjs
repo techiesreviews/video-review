@@ -11,7 +11,7 @@ const OLD={type:'status',agents:[],waiting:false,connected:false},NEW={...OLD,pl
 function startRelay(channel={postMessage(){}}){
   const sockets=[],timers=new Map(),remoteRequests=new Map(),view={videoId:'v',playheadMs:0};
   const relay=runInNewContext(source.slice(source.indexOf('const NO_ANSWER='),source.indexOf("  return {\n    mode:'browser'"))+';relay',{
-    crypto,location:{},events:{},channel,remoteRequests,state:{},view,contextState:()=>({videos:[],view:{...view}}),
+    crypto,location:{},events:{},channel,remoteRequests,performance:{now:()=>0},state:{},view,contextState:()=>({videos:[],view:{...view}}),
     WebSocket:class {readyState=1;sent=[];constructor(){sockets.push(this);}send(text){this.sent.push(JSON.parse(text));}close(){this.readyState=2;}},
     setTimeout(fn,ms){const timer={};timers.set(timer,{fn,ms});return timer;},clearTimeout(timer){timers.delete(timer);}
   });
@@ -225,4 +225,85 @@ test('the position reaches the agent also when the older server came back under 
   assert.equal(ws.sent.at(-1).state.view.playheadMs,3000,'a late status sends the position at once');
   run(SETTLED);seek(4000);run(150);
   assert.deepEqual(ws.sent.slice(sent).map(m=>m.type),['playhead','context','context']);
+});
+
+/** One tab that an agent reads, on a clock that only moves when asked. */
+function review(status={...NEW,connected:true}){
+  let now=0,count=0;
+  const timers=new Map(),sockets=[],log=[],view={videoId:'v',playheadMs:0};
+  const page={crypto,performance:{now:()=>now},location:{},events:{},channel:{postMessage(){}},remoteRequests:new Map(),state:{notes:[]},view,
+    contextState:()=>({videos:[],notes:[...page.state.notes],view:{...view}}),
+    WebSocket:class {readyState=1;constructor(){sockets.push(this);}send(text){log.push({at:now,ws:this,...JSON.parse(text)});}close(){this.readyState=2;}},
+    setTimeout(fn,ms){timers.set(++count,{fn,at:now+ms});return count;},clearTimeout(id){timers.delete(id);}};
+  const relay=runInNewContext(source.slice(source.indexOf('const NO_ANSWER='),source.indexOf("  return {\n    mode:'browser'"))+';relay',page);
+  const run=ms=>{for(const end=now+ms;;){const [id,next]=[...timers].filter(([,t])=>t.at<=end).sort(([,a],[,b])=>a.at-b.at)[0]||[];if(!id){now=end;return;}timers.delete(id);now=Math.max(now,next.at);next.fn();}};
+  const say=msg=>sockets.at(-1).onmessage({data:JSON.stringify(msg)});
+  const full=()=>log.filter(m=>m.type==='context'),short=()=>log.filter(m=>m.type==='playhead');
+  relay.owner=true;relay.open();say(status);
+  return {relay,sockets,log,run,say,full,short,read:()=>full().at(-1).state,
+    seek(playheadMs,videoId='v'){Object.assign(view,{playheadMs,videoId});relay.share(false,true);},
+    note(text){page.state={notes:[...page.state.notes,text]};relay.share();},
+    /** Seeks every `gap` ms for `ms`; gives the longest time the older server had an old position. */
+    scrub(gap,ms){let oldSince=null,worst=0;
+      for(const end=now+ms;now<end;){this.seek(view.playheadMs+1);oldSince??=now;const sent=full().length;run(gap);
+        if(full().length>sent){worst=Math.max(worst,full().at(-1).at-oldSince);oldSince=this.read().view.playheadMs===view.playheadMs?null:full().at(-1).at;}}
+      return Math.max(worst,oldSince===null?0:now-oldSince);}};
+}
+
+test('however fast the seeks come, an older server is never more than 30 seconds behind, with few full messages',()=>{
+  for(const [gap,ms,most] of [[50,31000,1],[50,120000,4],[149,120000,4],[500,120000,4],[3000,120000,4],[9999,120000,4],[15000,120000,8]]){
+    const tab=review();
+    assert.equal(tab.full().length,1);
+    const worst=tab.scrub(gap,ms),during=tab.full().length-1,where=`every ${gap} ms for ${ms/1000} s`;
+    assert.ok(worst<=30000,`${where}: ${worst} ms behind`);
+    assert.ok(during>=1&&during<=most,`${where}: ${during} full messages`);
+    const last=tab.seek(777)??777;
+    tab.run(10150);
+    assert.equal(tab.read().view.playheadMs,last,where);
+    const sent=tab.log.length;tab.run(600000);
+    assert.equal(tab.log.length,sent,`${where}: quiet afterwards`);
+  }
+});
+
+test('one seek sends one short message and, once it is quiet, one full message, also long after the last one',()=>{
+  const tab=review();
+  for(let i=1;i<4;i++){
+    tab.run(600000);tab.seek(i);tab.run(9000);
+    assert.deepEqual([tab.short().length,tab.full().length],[i,i]);
+    tab.run(600000);
+    assert.deepEqual([tab.short().length,tab.full().length],[i,i+1]);
+  }
+});
+
+test('an edit reaches the agent during seeks without a pause, and another video at once',()=>{
+  const tab=review();
+  tab.seek(1);tab.note('Keep this');
+  assert.ok(tab.scrub(50,31000)<=30000);
+  assert.deepEqual(tab.read().notes,['Keep this']);
+  tab.note('And this');tab.run(150);
+  assert.deepEqual(tab.read().notes,['Keep this','And this']);
+  tab.seek(5000);tab.run(200);tab.seek(20,'w');tab.run(150);
+  const sent=tab.log.length;
+  assert.deepEqual(tab.read().view,{videoId:'w',playheadMs:20});
+  tab.run(60000);
+  assert.equal(tab.log.length,sent,'nothing late for the video before it');
+});
+
+test('nothing old goes out after a lost connection or a disconnected agent, and the limit starts afresh',()=>{
+  const lost=review();
+  lost.scrub(50,29900);
+  const old=lost.sockets[0],sent=lost.log.length;
+  old.readyState=3;old.onclose();lost.run(500);lost.seek(9000);lost.run(60000);
+  assert.equal(lost.log.length,sent,'silent until the new server has said what it is');
+  lost.say({...NEW,connected:true});
+  assert.deepEqual([lost.log.length,lost.read().view.playheadMs,lost.log.at(-1).ws===lost.sockets.at(-1)],[sent+1,9000,true]);
+  lost.seek(9001);lost.run(150);
+  assert.equal(lost.log.at(-1).type,'playhead');
+  const off=review();
+  off.scrub(50,29900);off.say({...NEW,connected:false});
+  const before=off.log.length;
+  off.scrub(50,40000);off.run(60000);
+  assert.equal(off.log.length,before);
+  off.say({...NEW,connected:true});off.seek(5);off.run(150);
+  assert.deepEqual(off.log.slice(before).map(m=>m.type),['context','playhead']);
 });
