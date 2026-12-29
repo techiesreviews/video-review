@@ -425,7 +425,7 @@ function placeStrayNotes(){for(const stray of [...strayNotes]){
 const draftsKey=inDemo?'techies-review-demo-drafts':'techies-review-drafts';
 const draftStore=keptDrafts((()=>{try{return sessionStorage;}catch{return null;}})(),draftsKey,navigator.locks); // Blocked storage: the words last as long as the page.
 let draftsBack=false,draftsTimer=null;
-// What this tab kept and the video it had open, from the start of the page until the first video shows.
+// From the start of the page: what this tab kept, until startWithWords, and the video it had open, until the first video shows.
 let keptWords=null,openBefore=null;
 function draftsNow(){
   const open=active&&composerHolds()?[[active.id,composer,inComposer()]]:[];
@@ -440,7 +440,7 @@ function draftsNow(){
 }
 function keepDrafts(){clearTimeout(draftsTimer);draftsTimer=null;if(draftsBack)draftStore.save(draftsNow());}
 function keepDraftsSoon(){draftsTimer??=setTimeout(keepDrafts,250);}
-/** Runs when the first videos come in, from the page's start or from a refresh that is faster. */
+/** Runs once: when the page's start has read the library, also an empty one, or when a faster refresh brings the first videos. */
 function startWithWords(){
   if(!keptWords)return;
   notes=backend.comments();lastSnapshot=JSON.stringify(notes);
@@ -789,7 +789,7 @@ async function init(){
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
     // Read before the first video shows, which saves itself as the open one.
     try{openBefore=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
-    await backend.load();syncVideos(); // A video that a refresh or an agent opened meanwhile stays open.
+    await backend.load();startWithWords();syncVideos(); // A video that a refresh or an agent opened meanwhile stays open.
     if(!videos.length)showEmpty();
     setSaveState(savedLabel());
   }catch(e){

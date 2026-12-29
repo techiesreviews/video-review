@@ -60,12 +60,12 @@ function commentBoxPage({library=[],kept=[],remembered=null,open}={}){
   const nothing=()=>{},notes=[],store={videos:library.map(id=>({id,title:id,label:id,durationMs:1000,fps:30})),fail:null};
   const backend={mode:'browser',load:async()=>{},refresh:async()=>notes,comments:()=>notes,videos:()=>store.videos,media:async()=>({url:'media'}),
     async addVideo({title}){if(store.fail)throw Error(store.fail);const v={id:title,title,label:title,durationMs:1000,fps:30};store.videos.push(v);return v;}};
-  const settings=new Map([['techies-review-video',remembered]]),happens={},panelSaw=[],words=kept.map(([videoId,text])=>({videoId,sent:null,tried:null,timeChosen:false,kept:{text,labels:[],start:null,end:null,ranged:false,leftAt:0,file:'',error:''}}));
+  const settings=new Map([['techies-review-video',remembered]]),happens={},panelSaw=[],saves=[],words=kept.map(([videoId,text])=>({videoId,sent:null,tried:null,timeChosen:false,kept:{text,labels:[],start:null,end:null,ranged:false,leftAt:0,file:'',error:''}}));
   const page={$,backend:null,videos:[],notes:[],active:null,presented:0,explicitTime:0,pinnedStart:null,pinnedEnd:null,lastSnapshot:'',pendingAdd:null,pendingSeek:null,announceReload:false,
     inDemo:false,settingsStore:{getItem:key=>settings.get(key)??null,setItem:(key,value)=>settings.set(key,value)},draftLabels:{children:[]},editors:new Map(),strayNotes:[],
     document:{hidden:false,querySelectorAll:()=>[],body:{dataset:{}},addEventListener(name,run){happens[name]=run;}},setInterval(run,every){happens[every]=run;},performance:{getEntriesByType:()=>[]},
-    video:{pause:nothing,load:nothing,removeAttribute:nothing},panels:{need:nothing},libraryPanel:{setActive:nothing},transcriptPanel:{load:v=>panelSaw.push(v?.id),bringBack:()=>panelSaw.push('words'),holds:()=>false,refreshAgentStatus:async()=>{}},draftStore:{claim:async()=>({comments:words})},
-    openBackend:open??(async()=>backend),versionsOf:()=>[],BOXES:['comment'],newestVideos:list=>[...list].reverse(),el:()=>({}),chosenLabels:()=>[],pressLabels:nothing,currentMs:()=>0,reviewStamp:v=>v.id,
+    video:{pause:nothing,load:nothing,removeAttribute:nothing},panels:{need:nothing},libraryPanel:{setActive:nothing},transcriptPanel:{load:v=>panelSaw.push(v?.id),bringBack:()=>panelSaw.push('words'),holds:()=>false,unsavedNotes:[],requests:()=>[],refreshAgentStatus:async()=>{}},draftStore:{claim:async()=>({comments:words}),save:drafts=>saves.push(drafts.comments.map(own=>own.kept.text).join())},clearTimeout,
+    openBackend:open??(async()=>backend),versionsOf:()=>[],BOXES:['comment'],newestVideos:list=>[...list].reverse(),el:()=>({}),chosenLabels:()=>[],hasWords:()=>false,pressLabels:nothing,currentMs:()=>0,reviewStamp:v=>v.id,
     probe:async()=>({durationMs:1000}),savedLabel:()=>'',setSaveState:nothing,showToastError:nothing,offerMedia:nothing};
   for(const name of ['renderVersions','renderDuration','renderTime','renderStamp','drawNotes','closeIdle','reportView','setNotes','reloadIfChanged','seekWhenReady','aiActivity','gate','play','rebindActive','chooseVideoForBackend','toast','showError','demoBackend','renderAgent'])page[name]=nothing;
   page.showWords=()=>page.transcriptPanel.load(page.active);
@@ -75,7 +75,7 @@ function commentBoxPage({library=[],kept=[],remembered=null,open}={}){
     section('let draftsBack=false',"for(const name of ['input'"),section('let notesRefresh=null','function toast'),section('let wanted=null','// The agent replaced the open'),section("document.addEventListener('visibilitychange',()=>{if(!document.hidden&&backend)",'setInterval(()=>document'),
     ].join('\n').replace(/^/,section('const newComposer=','let composer=')+'\nvar composer=newComposer();function pin(){}\n'),page);
   const box=$('#noteText');
-  return {page,store,happens,panelSaw,start:()=>page.init(),words:()=>box.value,canType:()=>!$('#composer').inert,
+  return {page,store,happens,panelSaw,saves,start:()=>page.init(),words:()=>box.value,canType:()=>!$('#composer').inert,
     type(text){if($('#composer').inert)return false;box.value+=text;return true;},
     async add(id,{cancel=false,meanwhile=()=>{}}={}){await page.addFile({file:{name:id,type:'video/mp4'}});$('#addTitle').value=id;$('#addDialog').returnValue=cancel?'cancel':'add';const adding=$('#addDialog').close();meanwhile();await adding;},
     open:id=>page.selectVideo(id),remove(id){store.videos=store.videos.filter(v=>v.id!==id);page.syncVideos();},restore(id){store.videos.push({id,title:id,label:id,durationMs:1000,fps:30});page.syncVideos();}};
@@ -121,6 +121,15 @@ test('Words kept for a reload are back before the comment box is on',async()=>{
   empty.restore('one');assert.equal(empty.words(),'Kept','also when its video comes back later');
 });
 
+test('An empty library has the kept words back at the start of the page, not only at the first import',async()=>{
+  const p=commentBoxPage({kept:[['one','Kept']]}),times=()=>p.panelSaw.filter(what=>what==='words').length;await p.start();
+  assert.equal(times(),1,'back before any video comes in');
+  assert.equal(p.canType(),false);assert.equal(p.words(),'');
+  p.page.keepDrafts();assert.deepEqual(p.saves,['Kept'],'they stay kept for the next reload');
+  p.restore('one');assert.equal(times(),1,'the import does not bring them back again');
+  assert.equal(p.words(),'Kept');assert.equal(p.canType(),true);
+});
+
 
 /** The app on this computer, with the real reads of its library. The first one waits for answer(), or for answer(false):
  *  then it fails. asked: an agent's request to open a video. */
@@ -161,4 +170,12 @@ test('Kept words come back when the first read fails and a later one shows the v
   const p=await slowStart(t,{kept,remembered:'one'});await p.answer(false);
   assert.equal(p.canType(),false);p.happens[4000]();await p.settle();
   assert.equal(p.page.active.id,'one');assert.equal(p.canType(),true);assert.equal(p.words(),'About one');p.open('two');assert.equal(p.words(),'About two');
+});
+
+test('Nothing is saved over the kept words before the library is read, also when the first read fails',async t=>{
+  const p=await slowStart(t,{kept,remembered:'one'});
+  p.page.keepDrafts();await p.answer(false);p.page.keepDrafts();
+  assert.deepEqual(p.saves,[]);assert.equal(p.panelSaw.includes('words'),false);
+  p.happens[4000]();await p.settle();p.page.keepDrafts();
+  assert.equal(p.saves.length,1);for(const [,text] of kept)assert.ok(p.saves[0].includes(text),p.saves[0]);
 });
