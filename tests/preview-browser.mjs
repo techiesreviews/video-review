@@ -1,4 +1,5 @@
 // Exercise both hosted pages with synthetic sessions. No real network or clipboard access.
+import {serveWeb} from './serve-web.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {previewPage} from '../scripts/preview.mjs';
@@ -72,6 +73,44 @@ try {
     }
     await page.close();
   }
+  // Two tabs share the owner's socket. Wait until the second command has reached the owner.
+  const context = await browser.newContext();
+  await context.route('**/*', serveWeb);
+  await context.addInitScript(() => {
+    navigator.clipboard.writeText = async text => { window.promptText = text; };
+    const channel = new BroadcastChannel('video-review');
+    channel.onmessage = ({data}) => { if (data.type === 'relay-command') window.received = true; };
+    window.requests = [];
+    window.WebSocket = class {
+      readyState = 1;
+      constructor() {
+        window.answer = (index,token) => this.onmessage({data:JSON.stringify({type:'token',id:requests[index],token})});
+        queueMicrotask(() => this.onmessage({data:JSON.stringify({type:'status',agents:[],connected:false})}));
+      }
+      send(text) {
+        const {type,id} = JSON.parse(text);
+        if (type === 'create-token') requests.push(id);
+      }
+    };
+  });
+  const owner = await context.newPage(), follower = await context.newPage();
+  for (const tab of [owner,follower]) {
+    tab.setDefaultTimeout(5000);
+    await tab.goto('https://review.example');
+    await tab.getByRole('button',{name:'Connect agent'}).click();
+  }
+  await owner.waitForFunction(() => window.received);
+  await owner.evaluate(() => answer(0,'shared'));
+  for (const tab of [owner,follower]) await tab.waitForFunction(() => window.promptText?.includes('Bearer shared'));
+  assert.equal(await owner.evaluate(() => requests.length),1);
+  await owner.clock.install();
+  await owner.locator('#agentBtn').click();
+  await owner.clock.fastForward(8001);
+  await owner.locator('#toast.error').waitFor();
+  await owner.locator('#agentBtn').click();
+  await owner.evaluate(() => { answer(1,'expired'); answer(2,'retry'); });
+  await owner.waitForFunction(() => window.promptText?.includes('Bearer retry'));
+  await context.close();
   console.log('Header fits and agent names stay separate.');
 } finally {
   await browser.close();
