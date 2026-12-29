@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {openBackend} from '../web/backend.js';
 
 const source=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
 const section=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
@@ -49,29 +50,32 @@ test('refresh draws the latest comments after the player finishes loading',async
   assert.deepEqual(drawn,['saved']);
 });
 
-/** The page's own start, library and comment box, on made-up elements. library: the videos at the start. loading() runs
- *  while the library loads. type(): what a
- *  person can do, so nothing happens while the box is switched off. */
-function commentBoxPage({library=[],kept={},loading=()=>{}}={}){
+/** The page's own start, library and comment box, on made-up elements. library, kept
+ *  and remembered: what the page finds when it starts. open: gives another backend than this small one. type(): what a
+ *  person can do, so nothing happens while the box is switched off. happens(): the page's own refresh, run as the browser does. */
+function commentBoxPage({library=[],kept=[],remembered=null,open}={}){
   const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8'),elements={},classes=()=>({add(){},remove(){},toggle(){}});
   const $=id=>elements[id]??={value:'',textContent:'',hidden:false,disabled:false,style:{},classList:classes(),scrollHeight:0,replaceChildren(){},addEventListener(name,run){this[name]=run;}};
   $('#composer').inert=/<form id="composer"[^>]* inert>/.test(html);
   const nothing=()=>{},notes=[],store={videos:library.map(id=>({id,title:id,label:id,durationMs:1000,fps:30})),fail:null};
-  const backend={mode:'browser',load:async()=>loading(page),comments:()=>notes,videos:()=>store.videos,media:async()=>({url:'media'}),
+  const backend={mode:'browser',load:async()=>{},refresh:async()=>notes,comments:()=>notes,videos:()=>store.videos,media:async()=>({url:'media'}),
     async addVideo({title}){if(store.fail)throw Error(store.fail);const v={id:title,title,label:title,durationMs:1000,fps:30};store.videos.push(v);return v;}};
-  const page={$,backend:null,videos:[],notes:[],active:null,presented:0,explicitTime:0,pinnedStart:null,pinnedEnd:null,lastSnapshot:'',pendingAdd:null,pendingSeek:null,announceReload:false,turn:0,wanted:null,
-    draftsBack:false,viewStale:false,inDemo:false,settingsStore:null,draftLabels:{children:[]},document:{querySelectorAll:()=>[],body:{dataset:{}}},performance:{getEntriesByType:()=>[]},
-    video:{pause:nothing,load:nothing,removeAttribute:nothing},panels:{need:nothing},libraryPanel:{setActive:nothing},transcriptPanel:{load:nothing},draftStore:{claim:async()=>kept},
-    openBackend:async()=>backend,newestVideos:list=>[...list].reverse(),el:()=>({}),chosenLabels:()=>[],pressLabels:nothing,currentMs:()=>0,reviewStamp:v=>v.id,
-    bringDraftsBack({comments=[]}){for(const {videoId,text} of comments)page.composersOf().set(videoId,{sent:null,tried:null,timeChosen:false,kept:{text,labels:[],start:null,end:null,ranged:false,leftAt:0,file:'',error:''}});},
+  const settings=new Map([['techies-review-video',remembered]]),happens={},panelSaw=[],words=kept.map(([videoId,text])=>({videoId,sent:null,tried:null,timeChosen:false,kept:{text,labels:[],start:null,end:null,ranged:false,leftAt:0,file:'',error:''}}));
+  const page={$,backend:null,videos:[],notes:[],active:null,presented:0,explicitTime:0,pinnedStart:null,pinnedEnd:null,lastSnapshot:'',pendingAdd:null,pendingSeek:null,announceReload:false,
+    inDemo:false,settingsStore:{getItem:key=>settings.get(key)??null,setItem:(key,value)=>settings.set(key,value)},draftLabels:{children:[]},editors:new Map(),strayNotes:[],
+    document:{hidden:false,querySelectorAll:()=>[],body:{dataset:{}},addEventListener(name,run){happens[name]=run;}},setInterval(run,every){happens[every]=run;},performance:{getEntriesByType:()=>[]},
+    video:{pause:nothing,load:nothing,removeAttribute:nothing},panels:{need:nothing},libraryPanel:{setActive:nothing},transcriptPanel:{load:v=>panelSaw.push(v?.id),bringBack:()=>panelSaw.push('words'),holds:()=>false,refreshAgentStatus:async()=>{}},draftStore:{claim:async()=>({comments:words})},
+    openBackend:open??(async()=>backend),versionsOf:()=>[],BOXES:['comment'],newestVideos:list=>[...list].reverse(),el:()=>({}),chosenLabels:()=>[],pressLabels:nothing,currentMs:()=>0,reviewStamp:v=>v.id,
     probe:async()=>({durationMs:1000}),savedLabel:()=>'',setSaveState:nothing,showToastError:nothing,offerMedia:nothing};
-  for(const name of ['renderVersions','renderDuration','renderTime','renderStamp','drawNotes','closeIdle','showWords','reportView','showWanted','gate','play','rebindActive','chooseVideoForBackend','toast','showError','demoBackend','loadNotes','renderSyncState','renderAgent','openFromAgent'])page[name]=nothing;
+  for(const name of ['renderVersions','renderDuration','renderTime','renderStamp','drawNotes','closeIdle','reportView','setNotes','reloadIfChanged','seekWhenReady','aiActivity','gate','play','rebindActive','chooseVideoForBackend','toast','showError','demoBackend','renderAgent'])page[name]=nothing;
+  page.showWords=()=>page.transcriptPanel.load(page.active);
   $('#addDialog').showModal=nothing;
   runInNewContext([section('/** Words, labels or a time for a comment','/** The comment is saved'),section('function resetComposer','function markStart'),section('function syncVideos','// Keeps the open version'),
     section('function showEmpty','// The person may go on'),section('async function addFile','// Agent connection'),section('async function init','init().finally'),
-    'function composersOf(){return composers;}'].join('\n').replace(/^/,section('const newComposer=','let composer=')+'\nvar composer=newComposer();function pin(){}\n'),page);
+    section('let draftsBack=false',"for(const name of ['input'"),section('let notesRefresh=null','function toast'),section('let wanted=null','// The agent replaced the open'),section("document.addEventListener('visibilitychange',()=>{if(!document.hidden&&backend)",'setInterval(()=>document'),
+    ].join('\n').replace(/^/,section('const newComposer=','let composer=')+'\nvar composer=newComposer();function pin(){}\n'),page);
   const box=$('#noteText');
-  return {page,store,start:()=>page.init(),words:()=>box.value,canType:()=>!$('#composer').inert,
+  return {page,store,happens,panelSaw,start:()=>page.init(),words:()=>box.value,canType:()=>!$('#composer').inert,
     type(text){if($('#composer').inert)return false;box.value+=text;return true;},
     async add(id,{cancel=false,meanwhile=()=>{}}={}){await page.addFile({file:{name:id,type:'video/mp4'}});$('#addTitle').value=id;$('#addDialog').returnValue=cancel?'cancel':'add';const adding=$('#addDialog').close();meanwhile();await adding;},
     open:id=>page.selectVideo(id),remove(id){store.videos=store.videos.filter(v=>v.id!==id);page.syncVideos();},restore(id){store.videos.push({id,title:id,label:id,durationMs:1000,fps:30});page.syncVideos();}};
@@ -110,12 +114,51 @@ test('Removing the last video switches the comment box off, and its words come b
 });
 
 test('Words kept for a reload are back before the comment box is on',async()=>{
-  const p=commentBoxPage({library:['one'],kept:{comments:[{videoId:'one',text:'Kept'}]}});
+  const p=commentBoxPage({library:['one'],kept:[['one','Kept']]});
   assert.equal(p.canType(),false);await p.start();
   assert.equal(p.words(),'Kept');assert.equal(p.canType(),true);
+  const empty=commentBoxPage({kept:[['one','Kept']]});await empty.start();assert.equal(empty.canType(),false);
+  empty.restore('one');assert.equal(empty.words(),'Kept','also when its video comes back later');
 });
 
-test('A video that shows while the page still starts does not switch the comment box on',async()=>{
-  let during;const p=commentBoxPage({library:['one'],loading:page=>{page.syncVideos();during=[page.active.id,p.canType()];}});
-  await p.start();assert.deepEqual(during,['one',false]);assert.equal(p.canType(),true);
+
+/** The app on this computer, with the real reads of its library. The first one waits for answer(), or for answer(false):
+ *  then it fails. asked: an agent's request to open a video. */
+async function slowStart(t,options,asked={}){
+  const first=Promise.withResolvers(),videos=['one','two'].map(id=>({id,title:id,label:id,durationMs:1000,fps:30}));let reads=0;
+  const app={'/api/local':{local:true},'/api/videos':videos,'/api/comments':{comments:[]},'/api/view-request':asked};
+  t.mock.method(globalThis,'fetch',async route=>{if(route==='/api/videos'&&!reads++&&!await first.promise)throw Error('No answer');return {ok:true,status:200,json:async()=>structuredClone(app[route])};});
+  const p=commentBoxPage({...options,open:openBackend}),started=p.start(),settle=()=>new Promise(done=>setTimeout(done,5));await settle();
+  assert.equal(p.page.active,null,'the page still starts');
+  return {...p,settle,async answer(ok=true){first.resolve(ok);await started;await settle();}};
+}
+const kept=[['one','About one'],['two','About two']];
+
+for(const [trigger,what] of [['visibilitychange','a return to the tab'],[4000,'the refresh every four seconds']])for(const remembered of ['one','two'])
+  test(`Words kept for a reload survive ${what} while the page starts, with video ${remembered} open before`,async t=>{
+    const p=await slowStart(t,{kept,remembered});
+    p.happens[trigger]();await p.settle();
+    const typed=p.type(' and more');
+    await p.answer();
+    assert.equal(p.page.active.id,remembered);
+    for(const [id,text] of kept){p.open(id);assert.equal(p.words(),id===remembered&&typed?text+' and more':text);}
+    assert.equal(p.canType(),true);assert.equal(p.panelSaw[0],'words','the text panel has its words before it shows a video');
+  });
+
+test('A video that an agent opens while the page starts stays open',async t=>{
+  const p=await slowStart(t,{remembered:'one'},{id:'ask',videoId:'two',createdAt:new Date().toISOString()});
+  p.happens.visibilitychange();await p.settle();assert.equal(p.page.active.id,'two');
+  await p.answer();assert.equal(p.page.active.id,'two');
+});
+
+test('An agent’s request while the page starts waits for the person when words were kept',async t=>{
+  const p=await slowStart(t,{kept,remembered:'one'},{id:'ask',videoId:'two',createdAt:new Date().toISOString()});
+  p.happens.visibilitychange();await p.settle();await p.answer();
+  assert.equal(p.page.active.id,'one');assert.equal(p.words(),'About one');assert.equal(p.page.$('#agentWants').hidden,false);
+});
+
+test('Kept words come back when the first read fails and a later one shows the videos',async t=>{
+  const p=await slowStart(t,{kept,remembered:'one'});await p.answer(false);
+  assert.equal(p.canType(),false);p.happens[4000]();await p.settle();
+  assert.equal(p.page.active.id,'one');assert.equal(p.canType(),true);assert.equal(p.words(),'About one');p.open('two');assert.equal(p.words(),'About two');
 });
