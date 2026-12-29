@@ -23,14 +23,15 @@ let browser;
 try{
   await waitForApp(base,{tries:80});
   browser=await chromium.launch({headless:true});if(shots)await mkdir(shots,{recursive:true});
-  const focused=['save','restore','restore-failed','agent','restore-poll','remove-failed','poll-held','view-slow'];
-  const passed={save:'failed request says Not saved',agent:'held agent status does not block fresh replies','poll-held':'held open-video poll does not block comment sync','view-slow':'slow view success clears the notice'};
+  const focused=['overlap','save','restore','restore-failed','agent','restore-poll','remove-failed','poll-held','view-slow'];
+  const passed={overlap:'saved comment stays visible through refresh',save:'failed request says Not saved',agent:'held agent status does not block fresh replies','poll-held':'held open-video poll does not block comment sync','view-slow':'slow view success clears the notice'};
   if(process.env.SYNC_REVIEW&&!focused.includes(process.env.SYNC_REVIEW))throw Error('Unknown SYNC_REVIEW case');
   const reviewCases=process.env.SYNC_REVIEW?[process.env.SYNC_REVIEW]:[null,...focused];
   for(const width of [1440,390])for(const colorScheme of ['light','dark'])for(const reviewCase of reviewCases){
     await writeFile(join(temp,'comments.json'),JSON.stringify({comments:[original]}));
     const context=await browser.newContext({viewport:{width,height:width===390?844:960},colorScheme});
     const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
+    let heldComments,releaseComments;
     let failed=null,newNote=false,failView=false,agent='absent',writes=0,holdVideos=false,releaseVideos,heldVideos,restoreDone,holdAgent=false,releaseAgent,agentHeld;
     let holdRequest=false,requestHeld,requestAborted,failViewOnce=false,viewDelay=0;const heldRequests=[];
     page.on('requestfailed',request=>{if(new URL(request.url()).pathname==='/api/view-request')requestAborted?.();});
@@ -53,6 +54,10 @@ try{
         if(route.request().method()==='POST'){writes++;return route.continue();}
         const response=await route.fetch(),data=await response.json();
         if(newNote)data.comments=data.comments.map(note=>note.id==='note'?{...note,replies:[{author:'ai',text:'Fresh agent reply',createdAt:'2026-01-01T00:00:01Z'}]}:note);
+        if(heldComments){
+          heldComments();heldComments=null;
+          await new Promise(resolve=>{releaseComments=resolve;});
+        }
         return route.fulfill({response,json:data});
       }
       return route.continue();
@@ -62,7 +67,23 @@ try{
     const visibility=()=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await page.goto(base);await page.locator('.transcript-word').waitFor({state:'attached'});await see('comments');await page.getByText(original.text,{exact:true}).waitFor();await see('text');await page.locator('.transcript-word').waitFor();
     if(reviewCase){
-      if(reviewCase==='save'){
+      if(reviewCase==='overlap'){
+        await see('comments');
+        const held=new Promise(resolve=>{heldComments=resolve;});
+        await visibility();await held;
+        await page.locator('#noteText').fill('Saved during refresh');
+        await page.locator('#noteText').press('Enter');
+        await page.getByText('Saved during refresh',{exact:true}).waitFor();
+        // Watch every redraw until a newer refresh shows the agent's reply.
+        await page.evaluate(()=>{
+          const list=document.querySelector('#comments');
+          new MutationObserver(()=>{if(!list.textContent.includes('Saved during refresh'))window.missing=true;})
+            .observe(list,{childList:true,subtree:true,characterData:true});
+        });
+        newNote=true;releaseComments();await visibility();
+        await page.getByText('Fresh agent reply',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>!!window.missing),false,'The saved comment stayed on screen');
+      }else if(reviewCase==='save'){
         failed='/api/comments';await page.locator('.transcript-word').click();await page.locator('#transcriptNote').fill('Refused request');await page.locator('#transcriptNote').press('Enter');
         await page.waitForFunction(()=>document.querySelector('#saveState').textContent==='Not saved',{},{timeout:1500});
       }else if(reviewCase==='agent'){
@@ -97,7 +118,15 @@ try{
       }else{
         page.on('dialog',dialog=>dialog.accept());
         if(reviewCase==='remove-failed')failed='/api/videos';
+        if(reviewCase==='restore'){
+          const held=new Promise(resolve=>{heldVideos=resolve;});
+          holdVideos=true;await visibility();await held;
+        }
+        const removal=reviewCase==='restore'?page.waitForResponse(r=>r.url()===base+'/api/library'&&r.request().method()==='POST'):null;
         await page.locator('#libraryBtn').click();await page.getByRole('button',{name:'Remove Review fixture from library',exact:true}).click();
+        if(removal){
+          await (await removal).finished();releaseVideos();
+        }
         if(reviewCase==='remove-failed'){
           await page.waitForFunction(()=>document.querySelector('#toastText').textContent==='Removed from the library.',{},{timeout:1500});
           assert.equal(await page.locator('#toastAction').isVisible(),true);
@@ -179,5 +208,5 @@ try{
     // The last refresh can still be on its way: let it end before the page goes.
     assert.deepEqual(errors,[]);await page.unrouteAll({behavior:'wait'});await context.close();
   }
-  console.log(`RESULT: ok sync-browser ${process.env.SYNC_REVIEW?'four '+process.env.SYNC_REVIEW+' regression cases':'24 endpoint failure/recovery cases; 32 save/library/held-poll/slow-view regressions; view and agent recovery; playback, note saving and drafts retained in four layouts'}`);
+  console.log(`RESULT: ok sync-browser ${process.env.SYNC_REVIEW?'four '+process.env.SYNC_REVIEW+' regression cases':'24 endpoint failure/recovery cases; 36 save/library/held-poll/slow-view regressions; view and agent recovery; playback, note saving and drafts retained in four layouts'}`);
 }finally{await browser?.close();server.kill();await new Promise(resolve=>server.once('exit',resolve));await rm(temp,{recursive:true,force:true});}
