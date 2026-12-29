@@ -57,14 +57,14 @@ States: **off** (no video is open: the whole box is `inert`); **empty**; **writi
 
 Must always hold:
 
-- The box takes words only while a video is open and the words kept for a reload are read, so no words are without a video. It stays on for the open video while another one is added.
+- The box takes words only while a video is open, so no words are without a video. It stays on for the open video while another one is added.
 - Only the words that were sent leave the box, and only once they are saved.
 - Words, labels and time stay with their video version. A time chosen on another render is dropped; the words are not.
 - One press saves once, also when it is pressed again after a lost answer (`tried` keeps the stamp). Newer words joined to words that did land are sent alone (`withoutLanded`), here and in a reply.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| off | a video opens | empty, or what was kept for it | the kept words are read; an Add that is cancelled or fails opens nothing |
+| off | a video opens | empty, or what was kept for it | an Add that is cancelled or fails opens nothing |
 | any | the last video is removed | off | what was typed waits for its video |
 | empty | type, or choose a label or a time | writing | — |
 | writing | Send or Enter | saving | not while this box is saving |
@@ -113,6 +113,7 @@ States: **nothing kept**; **kept** (what every box in `BOXES` holds, per video v
 Must always hold:
 
 - A duplicated tab starts with a copy of the original's storage. It leaves those words to the original and starts empty. It asks for the tab's lock once and never waits for it; only a page that loads again waits, up to two seconds, for the page it was. The comment box takes no words until the first video shows. A browser without Web Locks cannot tell the two apart: there the duplicate offers the words too.
+- They are back before the first video shows, also when a refresh reads the library faster than the page's start does, or after the start failed to read it. That first video is the one that was open before, and a video that an agent opened by then stays open. Only the local app reads its library after the page can refresh; hosted and in the demo no refresh comes in between.
 - Nothing of it goes to a server or an agent. The words last as long as the tab: closing it ends them, unless the browser opens that tab again.
 - Words that were saved, sent or cleared do not come back. Words that were on their way count as not saved, unless the saved comments hold them.
 - Full or blocked storage never stops typing or saving.
@@ -124,7 +125,7 @@ Must always hold:
 | kept | the tab is duplicated | nothing kept in the duplicate | the original still holds the lock |
 | any | Start the demo again | nothing kept, in the demo | the words of the real app stay |
 
-Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "a duplicate of the tab", "a closed tab that the browser opens again", "an edit that comes back" and "full or blocked storage".
+Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "a duplicate of the tab", "a closed tab that the browser opens again", "an edit that comes back" "faster than the page's start" and "full or blocked storage"; the start-up tests in `tests/review-page.test.mjs`.
 
 ## An agent's request to open a video
 

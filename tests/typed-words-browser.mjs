@@ -360,7 +360,7 @@ for(const [name,box] of Object.entries(boxes))check(`every box: ${name}`,[local]
   assert.equal(await box.read(page,width),'','The box is empty once its words are saved');assert.equal(await stored(),1);
 });
 // A page that loads again shows the same words in the same box, in this tab only, until they are saved or cleared.
-const again=async(page,width)=>{await page.reload();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');if(width===390)await showPanel(page,width,'text');await page.locator('.transcript-word').first().waitFor();if(width===390)await showPanel(page,width,'comments');};
+const again=async(page,width,meanwhile=()=>{})=>{await page.reload();await meanwhile();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');if(width===390)await showPanel(page,width,'text');await page.locator('.transcript-word').first().waitFor();if(width===390)await showPanel(page,width,'comments');};
 /** A real duplicate: the browser copies the tab's storage to the page it opens. */
 async function duplicate(page){
   const box=composer(page);await box.fill(T);await until('they are kept',async()=>(await keptWords(page))?.includes(T));
@@ -386,6 +386,16 @@ for(const name of ['comment','reply','edit','labels','request','note'])check(`a 
   // The save lands, and the page is gone before it hears so.
   const lost=await hold({lose:true,reads:true});await box.save(page);await until('it is saved',async()=>await stored()===1);await again(page,width);lost.go();await lost.stop();
   assert.equal(await box.read(page,width),'','saved');assert.equal(await stored(),1);
+});
+for(const name of ['comment','reply','edit','labels','request','note'])check(`a refresh that is faster than the page's start keeps the words: ${name}`,[local],async({page},width)=>{
+  const box=boxes[name],words=box.words??T;await goTo(page,'w');await composer(page).fill('About the other');await goTo(page,'v');await box.type(page,width);
+  // The start's own read of the videos waits; a return to the tab reads them too, and is first.
+  let first=true,go;const gate=new Promise(done=>go=done),slow=async route=>{if(!first)return route.continue();first=false;const response=await route.fetch();await gate;await route.fulfill({response});};
+  await page.route('**/api/videos',slow);
+  await again(page,width,async()=>{await until('the start waits',()=>!first);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));});
+  assert.equal(await box.read(page,width),words,'while the page starts');go();await pause(400);assert.equal(await box.read(page,width),words,'after the start');await page.unroute('**/api/videos',slow);
+  await goTo(page,'w');await showPanel(page,width,'comments');assert.equal(await composer(page).inputValue(),'About the other');
+  await goTo(page,'v');await showPanel(page,width,'comments');assert.equal(await box.read(page,width),words,'back from the other video');
 });
 check('a duplicate of the tab starts empty, and the tab itself keeps its words through a reload',both,async({page,saved},width)=>{
   const {box,twin}=await duplicate(page);assert.equal(await composer(twin).inputValue(),'','the duplicate does not offer them');

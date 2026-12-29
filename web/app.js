@@ -218,10 +218,9 @@ function composerRefused(own,{message,unsure},videoId){
 }
 /** Puts the words typed since a save back in the box, with the caret or selection where it was. */
 function leaveNewer(box,text){const gone=box.value.length-text.length,at=[box.selectionStart,box.selectionEnd].map(n=>Math.max(0,n-gone));box.value=text;if(document.activeElement===box)box.setSelectionRange(...at);}
-/** Empties the box. It is on only while a video is open, so every word in it belongs to one, and only once the words kept
- *  for a reload are read. */
+/** Empties the box. It is on only while a video is open, so every word in it belongs to one. */
 function resetComposer(){
-  $('#composer').inert=!active||!draftsBack;
+  $('#composer').inert=!active;
   composer=newComposer();if(active)composers.delete(active.id);
   pressLabels(draftLabels,[]);
   $('#noteText').value='';pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
@@ -426,6 +425,8 @@ function placeStrayNotes(){for(const stray of [...strayNotes]){
 const draftsKey=inDemo?'techies-review-demo-drafts':'techies-review-drafts';
 const draftStore=keptDrafts((()=>{try{return sessionStorage;}catch{return null;}})(),draftsKey,navigator.locks); // Blocked storage: the words last as long as the page.
 let draftsBack=false,draftsTimer=null;
+// What this tab kept and the video it had open, from the start of the page until the first video shows.
+let keptWords=null,openBefore=null;
 function draftsNow(){
   const open=active&&composerHolds()?[[active.id,composer,inComposer()]]:[];
   return {
@@ -439,6 +440,13 @@ function draftsNow(){
 }
 function keepDrafts(){clearTimeout(draftsTimer);draftsTimer=null;if(draftsBack)draftStore.save(draftsNow());}
 function keepDraftsSoon(){draftsTimer??=setTimeout(keepDrafts,250);}
+/** Runs when the first videos come in, from the page's start or from a refresh that is faster. */
+function startWithWords(){
+  if(!keptWords)return;
+  notes=backend.comments();lastSnapshot=JSON.stringify(notes);
+  try{bringDraftsBack(keptWords);}catch{} // Kept by another version of this page: what cannot be read is left out.
+  keptWords=null;draftsBack=true;
+}
 /** Puts them back before the first video shows. What was on its way counts as not saved, unless it is there now. */
 function bringDraftsBack({comments=[],editors:open=[],notes:closed=[],requests=[]}){
   for(const {videoId,sent,tried,timeChosen,lost,kept} of comments){
@@ -537,7 +545,7 @@ function toast(text,undo,label='Undo'){clearTimeout(toastTimer);$('#toastText').
 function showToastError(text){toast(text);$('#toast').classList.add('error');}
 
 // Video versions. In the browser the file comes from the reviewer's disk; the gate asks for it when needed.
-function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo(newestVideos(videos)[0].id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
+function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');if(videos.length)startWithWords();select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo((!active&&videos.find(v=>v.id===openBefore)||newestVideos(videos)[0]).id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration or words.
 function rebindActive(){const v=active&&videos.find(x=>x.id===active.id),resized=v&&Number($('#seek').max)!==v.durationMs/1000,replaced=v&&mediaStamp(v)!==mediaShown;if(v)active=v;renderVersions();if(resized){renderDuration();drawNotes();}if(replaced){const dropSelection=!!reviewShown&&JSON.stringify([reviewShown.fps,reviewShown.keepRanges])!==JSON.stringify([v.fps,v.keepRanges??null]);pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;renderStamp();reviewShown=structuredClone(reviewStamp(v));mediaShown=mediaStamp(v);forceWords(v,{dropSelection});}else if(v&&backend.wordsVersion(v)!==wordsShown)refreshWords();}
 const mediaStamp=v=>JSON.stringify([v.id,v.durationMs,v.fileVersion,v.mediaRevision,v.fps,v.keepRanges]);
@@ -558,7 +566,7 @@ function renderVersions(){const list=active?versionsOf(videos,active.id):[],rows
   select.replaceChildren(...rows.map(r=>{const option=new Option(r.name,r.id);option.dataset.detail=r.length;return option;}));select.value=active.id;
   picker.style.setProperty('--short-name',`"v${versionNumber(videos,active)}"`);picker.toggleAttribute('data-older',!!active.versionOf);}
 function gate(title,text,button,action,{demo=false}={}){$('#gate').hidden=false;$('#gateTitle').textContent=title;$('#gateText').textContent=text;$('#gateBtn').textContent=button;$('#gateBtn').onclick=action;$('#gateDemo').hidden=!demo;$('#loading').style.display='none';$('#bigPlay').hidden=true;panels.need('video',{choices:demo?2:1});}
-function showEmpty(){keepComposer();closeIdle();active=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
+function showEmpty(){keepComposer();closeIdle();active=openBefore=null;libraryPanel.setActive(null);renderVersions();transcriptPanel.load(null,backend);video.removeAttribute('src');video.load();$('#videoTitle').textContent='Video Review';$('#videoSelect').hidden=true;resetComposer();drawNotes();
   gate('Review a video from your computer','Pick a video file, or drop it here. It plays straight from your disk and is never uploaded.','Choose a video…',chooseVideoForBackend,{demo:true});}
 async function selectVideo(id){turn++;keepComposer();closeIdle();video.pause();announceReload=false;active=videos.find(v=>v.id===id);showWanted(wanted?.videoId===id?null:wanted);presented=0;explicitTime=0;$('#videoTitle').textContent=active.title;$('#videoSelect').hidden=false;$('#videoSelect').value=active.versionOf??active.id;renderVersions();renderDuration();$('#gate').hidden=true;panels.need(null);showComposer();try{settingsStore?.setItem('techies-review-video',id);}catch{}drawNotes();renderTime(); // Blocked storage leaves the selected version usable without remembering it.
   libraryPanel.setActive(active);
@@ -775,17 +783,14 @@ function startSuite(){
 async function init(){
   try{
     document.querySelectorAll('[data-demo]').forEach(el=>el.hidden=!inDemo);$('#openDemo').hidden=inDemo;
-    const keptWords=await draftStore.claim(performance.getEntriesByType('navigation')[0]?.type==='reload'); // First, so nothing shows or saves while it waits.
+    keptWords=await draftStore.claim(performance.getEntriesByType('navigation')[0]?.type==='reload'); // First, so nothing shows or saves while it waits.
     backend=inDemo?demoBackend(settingsStore,{onOpenVideo:openFromAgent}):await openBackend({onExternalChange:()=>{loadNotes().catch(()=>{});},onViewStatus:ok=>{viewStale=!ok;renderSyncState();},onAgentStatus:renderAgent,onOpenVideo:openFromAgent,onMediaNotice:message=>toast(message)}); // Refresh handles known read failures and displays stale state; this event callback has no awaiting caller.
     document.body.dataset.mode=backend.mode;
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
     // Read before the first video shows, which saves itself as the open one.
-    let saved=null;try{saved=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
-    await backend.load();notes=backend.comments();lastSnapshot=JSON.stringify(notes);
-    try{bringDraftsBack(keptWords);}catch{} // Kept by another version of this page: what cannot be read is left out.
-    draftsBack=true;syncVideos(); // This shows a video, so what was typed is back by then.
+    try{openBefore=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
+    await backend.load();syncVideos(); // A video that a refresh or an agent opened meanwhile stays open.
     if(!videos.length)showEmpty();
-    else selectVideo(videos.some(v=>v.id===saved)?saved:newestVideos(videos)[0].id);
     setSaveState(savedLabel());
   }catch(e){
     if(e.code==='LOCAL_UNAVAILABLE'){
