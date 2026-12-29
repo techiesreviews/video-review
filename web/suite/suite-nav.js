@@ -324,6 +324,8 @@ const SHEET_CSS = `
   margin-block-end: 2px;
 }
 .video-row[hidden] { display: none; }
+.video-note { margin: 0; font: 500 12px/1.35 var(--font-ui, inherit); }
+.video-note:not(:empty) { padding: 6px 8px 4px; }
 .video-select {
   inline-size: 100%;
   block-size: 30px;
@@ -561,6 +563,7 @@ export class TechiesSuiteElement extends BaseElement {
   close({ restoreFocus = false } = {}) {
     if (!this._pop) return;
     this._pop.hidden = true;
+    this._videoNote.textContent = '';
     this._trigger?.setAttribute('aria-expanded', 'false');
     if (restoreFocus) this._trigger?.focus();
   }
@@ -737,6 +740,7 @@ export class TechiesSuiteElement extends BaseElement {
         <div class="pop" role="dialog" aria-label="Techies suite" hidden>
           <div class="video-row" hidden>
             <select class="video-select" aria-label="Active video"></select>
+            <p class="video-note" role="status"></p>
           </div>
           <nav class="list" aria-label="Techies creator apps"></nav>
           <div class="foot">
@@ -763,6 +767,7 @@ export class TechiesSuiteElement extends BaseElement {
     this._pop = root.querySelector('.pop');
     this._videoRow = root.querySelector('.video-row');
     this._videoSelect = root.querySelector('.video-select');
+    this._videoNote = root.querySelector('.video-note');
     this._list = root.querySelector('.list');
     this._themeBtns = Array.from(root.querySelectorAll('.theme-btn'));
 
@@ -771,6 +776,7 @@ export class TechiesSuiteElement extends BaseElement {
 
     this._videoSelect.addEventListener('change', async () => {
       const pick = ++this._pickNumber;
+      this._videoNote.textContent = '';
       const id = this._videoSelect.value;
       const video = this._videos.find((v) => v.id === id) || null;
       this._activeId = id;
@@ -794,6 +800,7 @@ export class TechiesSuiteElement extends BaseElement {
             this.setActiveVideo(this._helperActiveId);
             await this._refreshHelperLibrary({ signal, refusedPick: pick });
             if (pick !== this._pickNumber || signal?.aborted) return;
+            this._videoNote.textContent = 'Studio could not open that video.';
             this.dispatchEvent(new CustomEvent('techies:videorefused', {
               bubbles: true,
               composed: true,

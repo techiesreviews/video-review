@@ -152,12 +152,61 @@ try{
   await page.locator('#libraryBtn').click();
   assert.equal(await page.locator('.library-open').count(),1);
   await page.close();
+  await checkStudioChoice(browser);
   await checkPlayhead(browser);
   console.log('RESULT: ok backend-browser 24 failure/recovery checks, 16 hosted fallback checks helper playback and playhead updates');
 }finally{
   await browser?.close();
   server.kill();await new Promise(resolve=>server.once('exit',resolve));
   await rm(temp,{recursive:true,force:true});
+}
+
+// The bar's menu and the review follow the same Studio video, also after a refusal and a restart.
+async function checkStudioChoice(browser){
+  const page=await browser.newPage();
+  page.setDefaultTimeout(8000);
+  let active='',refuse=true,poll;
+  const opened=[];
+  const headers={'Access-Control-Allow-Origin':'*'};
+  await page.route('**/api/local',route=>route.fulfill({json:{local:false}}));
+  await page.routeWebSocket('**/api/tab/**',()=>{});
+  await page.route('http://127.0.0.1:47830/**',route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    const media=path.match(/^\/api\/videos\/(.+)\/media$/);
+    if(media)opened.push(media[1]);
+    if(path==='/api/active'&&request.method()==='POST'){
+      if(refuse)return route.fulfill({headers,status:409,json:{}});
+      active=request.postDataJSON().id;
+    }
+    if(path==='/api/events/poll'){
+      if(request.postDataJSON().timeoutMs>1000){poll=route;return;}
+      return route.fulfill({headers,json:{seq:5,events:[]}});
+    }
+    const json={'/api/health':{ok:true},'/api/videos':{videos:[{id:'one',title:'One'},{id:'two',title:'Two'}]},'/api/active':{id:active}}[path];
+    return route.fulfill({headers,status:media||json?200:404,json:media?{items:[]}:json||{}});
+  });
+  await page.goto(base);
+  const select=page.locator('techies-suite .video-select');
+  await page.locator('techies-suite .trigger').click();
+  await page.waitForFunction(()=>document.querySelector('techies-suite').shadowRoot.querySelectorAll('.video-select option').length===3);
+  assert.equal(await select.locator('option:checked').innerText(),'No video selected');
+  assert.deepEqual(opened.filter(Boolean),[],'nothing opens without a choice');
+  await select.selectOption('two');
+  await page.getByText('Studio could not open that video.').waitFor();
+  assert.equal(await select.inputValue(),'');
+  assert.deepEqual(opened,[],'a refused video never opens');
+  refuse=false;
+  const two=page.waitForRequest('**/api/videos/two/media');
+  await select.selectOption('two');
+  await two;
+  // The helper starts again with another video.
+  active='one';
+  const one=page.waitForRequest('**/api/videos/one/media');
+  await poll.fulfill({headers,json:{seq:1,reset:true,events:[]}});
+  await one;
+  assert.equal(await select.inputValue(),'one');
+  await page.close();
+  console.log('PASS the menu and the review follow the same Studio video');
 }
 
 // A hosted review in a fresh browser with a stand-in relay.

@@ -363,7 +363,7 @@ Kept in `web/suite/suite-nav.js`, the shared suite file; change it there, not he
 
 States: **not found** (looks again when the tab is shown); **connected**; **lost** (tries again after a growing pause); **stopped**.
 
-Must always hold: one loop per page, and a video picked while the link was lost is noticed after it is back.
+Must always hold: one loop per page, and a video picked while the link was lost is noticed after it is back. When Studio refuses a video, the menu goes back to the previous one and says so. Without an active video the menu shows “No video selected”.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
