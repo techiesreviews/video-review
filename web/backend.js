@@ -421,13 +421,16 @@ async function browserBackend(events){
       window.addEventListener('online',reconnect);document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect();});
     },
     open(){
-      const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/tab/${this.hash}`);this.ws=ws;this.base=null;
+      const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/tab/${this.hash}`);this.ws=ws;this.base=null;this.legacy=null;
       ws.onopen=()=>{this.retry=1000;ws.send(JSON.stringify({type:'hello',key:this.key}));};
       ws.onmessage=async e=>{const msg=JSON.parse(e.data);
         if(this.ws!==ws)return;
-        if(msg.type==='status'){this.known=ws;for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});this.share(true);}
+        if(msg.type==='status'){this.known=ws;
+          // A server without playheadUpdates also answers a token request without its id. Only this connection's own status tells.
+          this.legacy=!msg.playheadUpdates&&this.legacy!==false;
+          for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});this.share(true);}
         else if(msg.type==='need-context'&&msg.snapshot===this.base?.snapshot)this.share(true);
-        else if(msg.type==='token'&&this.pendingToken?.id===msg.id)this.pendingToken?.finish(msg);
+        else if(msg.type==='token'){const p=this.pendingToken;if(p&&(msg.id===p.id||msg.id===undefined&&this.legacy&&p.ws===ws))p.finish(msg);}
         else if(msg.type==='op'){this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
           // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
           if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
@@ -459,18 +462,22 @@ async function browserBackend(events){
       if(!this.owner)return this.remote('connect');
       if(this.ws?.readyState!==1)throw Error('Reconnecting to Video Review. Please try again shortly.');
       if(this.pendingToken)return this.pendingToken.promise;
-      const id=crypto.randomUUID();
+      const id=crypto.randomUUID(),ws=this.ws;
       let finish;
       const promise=new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>finish({error:'No answer from Video Review. Try again.'}),8000);
+        const timer=setTimeout(()=>{
+          finish({error:'No answer from Video Review. Try again.'});
+          // Without an id, a late answer could pass for the next one. A new connection keeps it out.
+          if(this.ws===ws&&this.legacy!==false){this.open();ws.close();}
+        },8000);
         finish=({token,error})=>{
           clearTimeout(timer);
           this.pendingToken=null;
           if(token)resolve(token);else reject(Error(error||'Could not connect. Try again.'));
         };
       });
-      this.pendingToken={id,promise,finish};
-      try{this.ws.send(JSON.stringify({type:'create-token',id}));}
+      this.pendingToken={id,ws,promise,finish};
+      try{ws.send(JSON.stringify({type:'create-token',id}));}
       catch{finish({error:'Could not connect. Try again.'});}
       return promise;
     },
