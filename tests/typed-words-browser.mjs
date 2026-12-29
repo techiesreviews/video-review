@@ -18,6 +18,60 @@ const selectVideo=(page,id)=>page.locator('#videoSelect').evaluate((n,value)=>{n
 const goTo=async(page,id)=>{await selectVideo(page,id);await page.waitForFunction(title=>document.querySelector('#videoTitle').textContent===title,id==='v'?'Review':'Another video');};
 const shot=(page,name,width)=>screenshots(page,shots,name,width);
 
+// Words need a video to belong to.
+const noMessage=page=>page.locator('#toast:not(.show)').waitFor({state:'attached',timeout:8000}); // It could lie over what is pressed next.
+/** Tries every way into the comment box: a press on it, the shortcuts and Tab. None may reach it. */
+async function noWayIn(page,width,when){
+  await noMessage(page);
+  if(width===390)await page.locator('.panel[data-on] [data-tab=comments]').tap();
+  const box=composer(page),inside=()=>page.evaluate(()=>document.querySelector('#composer').contains(document.activeElement));
+  await box.waitFor();const {x,y,width:w,height:h}=await box.boundingBox(),press=()=>width===390?page.touchscreen.tap(x+w/2,y+h/2):page.mouse.click(x+w/2,y+h/2);
+  await press();assert.equal(await inside(),false,`${when}: a press`);await page.keyboard.type('lost');
+  for(const key of ['c','n']){await page.keyboard.press(key);assert.equal(await inside(),false,`${when}: ${key}`);}
+  for(let i=0;i<60;i++){await page.keyboard.press('Tab');assert.equal(await inside(),false,`${when}: Tab`);}
+  assert.equal(await box.inputValue(),'',when);
+}
+/** Takes both videos of the review out of the library, as a person does. */
+async function emptyLibrary(page){
+  page.on('dialog',dialog=>dialog.accept());await page.locator('#libraryBtn').click();
+  for(const title of ['Another video','Review']){const remove=page.getByRole('button',{name:`Remove ${title} from library`,exact:true});await remove.click();await remove.waitFor({state:'detached'});}
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Video Review');
+  await page.locator('#libraryBtn').click();await page.locator('#libraryMenu').waitFor({state:'hidden'});await noMessage(page);
+}
+check('without an open video the comment box takes no words, and what was typed comes back with its video',both,async({page,mode},width)=>{
+  await composer(page).click();await page.keyboard.type('About Review');await emptyLibrary(page);
+  await noWayIn(page,width,'after the last video is removed');await shot(page,'no-video',width);
+  if(mode==='local'){
+    await page.locator('#gateBtn').click();await page.locator('#localVideoPath').fill('/no/such/video.mp4');await page.locator('#localVideoConfirm').click();
+    await until('the path is refused',async()=>!!await page.locator('#localVideoError').textContent());await page.locator('#localVideoDialog').getByText('Cancel',{exact:true}).click();
+    await noWayIn(page,width,'after a failed Add');
+  }
+  await page.locator('#libraryBtn').click();await page.locator('#libraryRemoved').click();await page.locator('.library-open[data-id=v]').click();
+  await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');await showComments(page,width);
+  assert.equal(await composer(page).inputValue(),'About Review');
+});
+check('without an open video no words are lost around Add, and a comment belongs to the video on screen',[hosted],async({page,saved},width)=>{
+  await emptyLibrary(page);
+  // The page's next reads of a file wait, or fail, as on a slow or broken drive.
+  await page.evaluate(()=>{const read=Blob.prototype.arrayBuffer;window.drive={waiting:0,mode:''};
+    Blob.prototype.arrayBuffer=function(){if(drive.mode==='broken')return Promise.reject(Error('Unreadable'));if(drive.mode!=='slow')return read.call(this);drive.waiting++;return new Promise(go=>{drive.go=go;}).then(()=>read.call(this));};});
+  const file=await readFile('web/demo/shapes.mp4'),drive=mode=>page.evaluate(mode=>{Object.assign(window.drive,{mode,waiting:0});},mode);
+  const choose=async name=>{const picker=page.waitForEvent('filechooser');await page.locator('#libraryBtn').click();await page.locator('#libraryAdd').click();await (await picker).setFiles({name:name+'.mp4',mimeType:'video/mp4',buffer:file});await page.locator('#addConfirm:enabled').waitFor();};
+  const waits=()=>page.waitForFunction(()=>drive.waiting>0),opens=name=>page.waitForFunction(name=>document.querySelector('#videoTitle').textContent===name,name);
+  const go=()=>page.evaluate(()=>{drive.mode='';drive.go();}),target=async text=>(await saved()).filter(c=>c.text===text).map(c=>c.videoId.replace(/-[^-]*$/,''));
+  await choose('first');await page.locator('#addDialog').getByText('Cancel',{exact:true}).click();await noWayIn(page,width,'after a cancelled Add');
+  await drive('broken');await choose('first');await page.locator('#addConfirm').click();await page.locator('#toast.error').waitFor();await noWayIn(page,width,'after a failed Add');
+  await drive('slow');await choose('first');await page.locator('#addConfirm').click();await waits();await noWayIn(page,width,'while the first video is added');
+  await go();await opens('first');await showComments(page,width);
+  await composer(page).fill('About the first');await composer(page).press('Enter');await until('it is saved',async()=>(await target('About the first')).length);
+  await drive('slow');await choose('next');await page.locator('#addConfirm').click();await waits();
+  await composer(page).fill('Still about the first');await composer(page).press('Enter');await until('it is saved',async()=>(await target('Still about the first')).length);
+  await composer(page).fill('Not sent yet');await go();await opens('next');await showComments(page,width);assert.equal(await composer(page).inputValue(),'','The next video has its own empty box');
+  assert.deepEqual([await target('About the first'),await target('Still about the first')],[['first'],['first']]);
+  await page.locator('#videoSelect').evaluate(n=>{n.value=[...n.options].find(o=>o.value.startsWith('first')).value;n.onchange({target:n});});await opens('first');await showComments(page,width);
+  assert.equal(await composer(page).inputValue(),'Not sent yet');
+});
+
 // A. An agent opens a video while the person types.
 check('a comment being typed stays when an agent opens another video, and comes back with its version',both,async({page,ask,mode},width)=>{
   await composer(page).fill('Half a comment');await button(page.locator('#composer'),'Music').click();
