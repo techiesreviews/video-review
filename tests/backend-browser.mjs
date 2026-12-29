@@ -25,6 +25,31 @@ try{
   await waitForApp(base,{tries:80});
   browser=await chromium.launch({headless:true});
   if(shots)await mkdir(shots,{recursive:true});
+  // The new render arrives before its review details. Retry once those match.
+  {
+    const local=await browser.newPage();
+    local.setDefaultTimeout(5000);
+    let picks=0;
+    local.on('filechooser',()=>picks++);
+    await local.goto(base);
+    await local.waitForFunction(()=>document.querySelector('#video').duration===3);
+    await writeFile(media,wav(8000,8000*5));
+    await local.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await local.locator('#gateBtn').waitFor();
+    assert.equal(await local.locator('#gateBtn').innerText(),'Try again');
+    if(shots)await local.screenshot({path:join(shots,'local-length.png')});
+    const manifest=JSON.parse(originals[0][1]);
+    manifest[0].durationMs=5000;
+    await writeFile(join(temp,'manifest.json'),JSON.stringify(manifest));
+    await local.locator('#gateBtn').click();
+    await local.waitForFunction(()=>document.querySelector('#video').duration===5&&document.querySelector('#gate').hidden);
+    await local.getByText('Local note retained',{exact:true}).waitFor();
+    assert.equal(picks,0);
+    await local.close();
+    await writeFile(media,wav(8000,8000*3));
+    await writeFile(join(temp,'manifest.json'),originals[0][1]);
+    console.log('PASS local render and review details agree after Retry');
+  }
   for(const width of [1440,390])for(const colorScheme of ['light','dark']){
     for(const populated of [false,true])for(const failure of ['network','503','json','404','browser']){
       const context=await browser.newContext({viewport:{width,height:width===390?844:960},colorScheme});
