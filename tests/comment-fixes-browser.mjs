@@ -62,6 +62,60 @@ async function check(name,comments,run,extra={}){
   }
 }
 
+if(!process.env.COMMENT_FIXES_FILTER||process.env.COMMENT_FIXES_FILTER==='Add video'){
+  const context=await browser.newContext();
+  try{
+    const page=await open(context);
+    const choose=async file=>{
+      const picker=page.waitForEvent('filechooser');
+      await page.locator('#libraryBtn').click();
+      await page.locator('#libraryAdd').click();
+      await (await picker).setFiles(file);
+      await page.locator('#addDialog').waitFor();
+    };
+    const escape=async()=>{
+      await page.locator('#addDialog').evaluate(dialog=>{
+        window.closedDialog=new Promise(done=>dialog.addEventListener('close',()=>done(),{once:true}));
+      });
+      await page.keyboard.press('Escape');
+      await page.evaluate(()=>window.closedDialog);
+    };
+    await choose(tenSeconds);
+    await page.locator('#addConfirm').click();
+    await page.waitForFunction(()=>document.querySelector('#videoSelect').options.length===1);
+    // Hold the probe's metadata event until Escape has closed the dialog.
+    await page.evaluate(()=>{
+      const create=document.createElement.bind(document);
+      document.createElement=(tag,...args)=>{
+        const element=create(tag,...args);
+        if(tag==='video'){
+          document.createElement=create;
+          element.addEventListener('loadedmetadata',event=>{
+            event.stopImmediatePropagation();
+            window.resumeProbe=()=>element.dispatchEvent(new Event('loadedmetadata'));
+          },{once:true});
+        }
+        return element;
+      };
+    });
+    await choose({...fiveSeconds,name:'another.mp4'});
+    await page.waitForFunction(()=>window.resumeProbe!==undefined);
+    assert.ok(await page.locator('#addConfirm').isDisabled());
+    const answer=await page.locator('#addDialog').evaluate(dialog=>dialog.returnValue);
+    await escape();
+    await page.evaluate(()=>resumeProbe());
+    assert.equal(answer,'','Each new dialog starts without an answer');
+    await choose({...fiveSeconds,name:'another.mp4'});
+    await page.locator('#addConfirm:enabled').waitFor();
+    await escape();
+    await page.reload();
+    await page.locator('#videoSelect option').first().waitFor({state:'attached'});
+    assert.equal(await page.locator('#videoSelect option').count(),1);
+    assert.deepEqual(page.errors,[]);
+    console.log('PASS Add video confirms once and Escape closes during and after detection');
+  }finally{await context.close();}
+}
+
 const range={...agents,id:'range',startMs:3600000,endMs:5400000,text:'A range'};
 const crowd=[mine,agents,range,{...mine,id:'near-range',startMs:3601000,text:'Near the range'},{...mine,id:'last',startMs:7199000,text:'Last'},{...agents,id:'end',startMs:7200000,text:'End'}];
 await check('every marker can be clicked, also after Timeline changes size',crowd,async(page,context,width)=>{
