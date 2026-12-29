@@ -220,7 +220,8 @@ test('both agent connections tell the agent about change requests and preview re
   assert.match(tools.find(t=>t.name==='get_transcript').description,/draftEdits/);
   assert.match(tools.find(t=>t.name==='list_comments').description,/agentRequest/);
 });
-test('the hash a video is registered with goes through the reviewer\'s tab and comes back from list_videos',async()=>{
+test('the hash a video is registered with goes through the reviewer\'s tab and comes back from list_videos',{timeout:3000},async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   // An interrupted upload (cut-to-review.py) knows its own registration by this hash. The tab here does what
   // the page does with a registration (web/backend.js): check it, keep it, share its videos again, answer.
   const state=reviewed(),stored=new Map(),hash='ab'.repeat(32);
