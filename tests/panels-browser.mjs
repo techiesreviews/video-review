@@ -372,7 +372,9 @@ try{
     await low.route('**/api/videos',route=>route.fulfill({json:[]}));await low.reload();await low.waitForFunction(()=>!document.querySelector('#gate').hidden);
     assert.deepEqual(await onScreen(low),four.root.children.map(({active})=>active));
     const focused=()=>low.evaluate(()=>document.activeElement.id||document.activeElement.dataset.tab);
-    await low.locator('#noteText').focus();
+    // Without a video the comment box takes no focus. The Open filter in the same panel does.
+    const filter=low.locator('[data-filter=open]');await filter.focus();
+    assert.ok(await filter.evaluate(node=>node===document.activeElement),'The Open filter in Comments has the focus.');
     await low.setViewportSize({width:568,height:320});
     const whole=async message=>{
       assert.deepEqual(await onScreen(low),['video'],message);await reachable(low,['#gateTitle','#gateText','#gateBtn'],message);
