@@ -20,13 +20,25 @@ const shot=(page,name,width)=>screenshots(page,shots,name,width);
 
 // Words need a video to belong to.
 const noMessage=page=>page.locator('#toast:not(.show)').waitFor({state:'attached',timeout:8000}); // It could lie over what is pressed next.
+/** Runs in the page: notes where the next press comes down, at that moment. A box that is off lets a press through to what holds it. */
+const notePress=()=>{window.landed=null;addEventListener('pointerdown',({target,pointerType,isTrusted,clientX:x,clientY:y})=>{
+  const box=document.querySelector('#noteText'),{left,right,top,bottom}=box.getBoundingClientRect();
+  window.landed={by:pointerType,real:isTrusted,onBox:x>=left&&x<right&&y>=top&&y<bottom,through:target.contains(box)&&!!target.closest('.panel[data-on][data-panel=comments]')};
+},{capture:true,once:true});};
+/** Presses the comment box once no panel moves any more. A press that comes down anywhere else, or on something over the box, fails. */
+async function pressBox(page,width,when){
+  await page.waitForFunction(()=>!document.querySelector('#dock').getAnimations({subtree:true}).some(({effect,playState})=>playState==='running'&&effect.target.classList.contains('panel')));
+  const {x,y,width:w,height:h}=await composer(page).boundingBox(),touch=width===390;
+  await page.evaluate(notePress);
+  await (touch?page.touchscreen.tap(x+w/2,y+h/2):page.mouse.click(x+w/2,y+h/2));
+  assert.deepEqual(await page.evaluate(()=>window.landed),{by:touch?'touch':'mouse',real:true,onBox:true,through:true},`${when}: the press came down on the comment box`);
+}
 /** Tries every way into the comment box: a press on it, the shortcuts and Tab. None may reach it. */
 async function noWayIn(page,width,when){
   await noMessage(page);
   if(width===390)await page.locator('.panel[data-on] [data-tab=comments]').tap();
   const box=composer(page),inside=()=>page.evaluate(()=>document.querySelector('#composer').contains(document.activeElement));
-  await box.waitFor();const {x,y,width:w,height:h}=await box.boundingBox(),press=()=>width===390?page.touchscreen.tap(x+w/2,y+h/2):page.mouse.click(x+w/2,y+h/2);
-  await press();assert.equal(await inside(),false,`${when}: a press`);await page.keyboard.type('lost');
+  await box.waitFor();await pressBox(page,width,when);assert.equal(await inside(),false,`${when}: a press`);await page.keyboard.type('lost');
   for(const key of ['c','n']){await page.keyboard.press(key);assert.equal(await inside(),false,`${when}: ${key}`);}
   for(let i=0;i<60;i++){await page.keyboard.press('Tab');assert.equal(await inside(),false,`${when}: Tab`);}
   assert.equal(await box.inputValue(),'',when);
@@ -40,10 +52,12 @@ async function emptyLibrary(page){
 }
 check('without an open video the comment box takes no words, and what was typed comes back with its video',both,async({page,mode},width)=>{
   await composer(page).click();await page.keyboard.type('About Review');await emptyLibrary(page);
-  await noWayIn(page,width,'after the last video is removed');await shot(page,'no-video',width);
+  await noWayIn(page,width,'after the last video is removed');await shot(page,'no-video-'+mode,width);
   if(mode==='local'){
-    await page.locator('#gateBtn').click();await page.locator('#localVideoPath').fill('/no/such/video.mp4');await page.locator('#localVideoConfirm').click();
-    await until('the path is refused',async()=>!!await page.locator('#localVideoError').textContent());await page.locator('#localVideoDialog').getByText('Cancel',{exact:true}).click();
+    const path=async()=>{await page.locator('#gateBtn').click();await page.locator('#localVideoPath').fill('/no/such/video.mp4');};
+    const cancel=async()=>{await page.locator('#localVideoDialog').getByText('Cancel',{exact:true}).click();await page.locator('#localVideoDialog').waitFor({state:'hidden'});};
+    await path();await cancel();assert.equal(await page.locator('#localVideoError').textContent(),'');await noWayIn(page,width,'after a cancelled Add');
+    await path();await page.locator('#localVideoConfirm').click();await until('the path is refused',async()=>!!await page.locator('#localVideoError').textContent());await cancel();
     await noWayIn(page,width,'after a failed Add');
   }
   await page.locator('#libraryBtn').click();await page.locator('#libraryRemoved').click();await page.locator('.library-open[data-id=v]').click();
