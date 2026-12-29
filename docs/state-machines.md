@@ -273,12 +273,13 @@ read that gives no answer for a minute (`readInTime`) fails its change, writes n
 | follower | the tab with the lock closes | connecting | Web Lock |
 | connecting | the socket opens | on, no agent | — |
 | on | the socket closes | connecting, after a growing pause | a newer socket wins |
-| on | Connect agent | agent waiting | Tabs share a pending request. Only its matching answer counts before timeout. |
+| on | Connect agent | agent waiting | Tabs share a pending request. Only its matching answer counts before timeout. A server that is still on the older version (its status on this connection has no `playheadUpdates`) answers without an id; then the one open request on this connection takes it. |
+| on | no answer to Connect agent for 8 seconds | connecting, at once | only when the server is older or has not said what it is: a late answer without an id must not pass for the next one. A known new server keeps its connection. |
 | on | a change from the agent | on | a change applied before is not applied again; it waits for the changes before it on the same video |
 | on | words that waited behind a render that did not open | on | refused, so they do not land on the version before it |
 | on | a change is done while the connection is down | on, after the connection is back | its answer waits until the server knows this tab again |
 
-Tests: “the owner shares a pending connection” in `tests/connect.test.mjs`, `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`, `tests/versions-browser.mjs`.
+Tests: `tests/connect.test.mjs`, `tests/backend.test.mjs`, `tests/backend-browser.mjs`, `tests/comment-fixes-browser.mjs`, `tests/versions-browser.mjs`.
 
 ## Agent session on the server
 
