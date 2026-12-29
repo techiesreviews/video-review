@@ -783,7 +783,7 @@ function startSuite(){
 async function init(){
   try{
     document.querySelectorAll('[data-demo]').forEach(el=>el.hidden=!inDemo);$('#openDemo').hidden=inDemo;
-    keptWords=await draftStore.claim(performance.getEntriesByType('navigation')[0]?.type==='reload'); // First, so nothing shows or saves while it waits.
+    keptWords=Object(await draftStore.claim(performance.getEntriesByType('navigation')[0]?.type==='reload')); // First, so nothing shows or saves while it waits. An object, as null means that nothing is left to bring back.
     backend=inDemo?demoBackend(settingsStore,{onOpenVideo:openFromAgent}):await openBackend({onExternalChange:()=>{loadNotes().catch(()=>{});},onViewStatus:ok=>{viewStale=!ok;renderSyncState();},onAgentStatus:renderAgent,onOpenVideo:openFromAgent,onMediaNotice:message=>toast(message)}); // Refresh handles known read failures and displays stale state; this event callback has no awaiting caller.
     document.body.dataset.mode=backend.mode;
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
