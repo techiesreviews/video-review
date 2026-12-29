@@ -218,7 +218,10 @@ function composerRefused(own,{message,unsure},videoId){
 }
 /** Puts the words typed since a save back in the box, with the caret or selection where it was. */
 function leaveNewer(box,text){const gone=box.value.length-text.length,at=[box.selectionStart,box.selectionEnd].map(n=>Math.max(0,n-gone));box.value=text;if(document.activeElement===box)box.setSelectionRange(...at);}
+/** Empties the box. It is on only while a video is open, so every word in it belongs to one, and only once the words kept
+ *  for a reload are read. */
 function resetComposer(){
+  $('#composer').inert=!active||!draftsBack;
   composer=newComposer();if(active)composers.delete(active.id);
   pressLabels(draftLabels,[]);
   $('#noteText').value='';pinnedStart=pinnedEnd=null;$('#rangeEditor').hidden=true;$('#composer').classList.remove('open');autosize();updateSend();showError('');renderStamp();}
@@ -783,7 +786,6 @@ async function init(){
     draftsBack=true;syncVideos(); // This shows a video, so what was typed is back by then.
     if(!videos.length)showEmpty();
     else selectVideo(videos.some(v=>v.id===saved)?saved:newestVideos(videos)[0].id);
-    $('#composer').inert=false; // From here on what is typed is kept, and showing the first video no longer clears it.
     setSaveState(savedLabel());
   }catch(e){
     if(e.code==='LOCAL_UNAVAILABLE'){

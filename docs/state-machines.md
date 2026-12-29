@@ -53,17 +53,20 @@ Tests: “local comment saves” in `tests/backend.test.mjs`, “refresh draws t
 
 Kept in `composer` and `composers` (`web/app.js`), with the rules for a box that is being saved in `web/drafts.js`.
 
-States: **empty**; **writing**; **saving** (`composer.sent` holds what was sent); **kept** (another version is open; the words, labels and time wait in `composers`).
+States: **off** (no video is open: the whole box is `inert`); **empty**; **writing**; **saving** (`composer.sent` holds what was sent); **kept** (another version is open, or none; the words, labels and time wait in `composers`).
 
 Must always hold:
 
+- The box takes words only while a video is open and the words kept for a reload are read, so no words are without a video. It stays on for the open video while another one is added.
 - Only the words that were sent leave the box, and only once they are saved.
 - Words, labels and time stay with their video version. A time chosen on another render is dropped; the words are not.
 - One press saves once, also when it is pressed again after a lost answer (`tried` keeps the stamp). Newer words joined to words that did land are sent alone (`withoutLanded`), here and in a reply.
 
 | From | Event | To | Guard |
 | --- | --- | --- | --- |
-| empty | type, or choose a label or a time | writing | an open video |
+| off | a video opens | empty, or what was kept for it | the kept words are read; an Add that is cancelled or fails opens nothing |
+| any | the last video is removed | off | what was typed waits for its video |
+| empty | type, or choose a label or a time | writing | — |
 | writing | Send or Enter | saving | not while this box is saving |
 | saving | saved | empty, or writing with what is newer | words, labels and a time chosen since the send stay |
 | saving | failed | writing | the words sent come back, also when the box was used for others; the time stays unless a new one was chosen |
@@ -72,7 +75,7 @@ Must always hold:
 | kept | saved or failed | empty or kept | touches that version's words only, never the box on screen |
 | any | the page loads again | as it was | see [Words that are not saved, after a reload](#words-that-are-not-saved-after-a-reload) |
 
-Tests: `tests/drafts.test.mjs`; in `tests/typed-words-browser.mjs` "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video", "a time chosen on another render is dropped", "words typed over a comment whose answer is lost" and "labels or a time chosen for the next comment stay with their video".
+Tests: `tests/drafts.test.mjs`; the comment box tests in `tests/review-page.test.mjs`; in `tests/typed-words-browser.mjs` "without an open video", "a comment being typed stays when an agent opens another video", "letters, a label and a time chosen while a comment is saving stay", "the same words typed again while a comment is saving are a new comment", "a comment that fails to save keeps its words", "a comment saved after the person left the video", "a time chosen on another render is dropped", "words typed over a comment whose answer is lost" and "labels or a time chosen for the next comment stay with their video".
 
 ## Editors in the comment list
 

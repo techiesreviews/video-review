@@ -141,6 +141,7 @@ video{display:block;width:100%;height:100%;object-fit:contain;background:#000;cu
 .sidebar{display:flex;flex-direction:column;height:100%;overflow:auto}
 .composer{flex:none;margin-block:12px 4px;margin-inline:12px;border-radius:14px;padding:10px;background:var(--canvas)}
 .composer:focus-within{box-shadow:0 0 0 2px var(--accent)}
+#dock:has(.gate:not([hidden])) .composer[inert]{opacity:.5} /* no video is open; a page that still starts stays as it is */
 .avatar{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--raised);color:var(--text);font-size:12px;font-weight:700}
 .avatar.ai{background:var(--accent-soft);color:var(--accent-ink);font-size:10px}
 #noteText{display:block;inline-size:100%;border:0;resize:none;background:none;padding:3px;min-block-size:26px;line-height:1.45;font-size:14px}
