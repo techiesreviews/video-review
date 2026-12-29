@@ -8,6 +8,7 @@ import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {PYTHON} from './python.mjs';
 import {waitForApp} from './local-app.mjs';
+import {load} from './serve-web.mjs';
 
 const root=resolve('.'),temp=await mkdtemp(join(tmpdir(),'video-panels-'));
 const port=Number(process.env.PANELS_PORT||8897),base=`http://127.0.0.1:${port}`;
@@ -521,8 +522,21 @@ try{
   // The questions about an updated cut: the whole name of the recording can be read, and the button keeps its short text whole.
   for(const [width,height] of [[320,844],[568,320]]){
     const cut=await open({viewport:{width,height},hasTouch:true,isMobile:true}),end='_the_last_words_of_the_name.mp4';
-    await cut.route('**/api/videos',async route=>{const list=await (await route.fetch()).json();await route.fulfill({json:list.map(video=>({...video,durationMs:video.durationMs*2,fileName:'final_render_of_the_settings_walkthrough_'.repeat(4)+end}))});});
-    await cut.reload();await cut.waitForFunction(()=>!document.querySelector('#gate').hidden&&document.querySelector('#gateTitle').textContent==='Choose the updated video');
+    await cut.route('**/api/videos',async route=>{const list=await (await route.fetch()).json();await route.fulfill({json:list.map(video=>({...video,durationMs:video.durationMs*2}))});});
+    await cut.reload();
+    await cut.getByRole('button',{name:'Try again',exact:true}).waitFor();
+    await settled(cut,'#dock');await reachable(cut,['#gateBtn'],`Retry is in sight at ${width} px wide.`);
+
+    // Only the web app asks the reviewer to choose the named file.
+    await cut.route('**/api/local',route=>route.fulfill({json:{local:false}}));
+    await cut.routeWebSocket('**/api/tab/**',()=>{});
+    await cut.reload();
+    await cut.locator('#gateTitle',{hasText:'Review a video from your computer'}).waitFor();
+    const fileName='final_render_of_the_settings_walkthrough_'.repeat(4)+end;
+    await load(cut,{videos:[{id:'cut',title:'Review',label:'Cut',fileName,fps:30,durationMs:durationMs*2}],comments:[]});
+    await cut.locator('#gateTitle',{hasText:'Open the video'}).waitFor();
+    await cut.locator('#video').evaluate(video=>{video.src='/media/panels';});
+    await cut.locator('#gateTitle',{hasText:'Choose the updated video'}).waitFor();
     await settled(cut,'#dock');await reachable(cut,['#gateBtn'],`is whole when an updated cut is needed, ${width} px wide.`);
     const read=await cut.evaluate(end=>{
       const room=document.querySelector('.gate-text'),button=document.querySelector('#gateBtn'),words=document.querySelector('#gateText').firstChild,at=words.data.indexOf(end),range=document.createRange();
