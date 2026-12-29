@@ -408,6 +408,7 @@ async function browserBackend(events){
   }
 
   // The relay: one tab per browser talks to this session's Durable Object over a WebSocket.
+  const NO_ANSWER={error:'No answer from Video Review. Try again.'};
   const relay={ws:null,known:null,unsent:[],owner:false,status:{connected:false,agents:[],waiting:false},key:null,hash:null,pendingToken:null,timer:null,retry:1000,retryTimer:null,
     async start(){
       const getKey=async()=>{let key=await idbGet('session-key');if(!key){key=randomKey();await idbSet('session-key',key);}return key;};
@@ -426,16 +427,21 @@ async function browserBackend(events){
       ws.onmessage=async e=>{const msg=JSON.parse(e.data);
         if(this.ws!==ws)return;
         if(msg.type==='status'){this.known=ws;
-          // A server without playheadUpdates also answers a token request without its id. Only this connection's own status tells.
+          // A server without playheadUpdates also answers a token request without its id. A connection can outlive a change of
+          // server, so only one that never had a newer status counts as older.
           this.legacy=!msg.playheadUpdates&&this.legacy!==false;
           for(const answer of this.unsent.splice(0))ws.send(answer);this.status=msg;events.onAgentStatus?.(msg);channel.postMessage({type:'relay-status',status:msg});this.share(true);}
         else if(msg.type==='need-context'&&msg.snapshot===this.base?.snapshot)this.share(true);
-        else if(msg.type==='token'){const p=this.pendingToken;if(p&&(msg.id===p.id||msg.id===undefined&&this.legacy&&p.ws===ws))p.finish(msg);}
+        else if(msg.type==='token'){const p=this.pendingToken;
+          if(msg.id===undefined&&!this.legacy)this.renew();
+          else if(p?.ws===ws&&(msg.id===undefined||msg.id===p.id))p.finish(msg);}
         else if(msg.type==='op'){this.known=ws;const result=await runAgentOp(msg.op),answer=JSON.stringify({type:'op-result',id:msg.op.id,...result});
           // The connection may have been replaced meanwhile. The server hears nothing before it knows this tab, so the answer waits for that.
           if(this.ws?.readyState===1&&this.known===this.ws)this.ws.send(answer);else this.unsent.push(answer);this.share(true);}};
       ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.status={...this.status,reconnecting:true};events.onAgentStatus?.(this.status);channel.postMessage({type:'relay-status',status:this.status});this.retryTimer=setTimeout(()=>this.open(),this.retry);this.retry=Math.min(this.retry*2,30000);};
     },
+    /** Ends the open request and asks a new connection which server answers. A late answer stays behind on the old one. */
+    renew(){const ws=this.ws;if(this.pendingToken?.ws===ws)this.pendingToken.finish(NO_ANSWER);this.open();ws.close();},
     share(now,viewOnly=false){
       // A seek can replace the timer for an edit, but must still send the whole edit.
       if(!viewOnly)this.base=null;
@@ -449,6 +455,8 @@ async function browserBackend(events){
         const videos=JSON.stringify(context.videos);
         if(base&&base.state===state&&base.videos===videos&&base.videoId===view.videoId){
           ws.send(JSON.stringify({type:'playhead',snapshot:base.snapshot,playheadMs:view.playheadMs}));
+          // An older server that came back under this connection skips that message, so the whole state follows once it is quiet.
+          this.timer=setTimeout(()=>this.share(true),10000);
           return;
         }
         const snapshot=this.status.playheadUpdates?crypto.randomUUID():undefined;
@@ -465,11 +473,7 @@ async function browserBackend(events){
       const id=crypto.randomUUID(),ws=this.ws;
       let finish;
       const promise=new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{
-          finish({error:'No answer from Video Review. Try again.'});
-          // Without an id, a late answer could pass for the next one. A new connection keeps it out.
-          if(this.ws===ws&&this.legacy!==false){this.open();ws.close();}
-        },8000);
+        const timer=setTimeout(()=>this.ws===ws?this.renew():finish(NO_ANSWER),8000);
         finish=({token,error})=>{
           clearTimeout(timer);
           this.pendingToken=null;

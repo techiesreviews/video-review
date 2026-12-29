@@ -9,25 +9,26 @@ const OLD={type:'status',agents:[],waiting:false,connected:false},NEW={...OLD,pl
 
 /** The relay of one tab with made-up connections and a clock that only moves when asked. */
 function startRelay(channel={postMessage(){}}){
-  const sockets=[],timers=new Map(),remoteRequests=new Map();
-  const relay=runInNewContext(source.slice(source.indexOf('const relay={'),source.indexOf("  return {\n    mode:'browser'"))+';relay',{
-    crypto,location:{},events:{},channel,remoteRequests,contextState:()=>({videos:[]}),
+  const sockets=[],timers=new Map(),remoteRequests=new Map(),view={videoId:'v',playheadMs:0};
+  const relay=runInNewContext(source.slice(source.indexOf('const NO_ANSWER='),source.indexOf("  return {\n    mode:'browser'"))+';relay',{
+    crypto,location:{},events:{},channel,remoteRequests,state:{},view,contextState:()=>({videos:[],view:{...view}}),
     WebSocket:class {readyState=1;sent=[];constructor(){sockets.push(this);}send(text){this.sent.push(JSON.parse(text));}close(){this.readyState=2;}},
     setTimeout(fn,ms){const timer={};timers.set(timer,{fn,ms});return timer;},clearTimeout(timer){timers.delete(timer);}
   });
   relay.owner=true;relay.open();
   const requests=ws=>ws.sent.filter(m=>m.type==='create-token');
   return {relay,sockets,timers,remoteRequests,requests,
+    seek(ms){view.playheadMs=ms;relay.share(false,true);},
     say:(ws,msg)=>ws.onmessage({data:JSON.stringify(msg)}),
     drop(ws){ws.readyState=3;ws.onclose();},
     run(ms){for(const [timer,{fn,ms:at}] of [...timers])if(at===ms){timers.delete(timer);fn();}},
     /** 'waiting' while the attempt has no answer yet. */
     async outcome(attempt){return Promise.race([attempt.then(token=>token,error=>error.message),new Promise(done=>setImmediate(done,'waiting'))]);}};
 }
-const TIMEOUT=8000,NO_ANSWER='No answer from Video Review. Try again.',RECONNECTING=/Reconnecting to Video Review/;
+const TIMEOUT=8000,SETTLED=10000,NO_ANSWER='No answer from Video Review. Try again.',RECONNECTING=/Reconnecting to Video Review/;
 
 test('the owner shares a pending connection and matches each answer',async()=>{
-  const {relay,sockets:[ws],timers,requests,say,run}=startRelay();
+  const {relay,sockets,timers,requests,say,run}=startRelay(),[ws]=sockets;
   await say(ws,NEW);
   const first=relay.connect(),second=relay.connect();
   assert.equal(requests(ws).length,1);
@@ -37,8 +38,10 @@ test('the owner shares a pending connection and matches each answer',async()=>{
   const late=relay.connect();
   run(TIMEOUT);
   await assert.rejects(late,/try again/i);
-  const retry=relay.connect(),[,old,next]=requests(ws);
-  await say(ws,{type:'token',id:old.id,token:'late'});await say(ws,{type:'token',id:next.id,token:'second'});
+  const next=sockets[1];
+  await say(next,NEW);
+  const retry=relay.connect();
+  await say(ws,{type:'token',id:requests(ws)[1].id,token:'late'});await say(next,{type:'token',id:requests(next)[0].id,token:'second'});
   assert.equal(await retry,'second');
 });
 
@@ -53,15 +56,61 @@ test('the server before this version answers without an id, and its answer count
   assert.equal(sockets.length,1);
 });
 
-test('an answer without an id does not count from a new server, or before the server has said what it is',async()=>{
-  for(const statuses of [[NEW],[],[NEW,OLD],[OLD,NEW]]){
-    const {relay,sockets:[ws],requests,say,outcome}=startRelay();
+test('an answer without an id counts only from a server that has always been the older one; otherwise a new connection asks again',async()=>{
+  for(const statuses of [[NEW],[],[NEW,OLD],[OLD,NEW],[OLD,NEW,OLD]]){
+    const {relay,sockets,requests,say,outcome}=startRelay();
+    for(const status of statuses)await say(sockets[0],status);
     const attempt=relay.connect();
-    for(const status of statuses)await say(ws,status);
-    await say(ws,{type:'token',token:'no id'});
-    assert.equal(await outcome(attempt),'waiting');
-    await say(ws,{type:'token',id:requests(ws)[0].id,token:'mine'});
-    assert.equal(await outcome(attempt),'mine');
+    await say(sockets[0],{type:'token',token:'no id'});
+    assert.equal(await outcome(attempt),NO_ANSWER);
+    assert.deepEqual([sockets.length,sockets[0].readyState],[2,2]);
+    // The status of the new connection settles it, also when more answers still come in on the old one.
+    await say(sockets[1],OLD);
+    const retry=relay.connect();
+    await say(sockets[0],{type:'token',token:'no id'});await say(sockets[0],{type:'token',id:requests(sockets[1])[0].id,token:'wrong connection'});
+    assert.equal(await outcome(retry),'waiting');
+    await say(sockets[1],{type:'token',token:'mine'});
+    assert.equal(await outcome(retry),'mine');
+    assert.equal(sockets.length,2);
+  }
+});
+
+test('a server that changes under an open connection fails one try at most',async()=>{
+  // Back to the older server: its answer comes before its status, and no hello follows.
+  const back=startRelay();
+  await back.say(back.sockets[0],NEW);
+  const failed=back.relay.connect();
+  await back.say(back.sockets[0],{type:'token',token:'before the status'});await back.say(back.sockets[0],{...OLD,waiting:true});
+  assert.equal(await back.outcome(failed),NO_ANSWER);
+  await back.say(back.sockets[1],OLD);
+  for(const token of ['second try','third try']){
+    const attempt=back.relay.connect();
+    await back.say(back.sockets[1],{type:'token',token});await back.say(back.sockets[1],{...OLD,waiting:true});
+    assert.equal(await back.outcome(attempt),token);
+  }
+  assert.equal(back.sockets.length,2);
+  // On to the newer server: it answers with the id.
+  const on=startRelay();
+  await on.say(on.sockets[0],OLD);
+  for(const token of ['first try','second try']){
+    const attempt=on.relay.connect();
+    await on.say(on.sockets[0],{type:'token',id:on.requests(on.sockets[0]).at(-1).id,token});await on.say(on.sockets[0],{...NEW,waiting:true});
+    assert.equal(await on.outcome(attempt),token);
+  }
+  assert.equal(on.sockets.length,1);
+});
+
+test('an answer without an id that nobody waits for never helps a later try',async()=>{
+  for(const [status,sockets] of [[OLD,1],[NEW,2]]){
+    const tab=startRelay();
+    await tab.say(tab.sockets[0],status);
+    await tab.say(tab.sockets[0],{type:'token',token:'nobody asked'});
+    assert.equal(tab.sockets.length,sockets);
+    const ws=tab.sockets.at(-1);await tab.say(ws,status);
+    const attempt=tab.relay.connect();
+    assert.equal(await tab.outcome(attempt),'waiting');
+    await tab.say(ws,{type:'token',id:tab.requests(ws)[0].id,token:'mine'});
+    assert.equal(await tab.outcome(attempt),'mine');
   }
 });
 
@@ -76,7 +125,7 @@ test('an answer with another id never counts, also not from the old server',asyn
 });
 
 test('after a reconnect the new connection says itself which server it has',async()=>{
-  for(const [before,after,expected] of [[OLD,NEW,'waiting'],[NEW,OLD,'no id'],[OLD,null,'waiting'],[NEW,null,'waiting']]){
+  for(const [before,after,expected] of [[OLD,NEW,NO_ANSWER],[NEW,OLD,'no id'],[OLD,null,NO_ANSWER],[NEW,null,NO_ANSWER]]){
     const {relay,sockets,say,drop,run,outcome}=startRelay();
     await say(sockets[0],before);
     drop(sockets[0]);run(1000);
@@ -103,14 +152,14 @@ test('a late answer from the old server never completes the next attempt',async(
   assert.deepEqual([requests(sockets[0]).length,requests(sockets[1]).length],[1,1]);
 });
 
-test('without an answer only a known new server keeps its connection',async()=>{
-  for(const [status,sockets] of [[NEW,1],[OLD,2],[null,2]]){
+test('every request without an answer gets a new connection',async()=>{
+  for(const status of [NEW,OLD,null]){
     const tab=startRelay();
     if(status)await tab.say(tab.sockets[0],status);
     const attempt=tab.relay.connect();
     tab.run(TIMEOUT);
     assert.equal(await tab.outcome(attempt),NO_ANSWER);
-    assert.equal(tab.sockets.length,sockets);
+    assert.deepEqual([tab.sockets.length,tab.sockets[0].readyState],[2,2]);
   }
 });
 
@@ -156,4 +205,24 @@ test('a second tab asks through the first, and both get the one answer of the ol
   await say(ws,{type:'token',token:'shared'});
   assert.deepEqual([await outcome(mine),await outcome(theirs)],['shared','shared']);
   assert.equal(requests(follower.sockets[0]).length,0);
+});
+
+test('the position reaches the agent also when the older server came back under an open connection',async()=>{
+  const {sockets:[ws],timers,say,seek,run}=startRelay();
+  await say(ws,{...NEW,connected:true});
+  assert.equal(ws.sent.at(-1).type,'context');
+  seek(1000);run(150);
+  // The older server skips this short message. No status, edit or other seek follows.
+  assert.deepEqual([ws.sent.at(-1).type,ws.sent.at(-1).playheadMs],['playhead',1000]);
+  seek(2000);run(SETTLED);
+  assert.equal(ws.sent.at(-1).playheadMs,1000,'a new seek starts the wait again');
+  run(150);run(SETTLED);
+  assert.deepEqual([ws.sent.at(-1).type,ws.sent.at(-1).state.view.playheadMs],['context',2000]);
+  assert.equal(timers.size,0,'once is enough');
+  const sent=ws.sent.length;
+  seek(3000);run(150);
+  await say(ws,{...OLD,connected:true});
+  assert.equal(ws.sent.at(-1).state.view.playheadMs,3000,'a late status sends the position at once');
+  run(SETTLED);seek(4000);run(150);
+  assert.deepEqual(ws.sent.slice(sent).map(m=>m.type),['playhead','context','context']);
 });
