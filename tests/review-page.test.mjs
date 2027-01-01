@@ -45,7 +45,7 @@ test('Escape closes Add after an earlier confirmation',async()=>{
 test('refresh draws the latest comments after the player finishes loading',async()=>{
   let drawn,current=['before'];
   const page={viewStale:false,requestPoll:true,agentRefresh:true,reviewStale:false,
-    backend:{refresh:async()=>current,comments:()=>current},syncVideos(){},renderSyncState(){},
+    backend:{refresh:async()=>current,comments:()=>current},showLibrary(){},renderSyncState(){},
     async reloadIfChanged(){current=['saved'];},showChanges(list){drawn=list;}};
   await runInNewContext(section('async function refreshNotes','// Offline app')+';refreshNotes()',page);
   assert.deepEqual(drawn,['saved']);
@@ -67,11 +67,11 @@ function commentBoxPage({library=[],kept=[],remembered=null,open}={}){
     document:{hidden:false,querySelectorAll:()=>[],body:{dataset:{}},addEventListener(name,run){happens[name]=run;}},setInterval(run,every){happens[every]=run;},performance:{getEntriesByType:()=>[]},
     video:{pause:nothing,load:nothing,removeAttribute:nothing},panels:{need:nothing},libraryPanel:{setActive:nothing},transcriptPanel:{load:v=>panelSaw.push(v?.id),bringBack:()=>panelSaw.push('words'),holds:()=>false,unsavedNotes:[],requests:()=>[],refreshAgentStatus:async()=>{}},draftStore:{claim:async()=>({comments:words}),save:drafts=>saves.push(drafts.comments.map(own=>own.kept.text).join())},clearTimeout,
     openBackend:open??(async()=>backend),versionsOf:()=>[],BOXES:['comment'],newestVideos:list=>[...list].reverse(),el:()=>({}),chosenLabels:()=>[],hasWords:()=>false,pressLabels:nothing,currentMs:()=>0,reviewStamp:v=>v.id,
-    probe:async()=>({durationMs:1000}),savedLabel:()=>'',setSaveState:nothing,showToastError:nothing,offerMedia:nothing,sending,giveBack,startMs:()=>0};
-  for(const name of ['renderVersions','renderDuration','renderTime','renderStamp','drawNotes','closeIdle','reportView','setNotes','reloadIfChanged','seekWhenReady','aiActivity','gate','play','rebindActive','chooseVideoForBackend','toast','reviewContext','demoBackend','renderAgent'])page[name]=nothing;
+    probe:async()=>({durationMs:1000}),savedLabel:()=>'Saved',setTimeout:nothing,gate:title=>{$('#gate').hidden=false;$('#gateTitle').textContent=title;},showToastError:nothing,offerMedia:nothing,sending,giveBack,startMs:()=>0};
+  for(const name of ['renderVersions','renderDuration','renderTime','renderStamp','drawNotes','closeIdle','reportView','setNotes','reloadIfChanged','seekWhenReady','aiActivity','play','rebindActive','chooseVideoForBackend','toast','reviewContext','demoBackend','renderAgent'])page[name]=nothing;
   page.showWords=()=>page.transcriptPanel.load(page.active);
   $('#addDialog').showModal=nothing;
-  runInNewContext([section('/** Words, labels or a time for a comment','/** The comment is saved'),section('function resetComposer','function markStart'),section('/** Words whose save may have landed','/** Puts the words typed'),section('async function submit','// Comments'),section('function showError','function setSaveState'),section('function syncVideos','// Keeps the open version'),
+  runInNewContext([section('/** Words, labels or a time for a comment','/** The comment is saved'),section('function resetComposer','function markStart'),section('/** Words whose save may have landed','/** Puts the words typed'),section('async function submit','// Comments'),section('function showError','const SAVED'),section('/** Shows the library after','// Video versions'),section('function syncVideos','// Keeps the open version'),
     section('function showEmpty','// The person may go on'),section('async function addFile','// Agent connection'),section('async function init','init().finally'),
     section('let draftsBack=false',"for(const name of ['input'"),section('let notesRefresh=null','function toast'),section('let wanted=null','// The agent replaced the open'),section("document.addEventListener('visibilitychange',()=>{if(!document.hidden&&backend)",'setInterval(()=>document'),
     ].join('\n').replace(/^/,section('const newComposer=','let composer=')+'\nvar composer=newComposer();function pin(){}\n'),page);
@@ -131,15 +131,17 @@ test('An empty library has the kept words back at the start of the page, not onl
   assert.equal(p.words(),'Kept');assert.equal(p.canType(),true);
 });
 
+const localVideo=id=>({id,title:id,label:id,durationMs:1000,fps:30});
 /** The app on this computer, with the real reads of its library. The first one waits for answer(), or for answer(false):
- *  then it fails. asked: an agent's request to open a video. */
-async function slowStart(t,options,asked={}){
-  const first=Promise.withResolvers(),videos=['one','two'].map(id=>({id,title:id,label:id,durationMs:1000,fps:30}));let reads=0;
+ *  then it fails. asked: an agent's request to open a video. videos: the library, which a test can change. app.down: later
+ *  reads fail too. */
+async function slowStart(t,options,asked={},videos=['one','two'].map(localVideo)){
+  const first=Promise.withResolvers();let reads=0;
   const app={'/api/local':{local:true},'/api/videos':videos,'/api/comments':{comments:[]},'/api/view-request':asked};
-  t.mock.method(globalThis,'fetch',async route=>{if(route==='/api/videos'&&!reads++&&!await first.promise)throw Error('No answer');return {ok:true,status:200,json:async()=>structuredClone(app[route])};});
+  t.mock.method(globalThis,'fetch',async(route,{method}={})=>{if(method)throw Error('No answer');if(route==='/api/videos'&&(reads++?app.down:!await first.promise))throw Error('No answer');return {ok:true,status:200,json:async()=>structuredClone(app[route])};});
   const p=commentBoxPage({...options,open:openBackend}),started=p.start(),settle=()=>new Promise(done=>setTimeout(done,5));await settle();
   assert.equal(p.page.active,null,'the page still starts');
-  return {...p,settle,async answer(ok=true){first.resolve(ok);await started;await settle();}};
+  return {...p,app,settle,async refresh(){p.happens[4000]();await settle();},async answer(ok=true){first.resolve(ok);await started;await settle();}};
 }
 const kept=[['one','About one'],['two','About two']];
 
@@ -153,6 +155,44 @@ for(const [trigger,what] of [['visibilitychange','a return to the tab'],[4000,'t
     for(const [id,text] of kept){p.open(id);assert.equal(p.words(),id===remembered&&typed?text+' and more':text);}
     assert.equal(p.canType(),true);assert.equal(p.panelSaw[0],'words','the text panel has its words before it shows a video');
   });
+
+const shown=p=>Object.fromEntries([['video',p.page.active?.id??null],['words',p.words()],['on',p.canType()],...['saveState','error','gateTitle'].map(id=>[id,p.page.$('#'+id).textContent])]);
+const EMPTY={video:null,words:'',on:false,saveState:'Saved',error:'',gateTitle:'Review a video from your computer'};
+// Every order in which the start and the refreshes can end. The start answers, or fails; a refresh answers, or fails.
+for(const order of [['start'],['start','refresh'],['refresh','start'],['no refresh','start'],['no refresh','refresh','start'],['refresh','no start'],['no refresh','refresh','no start'],
+  ['no start','refresh'],['no start','no refresh','refresh'],['refresh','refresh','no start','refresh'],['no start','refresh','refresh']]){
+  const play=async p=>{for(const step of order){
+    if(step.endsWith('start'))await p.answer(step==='start');
+    else{p.app.down=step.startsWith('no');await p.refresh();}
+  }};
+  test(`An empty library says so and brings the kept words back once, when it goes: ${order.join(', ')}`,async t=>{
+    const videos=[],p=await slowStart(t,{kept,remembered:'one'},{},videos);await play(p);
+    assert.deepEqual(shown(p),EMPTY);assert.equal(p.panelSaw.filter(what=>what==='words').length,1);
+    videos.push(localVideo('one'));p.app.down=false;await p.refresh();
+    assert.deepEqual(shown(p),{...EMPTY,video:'one',words:'About one',on:true});
+  });
+  test(`A library with videos opens the one from before with its words, when it goes: ${order.join(', ')}`,async t=>{
+    const p=await slowStart(t,{kept,remembered:'one'});await play(p);
+    assert.deepEqual(shown(p),{video:'one',words:'About one',on:true,saveState:'Saved',error:'',gateTitle:''});
+    assert.equal(p.panelSaw.filter(what=>what==='words').length,1);
+  });
+}
+for(const ok of [true,false])
+  test(`A comment that fails to save still says so after the start ${ok?'answers':'fails'} late`,async t=>{
+    const p=await slowStart(t,{remembered:'one'});await p.refresh();
+    p.type('About one');await p.page.submit();const before=shown(p);
+    assert.equal(before.saveState,'Not saved');assert.equal(before.words,'About one');assert.ok(before.error);
+    await p.answer(ok);assert.deepEqual(shown(p),before);
+    await p.refresh();assert.deepEqual(shown(p),before);
+  });
+
+test('A start that fails says so until a refresh reads the library, also when an agent asks for a video',async t=>{
+  const p=await slowStart(t,{kept,remembered:'one'},{id:'ask',videoId:'two',createdAt:new Date().toISOString()},[]);
+  await p.answer(false);p.app.down=true;await p.refresh();
+  assert.equal(p.page.$('#loading').textContent,'Could not open the review library.');assert.ok(shown(p).error);
+  assert.equal(shown(p).saveState,'');assert.equal(shown(p).gateTitle,'');assert.deepEqual(p.panelSaw,[]);
+  p.app.down=false;await p.refresh();assert.deepEqual(shown(p),EMPTY);
+});
 
 test('A video that an agent opens while the page starts stays open',async t=>{
   const p=await slowStart(t,{remembered:'one'},{id:'ask',videoId:'two',createdAt:new Date().toISOString()});

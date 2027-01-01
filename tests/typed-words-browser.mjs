@@ -411,6 +411,32 @@ for(const name of ['comment','reply','edit','labels','request','note'])check(`a 
   await goTo(page,'w');await showPanel(page,width,'comments');assert.equal(await composer(page).inputValue(),'About the other');
   await goTo(page,'v');await showPanel(page,width,'comments');assert.equal(await box.read(page,width),words,'back from the other video');
 });
+/** Holds the start's own read of the videos. go(false) lets it fail. */
+async function holdStart(page){
+  let first=true,go;const gate=new Promise(done=>go=done);
+  await page.route('**/api/videos',async route=>{if(!first)return route.fallback();first=false;const response=await route.fetch();await (await gate?route.fulfill({response}):route.abort());});
+  return {go,waits:()=>until('the start waits',()=>!first)};
+}
+for(const ok of [true,false])check(`a comment that fails to save still says so when the page's start ${ok?'answers':'fails'} after it`,[local],async({page,hold},width)=>{
+  const start=await holdStart(page);
+  await again(page,width,async()=>{await start.waits();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));});
+  const line=await hold({fail:true});await composer(page).fill(T);await composer(page).press('Enter');await until('the save is sent',()=>line.sent()>0);line.go();
+  const says=()=>page.evaluate(()=>['saveState','error'].map(id=>document.getElementById(id).textContent));
+  await until('the save fails',async()=>(await says())[0]==='Not saved');const before=await says();assert.ok(before[1]);
+  const ended=page.waitForEvent(ok?'requestfinished':'requestfailed',request=>request.url().endsWith('/api/videos'));start.go(ok);await ended;await pause(300);
+  assert.deepEqual(await says(),before);assert.equal(await composer(page).inputValue(),T);await line.stop();
+});
+check("a page whose start fails shows an empty library at the next refresh, and the words with their video",[local],async({page},width)=>{
+  await composer(page).fill(T);await until('they are kept',async()=>(await keptWords(page))?.includes(T));
+  let library='down';await page.route('**/api/videos',route=>library==='down'?route.abort():library==='empty'?route.fulfill({json:[]}):route.fallback());
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#loading').textContent==='Could not open the review library.');
+  const refresh=()=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  library='empty';await refresh();await page.locator('#gateBtn').waitFor();
+  assert.equal(await page.locator('#gateBtn').innerText(),'Choose a video…');assert.equal(await page.locator('#error').textContent(),'');assert.equal(await page.locator('#loading').isVisible(),false);
+  await shot(page,'empty-after-failed-start',width);
+  library='up';await refresh();await page.waitForFunction(()=>document.querySelector('#videoTitle').textContent==='Review');await showPanel(page,width,'comments');
+  await until('the words are back',async()=>await composer(page).inputValue()===T);await composer(page).press('End');await page.keyboard.type('!');assert.equal(await composer(page).inputValue(),T+'!');
+});
 check('a duplicate of the tab starts empty, and the tab itself keeps its words through a reload',both,async({page,saved},width)=>{
   const {box,twin}=await duplicate(page);assert.equal(await composer(twin).inputValue(),'','the duplicate does not offer them');
   await again(page,width);assert.equal(await box.inputValue(),T);await box.press('Enter');await until('it is saved',async()=>boxes.comment.stored(await saved())===1);

@@ -440,12 +440,13 @@ function draftsNow(){
 }
 function keepDrafts(){clearTimeout(draftsTimer);draftsTimer=null;if(draftsBack)draftStore.save(draftsNow());}
 function keepDraftsSoon(){draftsTimer??=setTimeout(keepDrafts,250);}
-/** Runs once: when the page's start has read the library, also an empty one, or when a faster refresh brings the first videos. */
+/** Runs once, for the first read of the library that works: by the page's start or by a refresh. Says whether this was it. */
 function startWithWords(){
-  if(!keptWords)return;
+  if(!keptWords)return false;
   notes=backend.comments();lastSnapshot=JSON.stringify(notes);
   try{bringDraftsBack(keptWords);}catch{} // Kept by another version of this page: what cannot be read is left out.
-  keptWords=null;draftsBack=true;
+  keptWords=null;draftsBack=true;setSaveState(savedLabel());
+  return true;
 }
 /** Puts them back before the first video shows. What was on its way counts as not saved, unless it is there now. */
 function bringDraftsBack({comments=[],editors:open=[],notes:closed=[],requests=[]}){
@@ -529,7 +530,7 @@ function startNotesRefresh(){
 async function refreshNotes(){
   if(viewStale)reportView();
   try{
-    await backend.refresh();syncVideos();await reloadIfChanged();
+    await backend.refresh();showLibrary();await reloadIfChanged();
     showChanges(backend.comments());
     reviewStale=false;
   }catch{reviewStale=true;}
@@ -544,6 +545,8 @@ async function localViewRequest(){if(!backend.viewRequest)return;const r=await b
 function toast(text,undo,label='Undo'){clearTimeout(toastTimer);$('#toastText').textContent=text;const action=$('#toastAction');action.hidden=!undo;action.textContent=label;action.onclick=async()=>{$('#toast').classList.remove('show');try{await undo();}catch(e){showToastError(e.message);}};$('#toast').classList.remove('error');$('#toast').classList.add('show');toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),undo?6000:2600);}
 function showToastError(text){toast(text);$('#toast').classList.add('error');}
 
+/** Shows the library after a read of it that worked. The first one also shows that it is empty. */
+function showLibrary(){const first=startWithWords();syncVideos();if(first&&!videos.length)showEmpty();}
 // Video versions. In the browser the file comes from the reviewer's disk; the gate asks for it when needed.
 function syncVideos(){const list=[...backend.videos()];if(list.map(v=>v.id).join()===videos.map(v=>v.id).join()){videos=list;rebindActive();return;}const fresh=newestVideos(list).find(v=>!videos.some(x=>x.id===v.id));videos=list;const select=$('#videoSelect');if(videos.length)startWithWords();select.replaceChildren(...newestVideos(videos).map(v=>Object.assign(el('option',null,v.label),{value:v.id})));if(fresh&&videos.length>1&&fresh.addedBy==='ai')toast(`The AI added a new cut: ${fresh.label}`,()=>selectVideo(fresh.id),'Open');if(!videos.some(v=>v.id===active?.id))videos.length?selectVideo((!active&&videos.find(v=>v.id===openBefore)||newestVideos(videos)[0]).id):showEmpty();else{select.value=active.versionOf??active.id;rebindActive();}}
 // Keeps the open version current when its details change elsewhere, e.g. the agent's new duration or words.
@@ -789,9 +792,8 @@ async function init(){
     if(backend.mode==='browser'){$('#addVideo').hidden=false;$('#agentBtn').hidden=false;}else document.querySelectorAll('[data-browser]').forEach(b=>b.hidden=true);
     // Read before the first video shows, which saves itself as the open one.
     try{openBefore=settingsStore?.getItem('techies-review-video');}catch{} // Blocked storage starts with the first available version.
-    await backend.load();startWithWords();syncVideos(); // A video that a refresh or an agent opened meanwhile stays open.
-    if(!videos.length)showEmpty();
-    setSaveState(savedLabel());
+    await backend.load().catch(error=>{if(!draftsBack)throw error;}); // A refresh that was faster has shown the library already.
+    showLibrary(); // A video that a refresh or an agent opened meanwhile stays open.
   }catch(e){
     if(e.code==='LOCAL_UNAVAILABLE'){
       $('#libraryBtn').disabled=true;

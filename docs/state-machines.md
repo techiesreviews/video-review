@@ -113,7 +113,7 @@ States: **nothing kept**; **kept** (what every box in `BOXES` holds, per video v
 Must always hold:
 
 - A duplicated tab starts with a copy of the original's storage. It leaves those words to the original and starts empty. It asks for the tab's lock once and never waits for it; only a page that loads again waits, up to two seconds, for the page it was. The comment box takes no words until the first video shows. A browser without Web Locks cannot tell the two apart: there the duplicate offers the words too.
-- They are back before the first video shows: at the page's start, also with an empty library. That holds too when a refresh reads the library faster than the page's start does, or after the start failed to read it. That first video is the one that was open before, and a video that an agent opened by then stays open. Only the local app reads its library after the page can refresh; hosted and in the demo no refresh comes in between.
+- They are back before the first video shows: at the first read of the library that works, also of an empty one. That is the page's start, or a refresh that is faster or comes after a start that failed. Only that first read sets the save status and shows the empty library (`showLibrary`); a start that answers or fails later changes neither the save status nor a comment's error. That first video is the one that was open before, and a video that an agent opened by then stays open. Only the local app reads its library after the page can refresh; hosted and in the demo no refresh comes in between.
 - Nothing of it goes to a server or an agent. The words last as long as the tab: closing it ends them, unless the browser opens that tab again.
 - Words that were saved, sent or cleared do not come back. Words that were on their way count as not saved, unless the saved comments hold them.
 - Full or blocked storage never stops typing or saving.
@@ -125,7 +125,7 @@ Must always hold:
 | kept | the tab is duplicated | nothing kept in the duplicate | the original still holds the lock |
 | any | Start the demo again | nothing kept, in the demo | the words of the real app stay |
 
-Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "a duplicate of the tab", "a closed tab that the browser opens again", "an edit that comes back" "faster than the page's start" and "full or blocked storage"; the start-up tests in `tests/review-page.test.mjs`.
+Tests: `tests/drafts.test.mjs`, `tests/demo-browser.mjs`; in `tests/typed-words-browser.mjs` "after a reload", "on its way keeps the words", "come back together", "a duplicate of the tab", "a closed tab that the browser opens again", "an edit that comes back", "faster than the page's start", "still says so when the page's start", "a page whose start fails" and "full or blocked storage"; the start-up tests in `tests/review-page.test.mjs`.
 
 ## An agent's request to open a video
 
