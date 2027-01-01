@@ -74,6 +74,11 @@ try{
       }
       await page.evaluate(()=>localStorage.removeItem('techies-review-panels'));await page.setViewportSize({width,height:844});await page.reload();await page.locator('#gateDemo').waitFor();
     }
+    // The comment box takes no words before a video is open.
+    await show('comments');const note=page.locator('#noteText'),at=await note.boundingBox(),middle=[at.x+at.width/2,at.y+at.height/2];
+    await (phone?page.touchscreen.tap(...middle):page.mouse.click(...middle));await page.keyboard.type('lost');
+    assert.equal(await note.evaluate(box=>box===document.activeElement),false,'The comment box is off before the demo.');assert.equal(await note.inputValue(),'');
+    await show('video');
     await page.evaluate(()=>localStorage.setItem('techies-review-cuts','off'));
     const before=await real();asked.length=sockets.length=0;
 
@@ -123,6 +128,7 @@ try{
 
     // Comments: both writers, all five labels, the label filter, an answer and a resolved comment.
     await show('comments');
+    await (phone?note.tap():note.click());await page.keyboard.type('Typed in the demo');assert.equal(await note.inputValue(),'Typed in the demo');await note.fill('');await note.press('Escape');
     assert.equal(await count(),String(open.length));
     assert.deepEqual([...new Set(await page.locator('.pin-author').allTextContents())].sort(),['AI','L','…']);
     await page.getByRole('button',{name:'Choose comment at this time'}).first().click();
